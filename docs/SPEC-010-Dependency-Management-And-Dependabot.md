@@ -91,7 +91,7 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 - [x] Create `.github/` directory structure
 - [x] Write `.github/dependabot.yml` with version constraints and grouping rules
-- [ ] Document version constraint rationale in CLAUDE.md (Known Issues section)
+- [ ] Document version constraint rationale in this spec (§5 and §5a)
 - [x] Add to git and push to remote (auto-enable on GitHub)
 - [x] Verify Dependabot is active in repo settings
 
@@ -115,7 +115,7 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
   - Run full E2E test suite with prerelease
   - If stable: remove `mlx-audio <0.4` ignore rule
   - If unstable: update Dependabot comment with rationale
-- [ ] Document in CLAUDE.md > Known Issues updates
+- [ ] Update the dependency monitoring record in this spec
 
 **Acceptance**: Quarterly audit log shows monitoring status
 
@@ -185,7 +185,7 @@ Security fixes follow the Dependabot path and are assessed separately.
 - [ ] First Dependabot PR is created (within 7 days of config creation)
 - [ ] PR is correctly grouped (security, production, or dev group)
 - [ ] PR commit message follows Conventional Commits format: `chore(deps): ...`
-- [ ] CLAUDE.md or project README documents version constraints and monitoring strategy
+- [ ] This spec or README documents version constraints and monitoring strategy
 - [ ] E2E test suite passes (validates PyTorch + MLX coexistence with new constraints)
 
 ## 7. Configuration Reference
@@ -240,4 +240,4 @@ dependencies = [
 - **Code**: `pyproject.toml`, `.github/dependabot.yml`
 - **Architecture**: SPEC-009 (Idle Model Offload), SPEC-008 (Dynamic Model Switching)
 - **Reference**: puresubs `.github/dependabot.yml` (TypeScript/Angular pattern)
-- **Knowledge Base**: CLAUDE.md > Known Issues & Architecture Decisions
+- **Repository instructions**: [AGENTS.md](../AGENTS.md)

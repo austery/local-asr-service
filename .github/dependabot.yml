@@ -25,10 +25,10 @@ updates:
       - dependency-name: 'torchaudio'
         update-types: ['version-update:semver-major']
 
-      # FunASR：屏蔽所有版本更新（major、minor、patch），只允许人工升级。
-      # 原因：1.4.14 -> 1.4.19 只是 patch 级升级，却让缺时间戳从静默变成 ValueError，
-      # 一个 52 分钟请求返回 500（见 AGENTS.md 的 CIF 小节）。升级前按 SPEC-010 §5a
-      # 做真实音频 A/B。本规则只管版本更新 PR，不影响 Dependabot alerts。
+      # Hold all FunASR version updates for manual review. The 1.4.14 to 1.4.19
+      # upgrade turned a missing timestamp into HTTP 500 on a 52-minute request.
+      # Follow SPEC-010 section 5a and run a real-audio A/B before upgrading.
+      # This rule affects version update PRs only. Dependabot alerts remain enabled.
       - dependency-name: 'funasr'
         update-types:
           - 'version-update:semver-major'

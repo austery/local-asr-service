@@ -199,7 +199,7 @@ Watch (2026-11-22): FunASR#3935, the upstream fix for our #3934 (missing token t
 Superseded on 2026-11-22: the local `distribute_spk` patch and both of its
 binding sites were removed. The 2026-02 `None` came from a sentence start, not
 from CAM++ speaker segments. Its likely cause is a missing CIF token timestamp
-(inferred; see `CLAUDE.md` Known Issues).
+(inferred; see the [patch removal review](https://github.com/austery/local-asr-service/pull/89)).
 
 [Swift MLX v0.1.3](https://github.com/Blaizzy/mlx-audio-swift/releases/tag/v0.1.3)
 lists FireRed ASR 2 support, and the
