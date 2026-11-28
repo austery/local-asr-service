@@ -10,16 +10,18 @@ This file separates merged runtime changes from work that has not yet landed.
   chose the speaker with the largest single overlap. Labels change only where
   these two rules pick different speakers. In a real-model A/B on four clips,
   2 of 1,505 sentences changed. The patch's `None` filter could not trigger on
-  FunASR 1.4.19. It did not prevent the 2026-02 crash it was written for. See
-  `CLAUDE.md` Known Issues.
+  FunASR 1.4.19. It did not prevent the 2026-02 crash it was written for. The
+  missing sentence start is consistent with a lost CIF token timestamp. See the
+  [patch removal review](https://github.com/austery/local-asr-service/pull/89).
 
 - Fix SEACO Paraformer (`paraformer` alias) requests failing with HTTP 500 and "time_stamp is
   missing a retained token timestamp" when a very short VAD segment needs two
   CIF fires in one frame. A local patch places each missing token in the last
   frames of that segment instead of failing the request. Only the last
-  upstream timestamp can change; output that already succeeded is unchanged. Upstream FunASR 1.4.28
-  and main still contain the defect (reported upstream as
-  modelscope/FunASR#3934). See `CLAUDE.md` Known Issues.
+  upstream timestamp can change, and output that already succeeded stays
+  unchanged. FunASR 1.4.28 still contains the defect reported as
+  modelscope/FunASR#3934. The upstream fix
+  merged to main in FunASR#3935. See [FunASR maintenance](AGENTS.md#funasr-maintenance).
 
 - Prepare mlx-audio 0.6.6 and its required requests 2.33.0 dependency for an
   owner-authorized branch trial. Qwen now budgets tokens per internal chunk.
