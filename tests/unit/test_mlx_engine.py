@@ -4,6 +4,7 @@ import pytest
 
 from src.core.base_engine import EngineCapabilities
 from src.core.mlx_engine import _resolve_mlx_capabilities
+from src.core.model_registry import QWEN3_ASR_MODEL_ID, QWEN3_ASR_MODEL_REVISION
 
 
 class TestMlxCapabilities:
@@ -149,6 +150,16 @@ class TestMlxAudioEngine:
 
         mock_load_model.assert_called_once_with("mlx-community/test-model")
         assert engine.model is mock_model
+
+    def test_loads_the_cached_qwen3_asr_checkpoint(
+        self, mock_load_model: MagicMock, mock_chunking_service: MagicMock
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        engine = MlxAudioEngine()
+        engine.load()
+
+        mock_load_model.assert_called_once_with(QWEN3_ASR_MODEL_ID, revision=QWEN3_ASR_MODEL_REVISION)
 
     def test_load_model_idempotency(self, mock_load_model, mock_chunking_service):
         """测试重复加载（幂等性）"""

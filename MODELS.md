@@ -15,6 +15,16 @@
 | `apple-speech` | Apple SpeechAnalyzer `SpeechTranscriber` via Swift sidecar | `apple-speech:speechTranscriber` | ❌ | macOS 26+ local ASR-only path; requires explicit `language=zh/en` or `zh-CN/en-US`; short codes are mapped internally; recommended low-resource ASR-only option after Phase 3 long-audio review (verified strong low-resource candidate); no speaker labels without a separate diarization stage |
 | `moss-transcribe-diarize` | mlx-audio MLX | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Opt-in English continuous speech, at most 30 minutes; requires `language=en` |
 
+## Checkpoint revisions
+
+The [model registry](src/core/model_registry.py) pins Qwen3-ASR to Hugging Face
+commit `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches the cached
+snapshot. It also pins the evaluated MOSS checkpoint.
+
+SEACO Paraformer, SenseVoiceSmall, FSMN VAD, CT-Punc, and CAM++ still use the
+ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
+the same complete file manifest for any of these models.
+
 ## Deepgram batch diarized transcription (disabled pending acceptance)
 
 `deepgram-nova-3-diarize` is a per-request cloud alias for Nova-3 with

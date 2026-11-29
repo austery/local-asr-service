@@ -11,8 +11,15 @@ from typing import Literal
 from src.core.base_engine import EngineCapabilities
 
 EngineType = Literal["funasr", "mlx", "apple-speech", "deepgram"]
+QWEN3_ASR_MODEL_ID = "mlx-community/Qwen3-ASR-1.7B-8bit"
+QWEN3_ASR_MODEL_REVISION = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
 MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
 MOSS_MODEL_REVISION = "704aa4a9c304e8520be88901e0d1960158ef5b15"
+
+_MODEL_REVISIONS: dict[str, str] = {
+    QWEN3_ASR_MODEL_ID: QWEN3_ASR_MODEL_REVISION,
+    MOSS_MODEL_ID: MOSS_MODEL_REVISION,
+}
 
 # OpenAI-compat placeholder values that mean "use the server's current model"
 # Empty string is also passthrough: form data serialises None as "" in some clients
@@ -50,7 +57,7 @@ _REGISTRY: dict[str, ModelSpec] = {
         ),
         ModelSpec(
             alias="qwen3-asr",
-            model_id="mlx-community/Qwen3-ASR-1.7B-8bit",
+            model_id=QWEN3_ASR_MODEL_ID,
             engine_type="mlx",
             description="Qwen3-ASR 1.7B 8-bit via mlx-audio runtime on MLX Metal. Quality-first English/Chinese/mixed-language transcription; no diarization.",
             capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=True),
@@ -86,6 +93,11 @@ _REGISTRY: dict[str, ModelSpec] = {
 
 # Reverse index: model_id → alias (for resolving full paths back to human aliases)
 _MODEL_ID_TO_ALIAS: dict[str, str] = {spec.model_id: spec.alias for spec in _REGISTRY.values()}
+
+
+def model_revision_for(model_id: str) -> str | None:
+    """Return the pinned revision for an exact model ID, if configured."""
+    return _MODEL_REVISIONS.get(model_id)
 
 
 def lookup(model: str) -> ModelSpec:

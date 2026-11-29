@@ -26,7 +26,7 @@ from src.core.base_engine import (
     TranscriptionInputError,
     TranscriptionOutputError,
 )
-from src.core.model_registry import MOSS_MODEL_ID, MOSS_MODEL_REVISION, lookup
+from src.core.model_registry import MOSS_MODEL_ID, QWEN3_ASR_MODEL_ID, lookup, model_revision_for
 
 MOSS_MAX_DURATION_SECONDS = 1800.0
 MOSS_MAX_TOKENS = 32768
@@ -139,7 +139,7 @@ class MlxAudioEngine:
     实现 ASREngine Protocol。
     """
 
-    def __init__(self, model_id: str = "mlx-community/Qwen3-ASR-1.7B-8bit"):
+    def __init__(self, model_id: str = QWEN3_ASR_MODEL_ID):
         self.model_id = model_id
         self._capabilities = _resolve_mlx_capabilities(model_id)
         self.model = None
@@ -169,7 +169,8 @@ class MlxAudioEngine:
 
         try:
             start_time = time.time()
-            load_options = {"revision": MOSS_MODEL_REVISION} if self.model_id == MOSS_MODEL_ID else {}
+            revision = model_revision_for(self.model_id)
+            load_options = {"revision": revision} if revision is not None else {}
             self.model = load_model(self.model_id, **load_options)
             duration = time.time() - start_time
             print(f"✅ MLX Model loaded successfully in {duration:.2f}s")
