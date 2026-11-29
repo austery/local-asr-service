@@ -6,11 +6,14 @@
 /tach.toml @austery
 /tests/unit/ @austery
 /tests/reliability/test_worker_session_process.py @austery
+/tests/integration/ @austery
+/tests/reliability/test_concurrency.py @austery
 /tests/helpers/ @austery
 conftest.py @austery
 /apple-speech-worker/Sources/AppleSpeechWorkerContractTests/ @austery
 /benchmarks/ @austery
 /scripts/probe_qwen3_sortformer_longform.py @austery
+/scripts/check_doc_links.py @austery
 
 # Structure and paid-call gates
 /src/api/routes.py @austery
@@ -26,6 +29,7 @@ conftest.py @austery
 /src/adapters/text.py @austery
 /src/core/model_registry.py @austery
 /src/config.py @austery
+/src/workers/ @austery
 /src/workers/model_worker.py @austery
 /src/workers/transport.py @austery
 /src/services/worker_session.py @austery
@@ -51,6 +55,7 @@ conftest.py @austery
 **/*.sql @austery
 
 # Policy, decisions, and acceptance evidence
+/.gitignore @austery
 /AGENTS.md @austery
 /CLAUDE.md @austery
 /docs/agents/ @austery

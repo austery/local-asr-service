@@ -35,6 +35,27 @@ updates:
           - 'version-update:semver-minor'
           - 'version-update:semver-patch'
 
+      # Hold all MLX runtime version updates for manual review. Changes can alter
+      # transcription output with the same model weights. Follow SPEC-010 section 5a
+      # and run a real-audio A/B before upgrading.
+      - dependency-name: 'mlx-audio'
+        update-types:
+          - 'version-update:semver-major'
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
+
+      - dependency-name: 'mlx'
+        update-types:
+          - 'version-update:semver-major'
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
+
+      - dependency-name: 'mlx-metal'
+        update-types:
+          - 'version-update:semver-major'
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
+
     # 依赖分组策略：按优先级组织，减少 PR 噪音
     groups:
       # 组 1：生产依赖的安全补丁（最高优先级）
