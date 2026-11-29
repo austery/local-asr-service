@@ -4,7 +4,7 @@ title: Dependency Management and Dependabot Configuration Strategy
 status: 🟢 已实施，Phase 3 监控未完成 (Implemented; Phase 3 monitoring open)
 priority: P1 - Core Infrastructure
 creationDate: 2026-03-16
-lastUpdateDate: 2026-11-22
+lastUpdateDate: 2026-11-29
 owner: Copilot (AI-Assisted)
 relatedSpecs:
   - SPEC-001
@@ -36,7 +36,7 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 - **Dual-engine design**: PyTorch (FunASR) and MLX Audio coexist — version incompatibilities could silently break either engine
 - **Reference project**: puresubs (TypeScript/Angular) has mature Dependabot strategy with version constraints and grouping
 
-### Pain Points
+### Pain Points (historical, 2026-03-16)
 
 1. **Silent breaking changes**: No protection against major version bumps (e.g., mlx-audio 0.4.0, PyTorch 3.0, FunASR 2.0)
 2. **Prerelease risk**: mlx-audio 0.3.1 is prerelease; Dependabot could auto-upgrade to unstable 0.4.0
@@ -57,11 +57,10 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 **Create `.github/dependabot.yml` with version constraints and grouping strategy**, mirroring puresubs patterns but adapted for Python ecosystem:
 
-1. **Version constraint rules** (ignore unstable major versions)
-   - `mlx-audio >=0.4.0` → defer until stable and tested
-   - `torch <3.0` → prevent major version breaking changes
-   - `torchaudio <3.0` → lock to torch version
-   - `funasr <2.0` → defer major version until tested
+1. **Version update rules**
+   - Hold major updates for `torch` and `torchaudio` to protect compatibility.
+   - Hold major, minor and patch updates for `funasr`, `mlx-audio`, `mlx` and
+     `mlx-metal`. Review upgrades manually under §5a.
 
 2. **Dependency grouping** (reduce PR noise)
    - `security-patches`: All production patches (highest priority)
@@ -82,7 +81,7 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 |-------------|------|------|----------|
 | No Dependabot + manual audits | Full control, no automation | High maintenance, easy to miss security patches | ❌ |
 | Dependabot, no version constraints | Catch all updates automatically | Breaking changes silently in CI, high noise | ❌ |
-| **Dependabot + version constraints + grouping** | Security patches flow, breaking changes blocked, organized PRs, aligns with puresubs | Slight delay for major versions | ✅ **Chosen** |
+| **Dependabot + version constraints + grouping** | Security patches flow, breaking changes blocked, organized PRs, aligns with puresubs | Manual review delays held version updates | ✅ **Chosen** |
 | All major versions blocked (very strict) | Zero breaking changes | Stale dependencies, harder to upgrade later | ❌ |
 
 ## 4. Implementation Phases
@@ -107,21 +106,18 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 **Acceptance**: `uv sync` succeeds, `uv.lock` reflects new constraints
 
-### Phase 3: Backlog — FunASR and MLX Audio Monitoring (Ongoing)
+### Phase 3: Backlog — FunASR and MLX Runtime Monitoring (Ongoing)
 
-- [ ] Add mlx-audio 0.4.0 release monitor (GitHub release watcher, or quarterly manual check)
+- [ ] Monitor `mlx-audio`, `mlx` and `mlx-metal` releases (GitHub release watcher or quarterly manual check).
 - [ ] Add FunASR 2.0 release monitor (quarterly check)
-- [ ] When mlx-audio 0.4.0 stable lands:
-  - Run full E2E test suite with prerelease
-  - If stable: remove `mlx-audio <0.4` ignore rule
-  - If unstable: update Dependabot comment with rationale
+- [ ] Assess MLX runtime upgrade candidates under §5a and run a real-audio A/B before upgrading.
 - [ ] Update the dependency monitoring record in this spec
 
 **Acceptance**: Quarterly audit log shows monitoring status
 
 ## 5. Version Compatibility Status (Baseline)
 
-Historical baseline from 2026-03-16. The versions below are not current; `uv.lock` is the source of truth. The constraint table after it was updated on 2026-11-22.
+The compatibility table records the 2026-03-16 baseline. See `uv.lock` for current versions. The constraint table records current protections.
 
 ### ✅ Verified Compatible
 
@@ -138,10 +134,12 @@ Historical baseline from 2026-03-16. The versions below are not current; `uv.loc
 
 | Constraint | Rationale | Review Period |
 |-----------|-----------|---|
-| `mlx-audio <0.4` | Retired. Never added to `.github/dependabot.yml`, and mlx-audio is now 0.6.6. Runtime upgrades follow §5a | Not applicable |
 | `torch <3.0` | PyTorch 3.0 planned for late 2026; unknown Metal/MPS compatibility | Quarterly or on 3.0 alpha |
 | `torchaudio <3.0` | Must track torch version | With torch monitoring |
 | `funasr` (all versions) | Dependabot version updates are ignored (major, minor, patch). Upgrades are manual, after §5a and a real-audio A/B. Reason: the 1.4.19 upgrade turned silent missing timestamps into a 500 on a 52-minute request | When a release contains FunASR#3935 (issue #88) |
+| `mlx-audio` (all versions) | Ignore Dependabot major, minor and patch version updates. Changes to transcription code can affect output on the same audio. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
+| `mlx` (all versions) | Ignore Dependabot major, minor and patch version updates. `mlx-audio` uses this framework for inference. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
+| `mlx-metal` (all versions) | Ignore Dependabot major, minor and patch version updates. `mlx` depends on this Metal package on macOS. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
 
 ## 5a. When a Runtime Upgrade Is Worth Doing
 
@@ -193,12 +191,13 @@ Security fixes follow the Dependabot path and are assessed separately.
 ### `.github/dependabot.yml`
 
 The live file is `.github/dependabot.yml`. This spec no longer copies it, because
-the copy drifted. What the file does, as of 2026-11-22:
+the copy drifted. What the file does, as of 2026-11-29:
 
 - `pip` ecosystem, weekly on Monday 09:00 UTC, at most 5 open PRs, grouped into
   production patches, production minors and development updates.
-- Ignored: `torch` and `torchaudio` major versions; every `funasr` version
-  update (major, minor, patch).
+- Ignore major version updates for `torch` and `torchaudio`.
+- Ignore major, minor and patch version updates for `funasr`, `mlx-audio`,
+  `mlx` and `mlx-metal`.
 - `github-actions` ecosystem, monthly, one group.
 
 ### `pyproject.toml` (Version Constraint Updates)

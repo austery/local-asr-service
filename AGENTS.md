@@ -11,6 +11,12 @@ for the product boundary.
 - Use the [impact radius map](docs/agents/impact-radius.md) to classify changes
   and determine design approval, verification, and review requirements. Check
   PureSubs compatibility for changes to its stored aliases or transcript contracts.
+- Use the [test inventory](docs/agents/test-inventory.md) to select test lanes and find guard evidence.
+- A Trunk change that is Two-way, leaves Structure untouched, is proven by
+  model-free tests with recorded fault injection, passes CI and has converged
+  review may merge without an owner decision. See the
+  [local override](docs/agents/impact-radius.md#local-override-tested-trunk-changes)
+  for the exclusions. The owner approved it on 2026-11-29.
 - Use `uv` for Python dependencies. Python 3.11–3.12 are supported by
   [pyproject.toml](pyproject.toml). CI uses 3.11. Use typed interfaces. Do not
   introduce `Any`. Use `asyncio` for I/O and the serial queue for resident inference.
