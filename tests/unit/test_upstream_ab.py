@@ -4,6 +4,7 @@ import hashlib
 import socket
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from urllib.error import URLError
 
 import pytest
@@ -62,6 +63,35 @@ def test_manifest_diff_classifies_paths_and_uses_available_metadata() -> None:
     assert diff[-1]["upstream"]["sha256"] == "b" * 64
 
 
+def test_generate_manifest_excludes_gitattributes(tmp_path: Path) -> None:
+    provenance = tmp_path / "provenance.json"
+    ab.write_json(
+        provenance,
+        {
+            "collected_at_utc": manifest()["recorded_at"],
+            "models": {
+                key: {
+                    "modelscope_id": f"iic/{key}",
+                    "files": [
+                        {
+                            "path": path,
+                            "size": 5,
+                            "sha256": HASH,
+                            "modelscope_file_commit": PIN,
+                        }
+                        for path in (".gitattributes", "README.md", "model.pt")
+                    ],
+                }
+                for keys in ab.MS_MODELS.values()
+                for key in keys
+            },
+        },
+    )
+
+    generated = ab.generate_manifest(provenance)
+    assert generated["models"]["vad"]["files"] == [file("README.md"), file("model.pt")]
+
+
 def test_pin_extraction_uses_map_when_present() -> None:
     moss = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
     qwen = "mlx-community/Qwen3-ASR-1.7B-8bit"
@@ -103,7 +133,10 @@ def test_lock_and_version_order(tmp_path: Path) -> None:
     assert ab.version_key("1.4.19.0") == ab.version_key("v1.4.19")
 
 
-def test_check_uses_get_metadata_and_reports_per_item_errors(tmp_path: Path) -> None:
+@pytest.mark.parametrize("manifest_has_gitattributes", [False, True])
+def test_check_uses_get_metadata_and_reports_per_item_errors(
+    tmp_path: Path, manifest_has_gitattributes: bool
+) -> None:
     def fetch(url: str) -> object:
         if "modelscope" in url:
             assert url.endswith("/api/v1/models/iic/vad/repo/files?Revision=master&Recursive=True")
@@ -136,9 +169,14 @@ def test_check_uses_get_metadata_and_reports_per_item_errors(tmp_path: Path) -> 
             }
         }
 
-    rows = ab.check_upstream(manifest(), {"owner/repo": PIN}, fake_lock(tmp_path), fetch)
+    baseline = manifest()
+    if manifest_has_gitattributes:
+        baseline["models"]["vad"]["files"].append(file(".gitattributes"))
+    rows = ab.check_upstream(baseline, {"owner/repo": PIN}, fake_lock(tmp_path), fetch)
     by_name = {row["name"]: row for row in rows}
-    assert by_name["vad"]["status"] == "docs-only"
+    assert by_name["vad"]["status"] == "unchanged"
+    assert by_name["vad"]["changes"] == []
+    assert by_name["vad"]["unavailable_sha256"] == []
     assert "spec" not in by_name["vad"]
     assert by_name["owner/repo"]["spec"] == f"hf:owner/repo@{OTHER_PIN}"
     assert by_name["owner/repo"]["main_commit_date"] == "2026-11-29T00:00:00.000Z"
@@ -274,6 +312,69 @@ def test_missing_candidate_speaker_fails() -> None:
     assert decision(candidate, base, 0, 1, 1).verdict == "BASELINE_INVALID"
 
 
+def test_old_thresholds_json_loads_with_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "thresholds.json"
+    ab.write_json(
+        path,
+        {
+            "cer_change": 0.02,
+            "rtf_ratio": 1.25,
+            "rss_ratio": 1.25,
+            "timestamp_tolerance_seconds": 0.05,
+        },
+    )
+    thresholds = ab.Thresholds(**cast(dict[str, float], ab.read_json(path)))
+    assert thresholds.load_ratio == 2.0
+    assert thresholds.load_abs_increase_s == 2.0
+
+
+@pytest.mark.parametrize(
+    ("baseline_load", "candidate_load", "expected", "reason_parts"),
+    [
+        pytest.param(0.5, 3.0, "REVIEW", ("0.500 s", "3.000 s", "6.000", "2.500 s"), id="both"),
+        pytest.param(1.0, 3.0, "PASS", (), id="only-ratio"),
+        pytest.param(3.0, 6.0, "PASS", (), id="only-increase"),
+        pytest.param(
+            0.0, 3.0, "REVIEW", ("0.000 s", "3.000 s", "ratio unavailable"), id="zero-baseline"
+        ),
+        pytest.param(
+            None,
+            3.0,
+            "REVIEW",
+            ("baseline unavailable", "3.000 s", "ratio unavailable", "possible increase 3.000 s"),
+            id="missing-baseline",
+        ),
+        pytest.param(None, 2.0, "PASS", (), id="missing-baseline-short-load"),
+        pytest.param(1.0, None, "PASS", (), id="missing-candidate"),
+    ],
+)
+def test_model_load_threshold(
+    baseline_load: float | None,
+    candidate_load: float | None,
+    expected: ab.Verdict,
+    reason_parts: tuple[str, ...],
+) -> None:
+    clip = ab.Clip("zh-sample.wav", "", HASH, 2, "zh")
+    run = ab.ModelRun("sensevoice-small", [clip], {})
+    clips = {clip.file: ab.ClipResult(2, 1, {"text": "Hi"})}
+    baseline = ab.RunnerResult(
+        loaded=True, load_seconds=baseline_load, peak_rss_bytes=100, clips=clips
+    )
+    candidate = ab.RunnerResult(
+        loaded=True, load_seconds=candidate_load, peak_rss_bytes=100, clips=clips
+    )
+
+    row = ab.model_comparison(run, [clip], baseline, candidate, THRESHOLDS)
+    assert row["verdict"] == expected
+    assert row["clips"][0]["verdict"] == "PASS"
+    reasons = cast(list[str], row["reasons"])
+    if reason_parts:
+        assert len(reasons) == 1
+        assert all(part in reasons[0] for part in reason_parts)
+    else:
+        assert reasons == []
+
+
 def test_ab_refuses_listening_service_before_accessing_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -391,11 +492,14 @@ def test_reports_structural_failure_per_clip_and_skips_incompatible_audio() -> N
     model = ab.ModelRun(ab.MOSS, [en], {})
     old = ab.ClipResult(2, 1, {"text": "Hi", "segments": [segment(0, 1)]})
     new = ab.ClipResult(2, 1, {"text": "Hi", "segments": [{"start": 0, "end": 1}]})
-    baseline = ab.RunnerResult(loaded=True, peak_rss_bytes=100, clips={en.file: old})
-    candidate = ab.RunnerResult(loaded=True, peak_rss_bytes=100, clips={en.file: new})
+    baseline = ab.RunnerResult(loaded=True, load_seconds=0.5, peak_rss_bytes=100, clips={en.file: old})
+    candidate = ab.RunnerResult(loaded=True, load_seconds=3.0, peak_rss_bytes=100, clips={en.file: new})
     report = ab.model_comparison(model, [zh, en], baseline, candidate, THRESHOLDS)
     assert report["verdict"] == "FAIL"
     assert report["clips"][0]["verdict"] == "FAIL"
+    markdown = ab.ab_markdown({"verdict": "FAIL", "main_cache_unchanged": True, "models": [report]})
+    assert "- baseline loaded True · load 0.5 s" in markdown
+    assert "- candidate loaded True · load 3.0 s" in markdown
     assert report["skipped"] == [{"clip": zh.file, "reason": f"{ab.MOSS} requires English audio"}]
     assert (
         ab.model_comparison(model, [en], candidate, baseline, THRESHOLDS)["verdict"]

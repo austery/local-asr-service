@@ -130,6 +130,8 @@ class Thresholds:
     rtf_ratio: float
     rss_ratio: float
     timestamp_tolerance_seconds: float
+    load_ratio: float = 2.0
+    load_abs_increase_s: float = 2.0
 
 
 @dataclass
@@ -182,6 +184,10 @@ def write_json(path: Path, data: object) -> None:
     )
 
 
+def modelscope_manifest_files(files: list[FileMetadata]) -> list[FileMetadata]:
+    return [row for row in files if Path(row["path"]).name != ".gitattributes"]
+
+
 def generate_manifest(provenance: Path) -> ModelManifest:
     data = cast(dict[str, object], read_json(provenance))
     models = cast(dict[str, dict[str, object]], data["models"])
@@ -191,15 +197,17 @@ def generate_manifest(provenance: Path) -> ModelManifest:
         "models": {
             key: {
                 "modelscope_id": str(models[key]["modelscope_id"]),
-                "files": [
-                    {
-                        "path": str(row["path"]),
-                        "size": int(cast(int, row["size"])),
-                        "sha256": cast(str, row["sha256"]),
-                        "commit": cast(str | None, row["modelscope_file_commit"]),
-                    }
-                    for row in cast(list[dict[str, object]], models[key]["files"])
-                ],
+                "files": modelscope_manifest_files(
+                    [
+                        {
+                            "path": str(row["path"]),
+                            "size": int(cast(int, row["size"])),
+                            "sha256": cast(str, row["sha256"]),
+                            "commit": cast(str | None, row["modelscope_file_commit"]),
+                        }
+                        for row in cast(list[dict[str, object]], models[key]["files"])
+                    ]
+                ),
             }
             for key in dict.fromkeys(key for keys in MS_MODELS.values() for key in keys)
         },
@@ -341,8 +349,8 @@ def ms_files(fetch: Fetch, repo: str, revision: str) -> list[FileMetadata]:
 
 
 def check_ms(fetch: Fetch, key: str, model: ModelFiles, revision: str) -> dict[str, object]:
-    files = ms_files(fetch, model["modelscope_id"], revision)
-    changes = diff_manifest(model["files"], files)
+    files = modelscope_manifest_files(ms_files(fetch, model["modelscope_id"], revision))
+    changes = diff_manifest(modelscope_manifest_files(model["files"]), files)
     unknown_hashes = [row["path"] for row in files if row["sha256"] is None]
     if any(change["classification"] == "weights/config" for change in changes):
         return {
@@ -1175,6 +1183,31 @@ def runner_summary(result: RunnerResult) -> dict[str, object]:
     }
 
 
+def load_review_reason(
+    baseline: float | None, candidate: float | None, thresholds: Thresholds
+) -> str | None:
+    if candidate is None:
+        return None
+    # With a missing or zero baseline, use the candidate time as the upper bound on the increase.
+    increase = candidate - (baseline or 0.0)
+    if increase <= thresholds.load_abs_increase_s:
+        return None
+    if baseline is None or baseline == 0:
+        baseline_time = "unavailable" if baseline is None else f"{baseline:.3f} s"
+        increase_label = "possible increase" if baseline is None else "increase"
+        return (
+            f"Model load: baseline {baseline_time}, candidate {candidate:.3f} s, "
+            f"ratio unavailable, {increase_label} {increase:.3f} s"
+        )
+    ratio = candidate / baseline
+    if ratio > thresholds.load_ratio:
+        return (
+            f"Model load: baseline {baseline:.3f} s, candidate {candidate:.3f} s, "
+            f"ratio {ratio:.3f}×, increase {increase:.3f} s"
+        )
+    return None
+
+
 def model_comparison(
     run: ModelRun,
     all_clips: list[Clip],
@@ -1189,10 +1222,10 @@ def model_comparison(
     ]
     rows: list[dict[str, object]] = []
     row: dict[str, object] = {"model": run.alias, "skipped": skipped, "clips": rows}
+    row.update(baseline=runner_summary(baseline), candidate=runner_summary(candidate))
     if not run.clips:
         return {**row, **asdict(Decision("REVIEW", ["No compatible clips were run"]))}
 
-    row.update(baseline=runner_summary(baseline), candidate=runner_summary(candidate))
     base_issues = runner_problem(baseline, run, "baseline")
     candidate_issues = runner_problem(candidate, run, "candidate")
     if baseline.peak_rss_bytes and candidate.peak_rss_bytes:
@@ -1218,6 +1251,9 @@ def model_comparison(
             for reason in cast(list[str], item["reasons"])
         ]
     )
+    if load_reason := load_review_reason(baseline.load_seconds, candidate.load_seconds, thresholds):
+        verdicts.append("REVIEW")
+        reasons.append(load_reason)
     decision = Decision(worst(verdicts), reasons)
     return {**row, **asdict(decision)}
 
@@ -1240,8 +1276,10 @@ def ab_markdown(report: dict[str, object]) -> str:
         lines.extend([f"## {row['model']} · {row['verdict']}", ""])
         for side in ("baseline", "candidate"):
             if summary := cast(dict[str, object] | None, row.get(side)):
+                seconds = summary["load_seconds"]
+                load = "unavailable" if seconds is None else f"{seconds} s"
                 lines.append(
-                    f"- {side} loaded {summary['loaded']} · load {summary['load_seconds']} s"
+                    f"- {side} loaded {summary['loaded']} · load {load}"
                     f" · peak RSS {summary['peak_rss_bytes']} bytes"
                 )
         for reason in cast(list[str], row["reasons"]):

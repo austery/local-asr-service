@@ -58,9 +58,9 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 **Create `.github/dependabot.yml` with version constraints and grouping strategy**, mirroring puresubs patterns but adapted for Python ecosystem:
 
 1. **Version update rules**
-   - Hold major updates for `torch` and `torchaudio` to protect compatibility.
-   - Hold major, minor and patch updates for `funasr`, `mlx-audio`, `mlx` and
-     `mlx-metal`. Review upgrades manually under §5a.
+   - Configure Dependabot to ignore major updates for `torch` and `torchaudio`.
+   - Configure Dependabot to ignore version updates for `funasr`, `mlx-audio`,
+     `mlx` and `mlx-metal`. Assess runtime candidates under §5a.
 
 2. **Dependency grouping** (reduce PR noise)
    - `security-patches`: All production patches (highest priority)
@@ -81,7 +81,7 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 |-------------|------|------|----------|
 | No Dependabot + manual audits | Full control, no automation | High maintenance, easy to miss security patches | ❌ |
 | Dependabot, no version constraints | Catch all updates automatically | Breaking changes silently in CI, high noise | ❌ |
-| **Dependabot + version constraints + grouping** | Security patches flow, breaking changes blocked, organized PRs, aligns with puresubs | Manual review delays held version updates | ✅ **Chosen** |
+| **Dependabot + version constraints + grouping** | Security patches flow, breaking changes blocked, organized PRs, aligns with puresubs | Runtime upgrades need a separate A/B | ✅ **Chosen** |
 | All major versions blocked (very strict) | Zero breaking changes | Stale dependencies, harder to upgrade later | ❌ |
 
 ## 4. Implementation Phases
@@ -108,12 +108,11 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 ### Phase 3: Backlog — FunASR and MLX Runtime Monitoring (Ongoing)
 
-- [ ] Monitor `mlx-audio`, `mlx` and `mlx-metal` releases (GitHub release watcher or quarterly manual check).
-- [ ] Add FunASR 2.0 release monitor (quarterly check)
-- [ ] Assess MLX runtime upgrade candidates under §5a and run a real-audio A/B before upgrading.
+- Use the automatic monthly read-only `check` report to find upstream changes.
+- Assess runtime and model-weight candidates under §5a.
 - [ ] Update the dependency monitoring record in this spec
 
-**Acceptance**: Quarterly audit log shows monitoring status
+**Acceptance**: The monthly `check` report shows monitoring status.
 
 ## 5. Version Compatibility Status (Baseline)
 
@@ -134,47 +133,44 @@ The compatibility table records the 2026-03-16 baseline. See `uv.lock` for curre
 
 | Constraint | Rationale | Review Period |
 |-----------|-----------|---|
-| `torch <3.0` | PyTorch 3.0 planned for late 2026; unknown Metal/MPS compatibility | Quarterly or on 3.0 alpha |
-| `torchaudio <3.0` | Must track torch version | With torch monitoring |
-| `funasr` (all versions) | Dependabot version updates are ignored (major, minor, patch). Upgrades are manual, after §5a and a real-audio A/B. Reason: the 1.4.19 upgrade turned silent missing timestamps into a 500 on a 52-minute request | After listening acceptance of the 1.4.29 changes or a release that passes the held clips (issue #88) |
-| `mlx-audio` (all versions) | Ignore Dependabot major, minor and patch version updates. Changes to transcription code can affect output on the same audio. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
-| `mlx` (all versions) | Ignore Dependabot major, minor and patch version updates. `mlx-audio` uses this framework for inference. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
-| `mlx-metal` (all versions) | Ignore Dependabot major, minor and patch version updates. `mlx` depends on this Metal package on macOS. Follow §5a and run a real-audio A/B before upgrading. | When a release meets §5a |
+| `torch <3.0` | PyTorch 3.0 has unverified Metal/MPS compatibility. | Apply §5a to a candidate release. |
+| `torchaudio <3.0` | The version must track `torch`. | Assess with `torch`. |
+| `funasr` (all versions) | Ignore Dependabot version updates. The 1.4.19 upgrade turned silent missing timestamps into a 500 on a 52-minute request. | Apply §5a to each candidate release. The hold on 1.4.19 and its CIF patch stays open until listening acceptance of the 1.4.29 changes or a release that passes the held clips (issue #88). |
+| `mlx-audio` (all versions) | Ignore Dependabot version updates. Transcription code changes can affect output on the same audio. | Apply §5a to each candidate release. |
+| `mlx` (all versions) | Ignore Dependabot version updates. `mlx-audio` uses this framework for inference. | Apply §5a to each candidate release. |
+| `mlx-metal` (all versions) | Ignore Dependabot version updates. `mlx` depends on this Metal package on macOS. | Apply §5a to each candidate release. |
 
 ## 5a. When a Runtime Upgrade Is Worth Doing
 
-Scope: the inference runtimes in `uv.lock` (`funasr`, `torch`, `torchaudio`,
-`mlx`, `mlx-audio`, `mlx-metal`). Owner decision, 2026-11-13. A new release
-alone is not a reason to upgrade. Start an upgrade only when every condition
-below holds:
+Follow upstream by default. The owner set this policy on 2026-11-29. It covers
+model weights and the inference runtimes in `uv.lock` (`funasr`, `torch`,
+`torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`).
 
-1. **Released.** The fix or feature is in a published PyPI release. A merged
-   upstream PR is not enough.
-2. **Reachable.** The changed upstream code is on a path a production alias
-   runs (`paraformer`, `qwen3-asr`, `sensevoice-small`, `moss-transcribe-diarize`).
-   Trace the call down to the class the cached model's config selects. A
-   changelog title is not evidence: the 2026-11-13 review found that the
-   "Paraformer" CIF fix (#3854) does not reach SEACO Paraformer, which uses
-   `CifPredictorV3`.
-3. **Measurable benefit.** The change fixes a failure we observed or can
-   reproduce, or improves an outcome we can measure on the approved clips. A
-   cosmetic text change does not count as benefit by itself.
-4. **Known regressions accepted.** Every behavior change inherited from the
-   intermediate releases is either judged acceptable by the owner or outweighed
-   by the benefit. Example: the FunASR 1.4.23 VAD end-silence change split one
-   speaker into two on the 300-second clip, and every later FunASR release
-   carries it ([radius map](agents/impact-radius.md), Dependencies).
-5. **A/B cost accepted.** The owner agrees to run the real-model A/B on the
-   approved clips that the radius map requires for a runtime change
-   ("Structure = touched"). It uses cached weights only, and it never runs
-   beside the live service.
+1. Run the read-only `check` automatically each month to find upstream changes.
+2. Require every runtime or model-weight update to pass the
+   [isolated real-audio A/B](agents/upstream-ab.md) on approved clips before
+   upgrading. Get the owner's explicit approval for each A/B run that stops
+   the service. Restart the service after the run, even if the run fails.
+3. Proceed on PASS. Hold an update only on FAIL or an unresolved REVIEW.
+   Fix an invalid baseline and rerun the comparison to get a valid verdict.
+   Record holds and what would resolve them in the status history.
 
-If any condition fails, record the decision and its re-evaluation trigger in
-the status history below, and wait. Prefer one upgrade that collects several
-released fixes over a series of small upgrades: each upgrade costs one A/B.
-Security fixes follow the Dependabot path and are assessed separately.
+Use these inputs when reviewing the A/B evidence:
 
-Use the [upstream A/B tool](agents/upstream-ab.md) to collect candidate evidence.
+- Check which published PyPI release includes a fix. An upstream merge may
+  land after the release under test.
+- Trace the changed code to the class the production model config selects.
+  Check the affected aliases. On 2026-11-13, the review found that the
+  "Paraformer" CIF fix (#3854) did not reach SEACO Paraformer. That model
+  uses `CifPredictorV3`.
+- Check for changes inherited from intermediate releases. The FunASR 1.4.23
+  voice activity detection (VAD) change split one speaker into two on the
+  300-second clip. Later releases include that change. Listen to the affected
+  ranges when the A/B flags a speaker-count change.
+  [Impact radius map](agents/impact-radius.md#dependencies)
+
+Security fixes follow the Dependabot path. Runtime updates on that path
+also require the A/B.
 
 ## 6. Acceptance Criteria
 
@@ -235,7 +231,8 @@ dependencies = [
 | 2026-11-13 | Runtime upgrades deferred | Reviewed against §5a. FunASR stays at 1.4.19 (latest 1.4.26): no released fix reaches the production path with a measurable benefit, and 1.4.23+ carries the speaker-split change. Re-evaluate when upstream releases #3848 (empty-ASR result row) or #3862 (pure-silence VAD segments). mlx-audio stays at 0.6.1 (latest 0.6.5): Qwen3-ASR #1155 (per-chunk token budget) and the Whisper fixes #1164/#1165 merged after 0.6.5. Re-evaluate when a release contains #1155. |
 | 2026-11-17 | Owner-authorized branch trial | mlx-audio 0.6.6 contains #1155. The owner waived the full A/B matrix for this task, requested tests using existing local audio, and authorized stopping the old service and serving real traffic from the branch. requests 2.33.0 is the required companion update. This is a task-specific exception, not a change to section 5a. FunASR stays at 1.4.19. See [trial scope](plans/2026-11-17-mlx-audio-066-upgrade-assessment.md). Merge remains unapproved. |
 | 2026-11-22 | Status corrected; FunASR held | `.github/dependabot.yml` exists and Dependabot has opened PRs, so the 2026-03-16 "not implemented" status was stale. Section 7 now points at the live file. `funasr` minor and patch version updates are now ignored, in addition to major. FunASR#3935 (the upstream fix for our #3934) merged on 2026-11-22 but is unreleased; PyPI 1.4.28 does not contain it. Re-evaluate when a release contains it (issue #88). |
-| 2026-11-29 | MLX A/B passed, startup latency pending owner decision; FunASR held | For this trial the owner requested an upgrade on A/B PASS. mlx-audio 0.6.8 with mlx and mlx-metal 0.32.5 passed on five Mandarin Qwen inputs and the existing 60 s English two-speaker fixture on both Qwen and MOSS. Qwen loaded in 29.1 s versus 0.58 s in the A/B. Fresh-process repeats took 2.18–13.32 s versus 0.24–0.28 s. Load time has no PASS threshold. Merge and activation await the owner’s decision on this latency. The A/B cache inventories matched. FunASR 1.4.29 ships #3935, but Paraformer changed 6.70% of the normalized text and reported four speakers instead of three on both the 300 s clip and its 299.5 s trim. SenseVoice text also exceeded the 2% threshold. Keep 1.4.19 and its CIF patch pending listening acceptance or a release that passes these clips. The MOSS revision changed only its README. |
+| 2026-11-29 | MLX A/B passed, startup latency pending owner decision; FunASR held | For this trial the owner requested an upgrade on A/B PASS. mlx-audio 0.6.8 with mlx and mlx-metal 0.32.5 passed on five Mandarin Qwen inputs and the existing 60 s English two-speaker fixture on both Qwen and MOSS. Qwen loaded in 29.1 s versus 0.58 s in the A/B. Fresh-process repeats took 2.18–13.32 s versus 0.24–0.28 s. At the time, the verdict had no load threshold. Merge and activation await the owner’s decision on this latency. The A/B cache inventories matched. FunASR 1.4.29 ships #3935, but Paraformer changed 6.70% of the normalized text and reported four speakers instead of three on both the 300 s clip and its 299.5 s trim. SenseVoice text also exceeded the 2% threshold. Keep 1.4.19 and its CIF patch pending listening acceptance or a release that passes these clips. The MOSS revision changed only its README. |
+| 2026-11-29 | Owner adopted an upstream-first update policy | Follow upstream by default. Run a read-only check automatically each month. Require every runtime and model-weight update to pass the isolated real-audio A/B. Hold on FAIL or unresolved REVIEW. Get explicit approval for each A/B that stops the service. Restart the service when it ends. |
 
 ## 10. Related
 
