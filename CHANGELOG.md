@@ -4,6 +4,11 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Prepare mlx-audio 0.6.8 with MLX and MLX-Metal 0.32.5. Qwen and MOSS passed
+  the real-audio comparisons. In the Qwen trial, a fresh process took longer to
+  load the model. See the [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history)
+  for timing and the pending activation decision.
+
 - Remove the local FunASR `distribute_spk` patch and use upstream speaker
   attribution. A sentence now goes to the speaker with the largest total
   overlap. On a tie, it goes to the speaker that overlaps first. The patch
