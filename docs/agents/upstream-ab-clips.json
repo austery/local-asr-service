@@ -1,0 +1,34 @@
+{
+  "clips": [
+    {
+      "file": "zh-single-0914-60s.wav",
+      "sha256": "e49fb87a4c679bec845657ce1d926747524004cc4c83f7076db780f43a80e482",
+      "duration_seconds": 60.0,
+      "purpose": "One-minute speech at an exact 60-second stride."
+    },
+    {
+      "file": "zh-handoff-0927-300s.wav",
+      "sha256": "86fe66e67dad7aeb99e39904c379b70743e9caecc6d3eb706664962fca930ac1",
+      "duration_seconds": 300.0,
+      "purpose": "Five-minute speech with speaker transitions."
+    },
+    {
+      "file": "zh-single-0914-59.5s.wav",
+      "sha256": "c6705f6c82a3d4b3a0ed4c02e6ee0413366be37f0f355ab43eb1cfc07d7fc8c6",
+      "duration_seconds": 59.5,
+      "purpose": "One-minute clip trimmed below the stride boundary."
+    },
+    {
+      "file": "zh-handoff-0927-299.5s.wav",
+      "sha256": "ecc193bff74daf003219f5b38583796b07fd79934cb789a927285f9879b3464e",
+      "duration_seconds": 299.5,
+      "purpose": "Multi-speaker clip trimmed below the stride boundary."
+    },
+    {
+      "file": "zh-single-0914-lead3s.wav",
+      "sha256": "890349a32fd0736d13c2109deec1080ecce3a6ecd204c4883936d26708c8e5e0",
+      "duration_seconds": 63.0,
+      "purpose": "One-minute clip with three seconds of leading silence."
+    }
+  ]
+}

@@ -33,7 +33,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 46 modules. Four were added with this inventory: the upstream
+The suite has 47 modules. Four were added with this inventory: the upstream
 surface canary, two guards, and the graph report test. The four integration
 modules and the concurrency module were manual until the same change moved
 them into CI. They were audited first: each uses fakes or in-process clients,
@@ -81,6 +81,7 @@ loads no model and needs no network. See [Evidence records](#evidence-records).
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
 | `tests/unit/test_service_apple_speech.py` | CI unit |
+| `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
 | `tests/unit/test_upstream_surface.py` | CI unit by path, with one Mac-only case. It checks installed FunASR and MLX call signatures without inference. `test_mlx_call_signatures_from_source` reads the installed `mlx_audio` source with `ast` and binds the service's arguments, so Linux CI catches renamed symbols, moved re-exports and changed parameters without loading the native MLX library. `test_mlx_call_signatures` imports the real modules in a subprocess and skips unless the host is Darwin arm64. Run it on the owner's Mac for mlx-audio or mlx upgrades (SPEC-010 §5a). |
@@ -109,6 +110,7 @@ separately from guard removal.
 | File type and size preflight before submission (`src/api/routes.py:244-278`) | `tests/unit/test_security.py::TestFileSizeLimit::test_file_size_exceeds_limit`, `tests/unit/test_security.py::TestMIMETypeValidation::test_invalid_mime_type_returns_415`, `tests/integration/test_security_integration.py::TestEndToEndSecurityFlow::test_blocked_by_file_size_limit` | No. Size is checked after multipart parsing. |
 | Browser origin filtering (`src/config.py:59-62`, `src/main.py:93-104`) | `tests/integration/test_security_integration.py::TestCORSConfiguration::test_cors_blocks_external_origin_by_default` uses a test app. `tests/integration/test_guard_cors.py::test_production_app_allows_configured_cors_preflight` covers production middleware registration. | Yes for production registration ([round 2 G3](#round-2)). The original suite passed with the middleware removed. The new CORS guard failed with HTTP 405. |
 | Owner review and offline acceptance (`.github/CODEOWNERS:4-33`, `AGENTS.md`, Offline test-only acceptance, `docs/agents/impact-radius.md:244-275`) | None recorded. Ownership and review are repository policy. The test minimum is prose. | No |
+| Live-service TCP guard before A/B cache access (`scripts/upstream_ab.py`, `run_ab`) | `tests/unit/test_upstream_ab.py::test_ab_refuses_listening_service_before_accessing_cache` | Yes. Removing the preflight reached the cache access sentinel ([upstream A/B](#upstream-ab)). |
 | Installed upstream API call shapes (`src/core/funasr_engine.py:254-266,310-317`, `src/core/mlx_engine.py:172-173,238-245,292-301`, `src/core/mlx_qwen_forced_aligner.py:23-25,61-65`, `src/core/mlx_sortformer_diarizer.py:24-26,55-61`) | `tests/unit/test_upstream_surface.py::test_funasr_automodel_call_signatures`, `tests/unit/test_upstream_surface.py::test_mlx_call_signatures_from_source`, `tests/unit/test_upstream_surface.py::test_mlx_call_signatures` (Mac only) | Yes for the source check on Linux: renaming `output_path`, renaming `mlx_audio.stt.utils.load`, and renaming the Sortformer `merge_gap` keyword each failed it ([round 2 B](#round-2)). The SEACO binding fault is listed under Source and API faithfulness. |
 
 ### Paid call counts
@@ -126,6 +128,7 @@ separately from guard removal.
 | Guard and location | Protecting pytest nodes | Fault injection |
 | --- | --- | --- |
 | Capability checks before worker use, including Apple Speech language and passthrough selection (`src/services/execution.py:44-62`, `src/services/transcription.py:130-135,203-220`) | `tests/integration/test_api.py::test_srt_without_timestamp_returns_400`, `tests/integration/test_api.py::test_with_timestamp_without_capability_returns_400`, `tests/integration/test_request_execution.py::test_new_model_without_timestamps_rejects_before_inference`, `tests/integration/test_request_execution.py::test_explicit_invalid_request_never_waits_for_worker`, `tests/integration/test_request_execution.py::test_passthrough_apple_language_validation_precedes_sidecar_execution` | Yes for SRT and explicit timestamps ([round 2 G1](#round-2)). Eight cases failed. No for Apple language validation in isolation. |
+| Candidate speaker labels required for diarizing aliases (`scripts/upstream_ab.py`, `inspect_structure`) | `tests/unit/test_upstream_ab.py::test_missing_candidate_speaker_fails` | Yes. Removing the missing-speaker check returned REVIEW instead of FAIL ([upstream A/B](#upstream-ab)). |
 | MOSS duration, language, and output validation (`src/core/mlx_engine.py:275-305`, `src/adapters/moss_output.py:29-98`) | `tests/unit/test_moss_engine.py::test_rejects_invalid_duration_before_inference`, `tests/unit/test_moss_engine.py::test_rejects_language_outside_validated_scope`, `tests/unit/test_moss_engine.py::test_rejects_malformed_output_and_recovers_on_next_call`, `tests/unit/test_moss_engine.py::test_rejects_large_uncovered_spans`, `tests/integration/test_model_api.py::test_moss_worker_errors_have_bounded_http_responses` | No |
 | Deepgram body bounds and response validation (`src/adapters/deepgram_http.py:60-75`, `src/adapters/deepgram_output.py:22-55,91-108`) | `tests/unit/test_deepgram.py::test_bad_http_output_is_bounded_and_sanitized`, `tests/unit/test_deepgram.py::test_malformed_utterances_fail_closed`, `tests/unit/test_deepgram.py::test_missing_word_fields_fail_closed`, `tests/unit/test_deepgram.py::test_mixed_utterances_still_require_valid_headers_and_bounds` | No |
 | Apple Speech subprocess and response errors (`src/adapters/apple_speech_worker_client.py:99-159`, `src/api/routes.py:391-406`) | `tests/unit/test_apple_speech_worker_client.py::test_worker_nonzero_raises_with_stderr`, `tests/unit/test_apple_speech_worker_client.py::test_worker_invalid_json_raises`, `tests/unit/test_apple_speech_worker_client.py::test_worker_timeout_raises`, `tests/unit/test_apple_speech_engine.py::test_worker_errors_are_not_hidden` | No |
@@ -204,6 +207,11 @@ IDs, and results.
   “Post-edit validation.” Records the amended CI command and the local run.
   `I-evidence.md` in the same directory records the graph fixture and its
   report checks.
+
+### Upstream A/B
+
+- `local-asr-upstream-ab-2026-11-30/CODEX-NOTES.md`, “Fault injection,”
+  lists each guard mutation, test failure and restored result.
 
 ## Flake ledger
 

@@ -1,0 +1,6 @@
+{
+  "cer_change": 0.02,
+  "rtf_ratio": 1.25,
+  "rss_ratio": 1.25,
+  "timestamp_tolerance_seconds": 0.05
+}

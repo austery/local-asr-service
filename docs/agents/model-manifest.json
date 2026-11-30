@@ -1,0 +1,373 @@
+{
+  "recorded_at": "2026-11-29T23:53:37.252439+00:00",
+  "source_revision": "master",
+  "models": {
+    "seaco": {
+      "modelscope_id": "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+      "files": [
+        {
+          "path": "README.md",
+          "size": 13677,
+          "sha256": "c92fa06ad63cc9962b9515eb23872f8ed8052fecb4f2df90ec7d0cdbaf916b9f",
+          "commit": "0141367fdc9b6ba58b0442ef34bceb56a6c1789c"
+        },
+        {
+          "path": "am.mvn",
+          "size": 11203,
+          "sha256": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+          "commit": "a4bdbb9209c097578115cb7416be30062da6a002"
+        },
+        {
+          "path": "asr_example_hotword.wav",
+          "size": 253642,
+          "sha256": "51792bc95be33075c1a8abb9afb76ad9f72943e84cd723cc8825b2678799b004",
+          "commit": "d69379207930142276ff3b36d9992b86896a44f7"
+        },
+        {
+          "path": "config.yaml",
+          "size": 3477,
+          "sha256": "6602efa95e4c7248e1d1030f7ff454a3c9af0f57c335ed87f35260cd7faec35d",
+          "commit": "230c2607647b198757f51733f90764158ae2f30f"
+        },
+        {
+          "path": "configuration.json",
+          "size": 478,
+          "sha256": "1acac324430b5a4680ef5ee2947575443ab2039a92c8a0551665f6bc9a606b41",
+          "commit": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+        },
+        {
+          "path": "example/asr_example.wav",
+          "size": 144770,
+          "sha256": "2ffa478de2cd570dd54e8762008cd6bbde9871fd79757f1cdbbec7d6b7b49274",
+          "commit": "a4bdbb9209c097578115cb7416be30062da6a002"
+        },
+        {
+          "path": "example/hotword.txt",
+          "size": 7,
+          "sha256": "c16dbde81120bb4be3a3a0838ec692da0ab4f0b6503aea9348bf318186e5a452",
+          "commit": "a4bdbb9209c097578115cb7416be30062da6a002"
+        },
+        {
+          "path": "fig/res.png",
+          "size": 196655,
+          "sha256": "1f59ebc6a86733896b2b84110e2aae5625754382762bf1324e017d89a152c2fb",
+          "commit": "688c6d27b8c9262a29b0bf0bbae1836343e19ad5"
+        },
+        {
+          "path": "fig/seaco.png",
+          "size": 170780,
+          "sha256": "6886864eb6bcc6487a17111b5e3353bd72e7c78fda98c27cf47faa35eafbdcaf",
+          "commit": "688c6d27b8c9262a29b0bf0bbae1836343e19ad5"
+        },
+        {
+          "path": "model.pt",
+          "size": 989763045,
+          "sha256": "3d491689244ec5dfbf9170ef3827c358aa10f1f20e42a7c59e15e688647946d1",
+          "commit": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+        },
+        {
+          "path": "seg_dict",
+          "size": 8287834,
+          "sha256": "59a2ef803a3f1648ad03a2e1480db1c1ee0c0d7dc4ef4dbd16cea33944329022",
+          "commit": "a4bdbb9209c097578115cb7416be30062da6a002"
+        },
+        {
+          "path": "tokens.json",
+          "size": 93676,
+          "sha256": "2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127",
+          "commit": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+        }
+      ]
+    },
+    "vad": {
+      "modelscope_id": "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch",
+      "files": [
+        {
+          "path": "README.md",
+          "size": 11567,
+          "sha256": "42377011603a186fc2bae41a5cc5e548ebf98d8ec307bbae9dd405f82567f543",
+          "commit": "f9a8b8274674755d925277e27063869038d41515"
+        },
+        {
+          "path": "am.mvn",
+          "size": 8040,
+          "sha256": "6820fef9687708c4fc3fab2530179c8fcea6262daa25514380056cd8f6eb1754",
+          "commit": "f2001ab650c1a6a6f14beb4b26288d0f57529278"
+        },
+        {
+          "path": "config.yaml",
+          "size": 1215,
+          "sha256": "486861ca26ddb79081663b6179cb204c6bfae71c52f04aafc48a9e9d8dde1e93",
+          "commit": "25f6f166b917e3062ab09c9f7c9fce5e3f708360"
+        },
+        {
+          "path": "configuration.json",
+          "size": 365,
+          "sha256": "7bce8867e37d55c3dd8f672695ced18077a2be199ea529a5d432d5350fc0acba",
+          "commit": "662fc7a38813d81305085696d59eb5b1141a204a"
+        },
+        {
+          "path": "example/vad_example.wav",
+          "size": 2261722,
+          "sha256": "a7431f0169ef76ef630c945a1d2c3675d8c8c2df2ae4a6b16f8a88ba1bccfbbb",
+          "commit": "50b04add7c3c91a549ab17427a70f2b7246b7c32"
+        },
+        {
+          "path": "fig/struct.png",
+          "size": 27914,
+          "sha256": "c745bcc2fd4952fb1fe5a0f7f9fdabda510c3771e7a47dd22be605e26db4ee2c",
+          "commit": "a2ca5b845e5d1848ed09eb26ec61aa0913650d6b"
+        },
+        {
+          "path": "model.pt",
+          "size": 1721366,
+          "sha256": "b3be75be477f0780277f3bae0fe489f48718f585f3a6e45d7dd1fbb1a4255fc5",
+          "commit": "662fc7a38813d81305085696d59eb5b1141a204a"
+        }
+      ]
+    },
+    "punc": {
+      "modelscope_id": "iic/punc_ct-transformer_cn-en-common-vocab471067-large",
+      "files": [
+        {
+          "path": "README.md",
+          "size": 11561,
+          "sha256": "d1f2f3c30db716fb995208608d4305b045f6ef7b7b46a84e7e2d200160df50e0",
+          "commit": "45ab6961ad58a973ce7785401b4e93a0aab907a3"
+        },
+        {
+          "path": "config.yaml",
+          "size": 812,
+          "sha256": "c5ffb25cd063ed366cb26283908dca05a08ecfef8e90bef1d498ef9ffacd7552",
+          "commit": "75c802e0576ae6c83337c2866c73778775dd129d"
+        },
+        {
+          "path": "configuration.json",
+          "size": 450,
+          "sha256": "7043245e6264cea789404e498a6f55a330a18585a4690d35dfe71741e6982237",
+          "commit": "333316d871121d47407040fa50c55b75623722be"
+        },
+        {
+          "path": "example/punc_example.txt",
+          "size": 863,
+          "sha256": "1905542a6e78e344504a3b56cbc772eb391a20eb7eac71830f837852b558dd0c",
+          "commit": "577a0ec0daa14110169a9aa11367e88be698cdf4"
+        },
+        {
+          "path": "fig/struct.png",
+          "size": 154534,
+          "sha256": "90e5bdca14b00d4bbcafcbb1e9e2ca0e3905afb2b3b3129e5fd85d49b059812c",
+          "commit": "577a0ec0daa14110169a9aa11367e88be698cdf4"
+        },
+        {
+          "path": "jieba.c.dict",
+          "size": 41536866,
+          "sha256": "eb0a68f8bfa65e6956d59e8f9652b49f5c91952273e24737bc9a8c5e23055221",
+          "commit": "e308d84055e6f849b44b03cbeee0041e9d1de586"
+        },
+        {
+          "path": "jieba_usr_dict",
+          "size": 11280857,
+          "sha256": "059aa2af152734d5fd011a4d69cbab171f62347074db0db5157c17b5649010f5",
+          "commit": "e308d84055e6f849b44b03cbeee0041e9d1de586"
+        },
+        {
+          "path": "model.pt",
+          "size": 1125507622,
+          "sha256": "7176cae922a872e130e6b88aef9a1153581711baf79c9124c7c95be383cd6f81",
+          "commit": "333316d871121d47407040fa50c55b75623722be"
+        },
+        {
+          "path": "tokens.json",
+          "size": 8280697,
+          "sha256": "89951fe0669380ed33298ee048c4a2b0ebcaaf6ee8f332d85c281c41d0f38392",
+          "commit": "75c802e0576ae6c83337c2866c73778775dd129d"
+        }
+      ]
+    },
+    "speaker": {
+      "modelscope_id": "iic/speech_campplus_sv_zh-cn_16k-common",
+      "files": [
+        {
+          "path": "README.md",
+          "size": 6732,
+          "sha256": "85e7f149c9d5910da9dbdd4ab5206e33db85e9763107d439a09ef40b004e2f4c",
+          "commit": "a045b2afcaa9c3049c98a9215a2bc274407ab237"
+        },
+        {
+          "path": "campplus_cn_common.bin",
+          "size": 28036335,
+          "sha256": "3388cf5fd3493c9ac9c69851d8e7a8badcfb4f3dc631020c4961371646d5ada8",
+          "commit": "013c18884dffb82846cf472dd06dd4a08d97e2cd"
+        },
+        {
+          "path": "config.yaml",
+          "size": 537,
+          "sha256": "17342041bd5b22f6fd7e32f6e7a267b0bf65f018c0a721bada6547e3d28fbfc9",
+          "commit": "d7ebb3ed7824a7aa825efab9eea6c4ca05197ef9"
+        },
+        {
+          "path": "configuration.json",
+          "size": 581,
+          "sha256": "6f7acaf1e81ca121f4a3c71b6ddb66beec24350a3ef330e2c846f17829176a8f",
+          "commit": "930086088e5c5fa8a3f911c20795ca72f7f16397"
+        },
+        {
+          "path": "ding.png",
+          "size": 78786,
+          "sha256": "f351dc222490a12cadbaa654343cccfce23d7d4f0208fb91d9701e2191bcfaff",
+          "commit": "624dcb0f2e40153d7bbbbbcb02cb9f3518f225c3"
+        },
+        {
+          "path": "examples/speaker1_a_cn_16k.wav",
+          "size": 118932,
+          "sha256": "5f20ce0ddc378ca3239d3ce864b1142726a46a1221ae553912e4e142045df58b",
+          "commit": "a3a5696af59160f771dc16168bfc2e83b91ac4d6"
+        },
+        {
+          "path": "examples/speaker1_b_cn_16k.wav",
+          "size": 157058,
+          "sha256": "20745dc08a4281894d146140b99b9ef7417ac681119b7f7202f553cdf1a85f65",
+          "commit": "a3a5696af59160f771dc16168bfc2e83b91ac4d6"
+        },
+        {
+          "path": "examples/speaker2_a_cn_16k.wav",
+          "size": 170028,
+          "sha256": "8a6cffa452df32ef10503f7992f22ffcdd7f16c4e0273d13311bc5cdcb13abf4",
+          "commit": "a3a5696af59160f771dc16168bfc2e83b91ac4d6"
+        },
+        {
+          "path": "quickstart.md",
+          "size": 1530,
+          "sha256": "e16e6134b030b7fea46f6729246b18c2945d755b4070ab78b513fe4fab38b6e3",
+          "commit": "a114cffec64d36fa1e5b14998c40251f75f146fc"
+        },
+        {
+          "path": "requirements.txt",
+          "size": 19,
+          "sha256": "c6d1bd9fd0c46b2cd29a6dab9859d99355e8c621dd726d4cde5c1d650c8faca0",
+          "commit": "522cc3436a50c942c25dbb6da3e3eba7ef3bd7b4"
+        },
+        {
+          "path": "structure.png",
+          "size": 286018,
+          "sha256": "1ff916275cbfe40e1e5584ef66f81b776ef992e9997d8658328394d023dba1b8",
+          "commit": "013c18884dffb82846cf472dd06dd4a08d97e2cd"
+        }
+      ]
+    },
+    "sensevoice": {
+      "modelscope_id": "iic/SenseVoiceSmall",
+      "files": [
+        {
+          "path": "README.md",
+          "size": 12091,
+          "sha256": "1e9a3ad58f907aeb099a650a2f2565c64f9936820c8654016c3980b767a6407b",
+          "commit": "7bf452403abd7353a300cd760f7adae7701c92c1"
+        },
+        {
+          "path": "am.mvn",
+          "size": 11203,
+          "sha256": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+          "commit": "70514a3da51f1160f51d18449dab6128bbd4928b"
+        },
+        {
+          "path": "chn_jpn_yue_eng_ko_spectok.bpe.model",
+          "size": 377341,
+          "sha256": "aa87f86064c3730d799ddf7af3c04659151102cba548bce325cf06ba4da4e6a8",
+          "commit": "70514a3da51f1160f51d18449dab6128bbd4928b"
+        },
+        {
+          "path": "config.yaml",
+          "size": 1855,
+          "sha256": "f71e239ba36705564b5bf2d2ffd07eece07b8e3f2bbf6d2c99d8df856339ac19",
+          "commit": "70514a3da51f1160f51d18449dab6128bbd4928b"
+        },
+        {
+          "path": "configuration.json",
+          "size": 396,
+          "sha256": "02810a7f8e9e8aee10370a265f7e799728ce25b4c00cdbf4602b303ee395a38e",
+          "commit": "70514a3da51f1160f51d18449dab6128bbd4928b"
+        },
+        {
+          "path": "example/en.mp3",
+          "size": 57441,
+          "sha256": "f10378336a4e584f3f63799e62f99d5add3c2a401b51d3abe7d3a3a82f255ada",
+          "commit": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+        },
+        {
+          "path": "example/ja.mp3",
+          "size": 57837,
+          "sha256": "496dbc43b289e1d0d0cb916df9737450bca56acd8aaca046a7a2472363b1be53",
+          "commit": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+        },
+        {
+          "path": "example/ko.mp3",
+          "size": 27909,
+          "sha256": "8612f62db8319a6cb4ab4b1d2039bfc32f174f89611889ddafdeb5c0a6070b5f",
+          "commit": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+        },
+        {
+          "path": "example/yue.mp3",
+          "size": 31246,
+          "sha256": "5098eebc13530a66e4eac1f30d3246e65c9cfc4e096665f9d395aca8eff0d181",
+          "commit": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+        },
+        {
+          "path": "example/zh.mp3",
+          "size": 44973,
+          "sha256": "0e64de19e4ff9a02e682955c9112f32d2317cfdbb5bc2f3504664044c993f195",
+          "commit": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+        },
+        {
+          "path": "fig/aed_figure.png",
+          "size": 118715,
+          "sha256": "643a2705d9b2ac1fe95cc4f1ca7df23c0f030e256e351541287391128665b5b8",
+          "commit": "f4e5bb3ac7faad76fc0335cb792e5b5bcf9b06cf"
+        },
+        {
+          "path": "fig/asr_results.png",
+          "size": 243908,
+          "sha256": "fda4390934fc6d309cbac7f22053580cbedd8a608ad52e3cfac0fb2947a8c4fe",
+          "commit": "a29026cee4413843e85b3fb02f95124b7735ca72"
+        },
+        {
+          "path": "fig/inference.png",
+          "size": 957677,
+          "sha256": "0bcde7dd81dcb5b1198cb7fd210fa05a6861512b844027fe8508c8f6a997352e",
+          "commit": "06cbc09f01ca3cef9468fbc2369f3e9054c7bdc3"
+        },
+        {
+          "path": "fig/sensevoice.png",
+          "size": 900892,
+          "sha256": "e570d2fad030bb48b0094a3085791d3a6aa1be338f0a003736a11e58e5034afc",
+          "commit": "da332f71f833f85730215c8b0394d75151695eb9"
+        },
+        {
+          "path": "fig/ser_figure.png",
+          "size": 198915,
+          "sha256": "eaf050fa5d775a3b84031d8eb5a200699312d7e9a7d769550643cf02edbdb13b",
+          "commit": "f4e5bb3ac7faad76fc0335cb792e5b5bcf9b06cf"
+        },
+        {
+          "path": "fig/ser_table.png",
+          "size": 325753,
+          "sha256": "a0a8ae6dcc63b89a7d9160461b7c78333d0c8c0cdcf7bd0311d59a3b36d26370",
+          "commit": "f4e5bb3ac7faad76fc0335cb792e5b5bcf9b06cf"
+        },
+        {
+          "path": "model.pt",
+          "size": 936291369,
+          "sha256": "833ca2dcfdf8ec91bd4f31cfac36d6124e0c459074d5e909aec9cabe6204a3ea",
+          "commit": "70514a3da51f1160f51d18449dab6128bbd4928b"
+        },
+        {
+          "path": "tokens.json",
+          "size": 352064,
+          "sha256": "a2594fc1474e78973149cba8cd1f603ebed8c39c7decb470631f66e70ce58e97",
+          "commit": "43d0ed61231c41f8393fa347b838a1f6e2d264f6"
+        }
+      ]
+    }
+  }
+}

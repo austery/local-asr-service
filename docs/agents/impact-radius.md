@@ -323,6 +323,8 @@ see Prerequisites.
 
 ## Upstream dependencies
 
+Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect candidate evidence.
+
 - Inference runtime upgrades (`funasr`, `mlx`, `mlx-audio`, `mlx-metal`, `torch`,
   `torchaudio`) touch Structure and are wrong-but-green. Follow the real-model A/B
   requirement above and
