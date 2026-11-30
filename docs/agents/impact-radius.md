@@ -338,7 +338,7 @@ Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect 
   resolve through ModelScope `master`.
 - A patch that depends on a private upstream symbol is an Always stop item.
 - Locked runtime versions on 2026-11-29 ([`uv.lock`](../../uv.lock)): `funasr`
-  1.4.19, `mlx` and `mlx-metal` 0.32.4, `mlx-audio` 0.6.6, `torch` 2.13.0 and
+  1.4.19, `mlx` and `mlx-metal` 0.32.5, `mlx-audio` 0.6.8, `torch` 2.13.0 and
   `torchaudio` 2.11.0.
 
 The `ImportError` guard in `src/core/mlx_engine.py:15–20` silently sets both
