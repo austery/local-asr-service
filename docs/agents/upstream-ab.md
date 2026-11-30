@@ -1,25 +1,31 @@
 # Isolated upstream A/B
 
-Use this tool to find upstream changes and collect evidence for the owner.
+Use this tool to find and test upstream runtime and model-weight updates.
 Follow the decision policy in
 [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
 
-1. Run `uv run --no-sync python scripts/upstream_ab.py check --out CHECK_DIR`.
-   Read `check.md` and `check.json`. The command uses metadata GET requests.
+1. The automatic monthly check runs
+   `uv run --no-sync python scripts/upstream_ab.py check --out CHECK_DIR`.
+   Read `check.md` and `check.json`. The check reads upstream metadata with
+   GET requests and writes only the reports.
    A failed request produces an error for that item and a nonzero exit status.
    ModelScope reports additions, removals and changes in file size, SHA-256
    or per-file commit. The report lists paths whose upstream SHA-256 is
-   unavailable. Changes confined to docs, images, examples or Git metadata
-   do not produce a candidate. PyPI ordering includes non-yanked prereleases.
+   unavailable. Both manifest generation and the ModelScope check exclude
+   `.gitattributes`. Other changes confined to docs, images, examples or Git
+   metadata do not produce a candidate. PyPI ordering includes non-yanked
+   prereleases.
 2. Pick a candidate from the printed `ab --candidate` commands. Use
    `ms:vad@master` for a ModelScope branch or tag, `hf:<repo>@<commit>`
    for a full Hugging Face commit, or `pkg:funasr==1.4.28` for a package
    version. Repeat `--candidate` to test a combined change. ModelScope refs
    can move between `check` and `ab`. Review the loaded file hashes.
-3. Stop the service before starting A/B and keep it stopped until both sides
-   finish. Use an empty output directory on the volume that holds the main
-   model caches. Run the tool from a provisioned environment, or call it with
-   the primary checkout's Python interpreter.
+3. Get explicit approval from the owner for each A/B run that stops the
+   service. Stop the service before starting A/B and keep it stopped until
+   both sides finish. Restart it when the run ends, even if it fails. Use an
+   empty output directory on the volume that holds the main model caches.
+   Run the tool from a provisioned environment, or call it with the primary
+   checkout's Python interpreter.
 
    ```sh
    uv run --no-sync python scripts/upstream_ab.py ab \
@@ -30,8 +36,9 @@ Follow the decision policy in
 
 4. Read `report.md` and `report.json`. Read the runner logs and raw JSON
    under `baseline/<alias>/` and `candidate/<alias>/` for transcript and
-   snapshot evidence. Listen to the changed audio ranges for a REVIEW.
-   Send the evidence to the owner for a decision.
+   snapshot evidence. Proceed on PASS. Hold the update on FAIL or while a
+   REVIEW is unresolved. Listen to changed audio ranges and check the runner
+   evidence to resolve REVIEW. Fix an invalid baseline and rerun the comparison.
 
 Use `--only CLIPNAME` to run a smaller sample. Pass `--models ALIAS ...` to
 override the selected aliases. A VAD or punctuation override selects
@@ -142,4 +149,8 @@ The report uses the worst model or clip verdict.
   and three controls for stride boundaries and leading silence.
 - [Thresholds](upstream-ab-thresholds.json) set a 2% CER change limit,
   a 25% RTF and peak RSS increase limit, and a 0.05-second timestamp
-  tolerance. A speaker-count change also triggers REVIEW.
+  tolerance. The report shows the load time for each side. A candidate load
+  triggers REVIEW if it exceeds twice the baseline and adds more than 2 seconds.
+  If the baseline load is zero or missing, REVIEW a candidate load over 2 seconds.
+  The load check cannot compare a missing candidate time. A speaker-count
+  change also triggers REVIEW.
