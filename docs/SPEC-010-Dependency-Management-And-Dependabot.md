@@ -174,6 +174,8 @@ the status history below, and wait. Prefer one upgrade that collects several
 released fixes over a series of small upgrades: each upgrade costs one A/B.
 Security fixes follow the Dependabot path and are assessed separately.
 
+Use the [upstream A/B tool](agents/upstream-ab.md) to collect candidate evidence.
+
 ## 6. Acceptance Criteria
 
 - [ ] `.github/dependabot.yml` exists and is syntactically valid

@@ -101,7 +101,7 @@ make it structure.
   `src/adapters/moss_output.py`, `src/adapters/deepgram_output.py`,
   `src/services/remote_session.py` (`render_remote`), and `src/adapters/text.py`
   (SenseVoice tag cleanup; `sensevoice-small` is a stored PureSubs alias).
-- `src/core/model_registry.py`: aliases, model IDs, and `MOSS_MODEL_REVISION`.
+- `src/core/model_registry.py`: aliases, model IDs, and checkpoint revisions.
   PureSubs stores alias strings in its database (`schema.prisma`, line ~49), in
   its dashboard list (`channel-dialog.component.ts`, `knownAsr`), in job metadata
   (`userSelectedModel`), and hard-codes `paraformer`
@@ -109,7 +109,7 @@ make it structure.
 - Model identity and cache layout: `src/config.py` (`FUNASR_MODEL_ID`,
   `MLX_MODEL_ID`, `APPLE_SPEECH_WORKER_PATH`), the FunASR auxiliary models
   `fsmn-vad`, `ct-punc` and `cam++` in `src/core/funasr_engine.py`, and the load
-  options in `src/core/mlx_engine.py` (including the MOSS `revision`). These
+  options in `src/core/mlx_engine.py` (including the pinned revisions). These
   decide what is downloaded into `~/.cache/modelscope/hub/` and
   `~/.cache/huggingface/hub/`.
 - Worker IPC: `src/workers/model_worker.py` (the `WorkerJob` dataclass and the
@@ -323,6 +323,8 @@ see Prerequisites.
 
 ## Upstream dependencies
 
+Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect candidate evidence.
+
 - Inference runtime upgrades (`funasr`, `mlx`, `mlx-audio`, `mlx-metal`, `torch`,
   `torchaudio`) touch Structure and are wrong-but-green. Follow the real-model A/B
   requirement above and
@@ -331,8 +333,9 @@ see Prerequisites.
   three MLX packages (`.github/dependabot.yml`), so each upgrade starts as a
   deliberate change.
 - Pinning a previously unpinned model revision touches Structure because the
-  revision selects the model snapshot. The MLX loader passes an explicit
-  revision for MOSS only (`src/core/mlx_engine.py:170–173`).
+  revision selects the model snapshot. The MLX loader uses the registry's
+  commit pins for Qwen3-ASR and MOSS. The production FunASR models still
+  resolve through ModelScope `master`.
 - A patch that depends on a private upstream symbol is an Always stop item.
 - Locked runtime versions on 2026-11-29 ([`uv.lock`](../../uv.lock)): `funasr`
   1.4.19, `mlx` and `mlx-metal` 0.32.4, `mlx-audio` 0.6.6, `torch` 2.13.0 and
