@@ -12,14 +12,12 @@
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `sensevoice-small` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/SenseVoiceSmall` | ❌ | Fast language/emotion tags, no timestamps |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
-| `apple-speech` | Apple SpeechAnalyzer `SpeechTranscriber` via Swift sidecar | `apple-speech:speechTranscriber` | ❌ | macOS 26+ local ASR-only path; requires explicit `language=zh/en` or `zh-CN/en-US`; short codes are mapped internally; recommended low-resource ASR-only option after Phase 3 long-audio review (verified strong low-resource candidate); no speaker labels without a separate diarization stage |
-| `moss-transcribe-diarize` | mlx-audio MLX | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Opt-in English continuous speech, at most 30 minutes; requires `language=en` |
 
 ## Checkpoint revisions
 
 The [model registry](src/core/model_registry.py) pins Qwen3-ASR to Hugging Face
 commit `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches the cached
-snapshot. It also pins the evaluated MOSS checkpoint.
+snapshot.
 
 SEACO Paraformer, SenseVoiceSmall, FSMN VAD, CT-Punc, and CAM++ still use the
 ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
@@ -77,53 +75,20 @@ closes local work before deleting uploads; remote execution/billing may continue
 See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
 [acceptance plan](docs/plans/2026-10-29-cloud-diarized-transcription.md).
 
-## Bounded MOSS (Opt-in)
-
-`moss-transcribe-diarize` uses `OpenMOSS-Team/MOSS-Transcribe-Diarize` through
-mlx-audio 0.5.1. It is an explicit opt-in English speaker transcription path;
-it keeps the default Paraformer model and the standalone ASR model roles unchanged.
-
-```bash
-curl http://127.0.0.1:50700/v1/audio/transcriptions \
-  -F file=@conversation.wav -F model=moss-transcribe-diarize \
-  -F language=en -F response_format=verbose_json
-```
-
-- **Input:** one recording, at most 30 minutes, explicit English. The model
-  receives the whole file in one call. Speaker IDs are local to that recording.
-- **Output:** clean `text`, timestamped `segments` with `speaker`, input
-  `duration`, and requested `language=en`. JSON, text (including optional
-  timestamps), and SRT use the existing API formats.
-- **Rejection:** input outside the operating scope returns 400. Detectable
-  truncation, malformed speaker/timestamp output, or any uncovered interval over
-  10 seconds returns 422. Continuous-speech recordings are the intended scope;
-  long legitimate silence can also trigger this conservative check. Endpoint
-  overruns up to 0.25 seconds are clamped to the recording duration.
-- **Budget:** 32,768 output tokens; a 900-second worker inference deadline.
-  Deadline termination follows the existing worker failure response (500),
-  fails queued jobs on that worker, and permits the next request to reload.
-- **Evidence:** two disjoint 30-minute All-In samples completed in 316 and 357
-  seconds, with MLX allocator peaks of 6.16 and 6.37 GiB on the evaluation Mac.
-  These are raw-model single runs; loading and API overhead are additional.
-  The user accepted transcription and speaker quality by listening. Numerical
-  WER/CER and speaker accuracy are unmeasured.
-- **Limit:** 30 minutes is a provisional service policy, not a universal model
-  maximum or a guarantee of complete output. Local 40/60-minute probes ended
-  early near 16K output tokens despite an unused 32K budget. Validation catches
-  structural failures, not every omission. There is no automatic splitting or
-  cross-recording speaker reconciliation.
-
-The MOSS checkpoint is pinned to `704aa4a9c304e8520be88901e0d1960158ef5b15`, the evaluated revision. Upstream output files live under the request temporary directory so parent cleanup removes them even after worker termination.
-
-See the [adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md).
-
 ## Retired Profiles
 
 `qwen3-sortformer` is no longer registered or requestable. It is omitted from
 `GET /v1/models`, and POST requests using this alias return 400. Standalone
-`qwen3-asr` remains supported. Lei requested retirement after accepting the
-bounded MOSS path; MOSS is not a replacement for unrestricted long recordings
-or cross-recording speaker identity.
+`qwen3-asr` remains supported.
+
+The gateway rejects `moss-transcribe-diarize`, `OpenMOSS-Team/MOSS-Transcribe-Diarize`,
+`apple-speech`, and `apple-speech:speechTranscriber` with HTTP 400 before
+submission. Using any of these values as startup `MODEL_ID` fails at startup.
+The [Apple Speech Swift CLI](apple-speech-worker/) stays available as a standalone
+tool. Its [fixture](docs/fixtures/apple-speech-transcribe-en-US.json), the
+[MOSS adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md), and the
+[MOSS evaluation results](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md)
+remain as experiment records.
 
 Historical pipeline evidence and independent alignment/diarization/worker code are
 retained. The gateway no longer contains three-stage pipeline orchestration or
@@ -141,21 +106,17 @@ The project registers models by runtime contract, not by vendor name.
 - Different runtime API means a new engine adapter: for example, the independent `parakeet-mlx` package uses `from_pretrained(...).transcribe(...)`, so it should not be hidden inside `MlxAudioEngine` unless an adapter normalizes that contract.
 - Same Apple Silicon backend does not imply the same engine: MLX Metal, PyTorch MPS, CoreML/ANE, and CPU have different lifecycle and output contracts.
 - The service should wrap proven upstream runtime capabilities rather than
-  reimplementing model internals. MOSS uses one upstream transcription call
-  with a thin output validator; this service does not reconcile speakers
-  across recordings.
+  reimplementing model internals.
 
 ---
 
-## Performance Benchmark (M1 Max, 2026-02-25)
+## Performance Benchmarks
 
-These benchmark rows predate Apple Speech integration. Use
-`benchmarks/phase3_evaluation.py` for SPEC-014 Phase 3 Apple Speech comparisons
-against Paraformer and Qwen3-ASR.
+### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
 
-### SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
-
-Command shape:
+This experiment compared the former Apple Speech HTTP entry with Paraformer and
+Qwen3-ASR. The command below records the original invocation against a gateway
+build that still exposed the retired entry.
 
 ```bash
 uv run python benchmarks/phase3_evaluation.py \
@@ -180,10 +141,9 @@ pre-fix Qwen3 locale alias bug where `zh-CN` was not normalized to `Chinese`.
 
 Early interpretation:
 
-- `apple-speech` is the strongest low-resource local ASR candidate for long
-  Chinese dictation/transcription. Its speed and memory profile are materially
-  better than both local neural-model paths on this sample. User review of the
-  full transcript found the output better than expected for a familiar long
+- `apple-speech` had the shortest elapsed time and lowest peak memory use on
+  this sample. User review of the full transcript found the output better than
+  expected for a familiar long
   Mandarin therapy conversation; mixed English terms were imperfect but
   recognizable.
 - `paraformer` remains the structurally safest long-form meeting path when
@@ -192,7 +152,7 @@ Early interpretation:
   language value, but its long-audio segment granularity is too coarse for SRT or
   downstream speaker/timeline workflows in this probe.
 
-### Short Audio (60s, two-speaker English conversation)
+### Short Audio (60s, two-speaker English conversation, 2026-02-25)
 
 | Model | RTF | Realtime | Notes |
 |-------|-----|----------|-------|
@@ -200,7 +160,7 @@ Early interpretation:
 | `sensevoice-small` | ~0.067 | ~15x | No timestamps |
 | `qwen3-asr` | 0.028 | 36.3x | Good on short clips |
 
-### Long Audio (23min, bilingual conversation)
+### Long Audio (23min, bilingual conversation, 2026-02-25)
 
 | Model | RTF | Realtime | Notes |
 |-------|-----|----------|-------|
@@ -217,21 +177,15 @@ Early interpretation:
 |----------|------------------|--------|
 | Mandarin long-form podcast (20-60min) | `paraformer` | Best verified long-audio RTF, CAM++ diarization |
 | Chinese/English quality-first single-speaker audio | `qwen3-asr` | MLX-native Qwen3-ASR with explicit language prompt forwarding |
-| Spokenly local dictation fallback | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
-| Apple-native low-resource local dictation/transcription on macOS 26+ | `apple-speech` | Recommended ASR-only low-resource path after Phase 3 long-audio evidence and user quality review; no speaker labels |
+| Local dictation | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
 | English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
 | Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++ |
-| English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | User-accepted bounded text/speaker quality; explicit `language=en` |
 | Emotion / event tagging | `sensevoice-small` | Unique emotion/BGM tags |
 
 The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger
 Qwen3 text on earlier samples but had costly, fragmented, incomplete speaker
 segments on a real meeting. Historical evidence remains in the evaluation
 records; it does not justify advertising that pipeline as a supported model.
-
-For PureSubs long audio, follow the [planned caller integration](docs/plans/2026-09-07-puresubs-moss-integration.md).
-Size-only splitting is insufficient, and speaker IDs from separate chunks
-must not be treated as global identities.
 
 ---
 

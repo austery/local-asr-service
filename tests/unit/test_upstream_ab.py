@@ -92,13 +92,12 @@ def test_generate_manifest_excludes_gitattributes(tmp_path: Path) -> None:
     assert generated["models"]["vad"]["files"] == [file("README.md"), file("model.pt")]
 
 
-def test_pin_extraction_uses_map_when_present() -> None:
-    moss = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
+def test_pin_extraction_returns_a_copy_of_the_revision_map() -> None:
     qwen = "mlx-community/Qwen3-ASR-1.7B-8bit"
-    legacy = SimpleNamespace(MOSS_MODEL_ID=moss, MOSS_MODEL_REVISION=PIN)
-    assert ab.registry_pins(legacy) == {moss: PIN}
-    new = SimpleNamespace(**vars(legacy), _MODEL_REVISIONS={moss: OTHER_PIN, qwen: PIN})
-    assert ab.registry_pins(new) == {moss: OTHER_PIN, qwen: PIN}
+    registry = SimpleNamespace(_MODEL_REVISIONS={qwen: PIN})
+    pins = ab.registry_pins(registry)
+    assert pins == {qwen: PIN}
+    assert pins is not registry._MODEL_REVISIONS
 
 
 def fake_lock(tmp_path: Path) -> Path:
@@ -445,7 +444,7 @@ def test_hf_loader_keeps_model_id_but_uses_staged_commit(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MODELSCOPE_CACHE", str(cache.ms))
     monkeypatch.setenv("HF_HUB_CACHE", str(cache.hf))
-    resolved = ab.offline_snapshots(ab.ModelRun(ab.MOSS, [], {repo: "hf"}, OTHER_PIN))
+    resolved = ab.offline_snapshots(ab.ModelRun("qwen3-asr", [], {repo: "hf"}, OTHER_PIN))
     assert fake.snapshot_download(repo, revision=PIN) == str(staged)
     assert calls == [
         (repo, {"revision": OTHER_PIN, "cache_dir": cache.hf, "local_files_only": True})
@@ -486,10 +485,10 @@ def test_ms_loader_uses_staged_cache_and_never_checks_master(
     assert resolved == {repo: staged}
 
 
-def test_reports_structural_failure_per_clip_and_skips_incompatible_audio() -> None:
+def test_reports_structural_failure_per_clip_and_lists_unselected_clips() -> None:
     en = ab.Clip("en-sample.wav", "", HASH, 2, "en")
     zh = ab.Clip("zh-sample.wav", "", HASH, 2, "zh")
-    model = ab.ModelRun(ab.MOSS, [en], {})
+    model = ab.ModelRun("paraformer", [en], {})
     old = ab.ClipResult(2, 1, {"text": "Hi", "segments": [segment(0, 1)]})
     new = ab.ClipResult(2, 1, {"text": "Hi", "segments": [{"start": 0, "end": 1}]})
     baseline = ab.RunnerResult(loaded=True, load_seconds=0.5, peak_rss_bytes=100, clips={en.file: old})
@@ -500,7 +499,7 @@ def test_reports_structural_failure_per_clip_and_skips_incompatible_audio() -> N
     markdown = ab.ab_markdown({"verdict": "FAIL", "main_cache_unchanged": True, "models": [report]})
     assert "- baseline loaded True · load 0.5 s" in markdown
     assert "- candidate loaded True · load 3.0 s" in markdown
-    assert report["skipped"] == [{"clip": zh.file, "reason": f"{ab.MOSS} requires English audio"}]
+    assert report["skipped"] == [{"clip": zh.file, "reason": "Clip was not selected for this model"}]
     assert (
         ab.model_comparison(model, [en], candidate, baseline, THRESHOLDS)["verdict"]
         == "BASELINE_INVALID"

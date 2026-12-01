@@ -43,13 +43,11 @@ Follow the decision policy in
 Use `--only CLIPNAME` to run a smaller sample. Pass `--models ALIAS ...` to
 override the selected aliases. A VAD or punctuation override selects
 Paraformer and SenseVoice Small. A CAM++ override selects Paraformer. An MLX
-package override selects Qwen3-ASR and MOSS.
+package override selects Qwen3-ASR.
 
 The clip list uses `zh-` and `en-` prefixes for language. The committed clips
-are Mandarin. The runner reports each Mandarin clip it skips for MOSS, which
-requires explicit English. An alias with no compatible clips gets REVIEW.
-To exercise MOSS, supply an owner-approved English clip list with
-`--clip-manifest`. Use the same fields and `en-` file names. The runner
+are Mandarin. To compare on English audio, supply an owner-approved clip list
+with `--clip-manifest` using the same fields and `en-` file names. The runner
 checks each selected clip against the recorded SHA-256.
 
 ## Isolation
@@ -79,7 +77,7 @@ checks each selected clip against the recorded SHA-256.
   Face commit even when the registry has a different pin.
 - The tool runs each side and alias in a fresh subprocess. It runs them
   sequentially, fixes the random seeds and requires MPS for FunASR. It
-  uses MLX GPU for Qwen3-ASR and MOSS. The runner warms up once on the first
+  uses MLX GPU for Qwen3-ASR. The runner warms up once on the first
   clip, then times every clip including the first. It records load time
   separately and measures peak RSS before hashing the isolated snapshots.
 - The main cache comparison lists paths, sizes and nanosecond modification

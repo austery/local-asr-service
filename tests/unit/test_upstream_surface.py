@@ -163,12 +163,12 @@ def _check_mlx_call_signatures(
     load_vad = lookup("mlx_audio.vad", "load")
     sortformer_generate = lookup("mlx_audio.vad.models.sortformer", "Model.generate")
 
-    # src/core/mlx_engine.py:172-173 passes the model ID positionally and pins MOSS.
+    # The MLX engine passes the model ID positionally and forwards pinned revisions.
     loader_signature = load_model
     loader_signature.bind("model-id")
     loader_signature.bind("model-id", revision="revision")
 
-    # src/core/mlx_engine.py:238-245 and :292-301 pass these wrapper parameters.
+    # The chunked MLX path passes these wrapper parameters.
     generation_signature = generate_transcription
     assert {"model", "audio", "output_path", "format", "verbose"} <= (
         generation_signature.parameters.keys()
@@ -180,16 +180,6 @@ def _check_mlx_call_signatures(
         format="txt",
         verbose=False,
         language="English",
-    )
-    generation_signature.bind(
-        model=None,
-        audio="audio.wav",
-        output_path="transcript",
-        format="json",
-        verbose=False,
-        max_tokens=1,
-        temperature=0.0,
-        prefill_step_size=4096,
     )
 
     # src/core/mlx_qwen_forced_aligner.py:23-25 passes the model ID positionally.
