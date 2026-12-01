@@ -10,20 +10,29 @@ from typing import Literal
 
 from src.core.base_engine import EngineCapabilities
 
-EngineType = Literal["funasr", "mlx", "apple-speech", "deepgram"]
+EngineType = Literal["funasr", "mlx", "deepgram"]
 QWEN3_ASR_MODEL_ID = "mlx-community/Qwen3-ASR-1.7B-8bit"
 QWEN3_ASR_MODEL_REVISION = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
-MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
-MOSS_MODEL_REVISION = "704aa4a9c304e8520be88901e0d1960158ef5b15"
 
 _MODEL_REVISIONS: dict[str, str] = {
     QWEN3_ASR_MODEL_ID: QWEN3_ASR_MODEL_REVISION,
-    MOSS_MODEL_ID: MOSS_MODEL_REVISION,
 }
 
 # OpenAI-compat placeholder values that mean "use the server's current model"
 # Empty string is also passthrough: form data serialises None as "" in some clients
 _OPENAI_PASSTHROUGH_VALUES: frozenset[str] = frozenset({"whisper-1", ""})
+
+
+_RETIRED_MODELS = frozenset({
+    "moss-transcribe-diarize",
+    "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+    "apple-speech",
+    "apple-speech:speechTranscriber",
+})
+
+
+class RetiredModelError(ValueError):
+    """A retired gateway model was requested."""
 
 
 @dataclass(frozen=True)
@@ -63,29 +72,11 @@ _REGISTRY: dict[str, ModelSpec] = {
             capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=True),
         ),
         ModelSpec(
-            alias="moss-transcribe-diarize",
-            model_id=MOSS_MODEL_ID,
-            engine_type="mlx",
-            description="Experimental MOSS via mlx-audio. English continuous speech up to 30 minutes per recording; native speaker labels, no cross-recording identity matching. Requires language=en.",
-            capabilities=EngineCapabilities(timestamp=True, diarization=True),
-        ),
-        ModelSpec(
             alias="sensevoice-small",
             model_id="iic/SenseVoiceSmall",
             engine_type="funasr",
             description="SenseVoice Small via FunASR runtime on PyTorch MPS/CPU. Fast language/emotion-tag model; no timestamps or diarization.",
             capabilities=EngineCapabilities(timestamp=False, diarization=False, emotion_tags=True, language_detect=True),
-        ),
-        ModelSpec(
-            alias="apple-speech",
-            model_id="apple-speech:speechTranscriber",
-            engine_type="apple-speech",
-            description=(
-                "Apple SpeechAnalyzer SpeechTranscriber sidecar. Local macOS 26+ ASR-only "
-                "runtime for dictation and short/medium transcription; speaker labels require "
-                "a separate diarization stage."
-            ),
-            capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=False),
         ),
     ]
 }
@@ -120,6 +111,9 @@ def lookup(model: str) -> ModelSpec:
     # 2. Registered model_id
     if model in _MODEL_ID_TO_ALIAS:
         return _REGISTRY[_MODEL_ID_TO_ALIAS[model]]
+
+    if model in _RETIRED_MODELS:
+        raise RetiredModelError(f"Model '{model}' was retired. Use 'paraformer' or 'qwen3-asr'.")
 
     # 3. Infer engine_type from path prefix for unregistered full paths
     inferred_engine: EngineType | None = None

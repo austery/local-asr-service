@@ -23,7 +23,7 @@ from src.config import (
     PORT,
     get_model_id,
 )
-from src.core.model_registry import lookup
+from src.core.model_registry import RetiredModelError, lookup
 from src.services.transcription import TranscriptionService
 
 # === 基础日志配置 ===
@@ -50,6 +50,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     startup_model_id = get_model_id()
     try:
         initial_spec = lookup(startup_model_id)
+    except RetiredModelError as exc:
+        raise ValueError(f"Invalid startup MODEL_ID: {exc}") from exc
     except ValueError:
         initial_spec = None
         logger.warning(f"⚠️  Startup model '{startup_model_id}' not in registry; model tracking disabled.")

@@ -42,16 +42,15 @@ THRESHOLDS = DATA / "upstream-ab-thresholds.json"
 DEFAULT_PORT = 50700
 PACKAGE_MODELS = {
     "funasr": ("paraformer", "sensevoice-small"),
-    "mlx-audio": ("qwen3-asr", "moss-transcribe-diarize"),
-    "mlx": ("qwen3-asr", "moss-transcribe-diarize"),
-    "mlx-metal": ("qwen3-asr", "moss-transcribe-diarize"),
+    "mlx-audio": ("qwen3-asr",),
+    "mlx": ("qwen3-asr",),
+    "mlx-metal": ("qwen3-asr",),
 }
 MS_MODELS = {
     "paraformer": ("seaco", "vad", "punc", "speaker"),
     "sensevoice-small": ("sensevoice", "vad", "punc"),
 }
 ALIASES = (*MS_MODELS, *PACKAGE_MODELS["mlx-audio"])
-MOSS = "moss-transcribe-diarize"
 MS_REVISION = "master"
 FINAL_STAGE = 3
 TAIL_GAP_SECONDS = 3.0
@@ -268,10 +267,7 @@ def diff_manifest(baseline: list[FileMetadata], upstream: list[FileMetadata]) ->
 
 
 def registry_pins(registry: ModuleType | SimpleNamespace) -> dict[str, str]:
-    revisions = getattr(registry, "_MODEL_REVISIONS", None)
-    if revisions is not None:
-        return dict(revisions)
-    return {registry.MOSS_MODEL_ID: registry.MOSS_MODEL_REVISION}
+    return dict(registry._MODEL_REVISIONS)
 
 
 def locked_version(lock: Path, name: str) -> str:
@@ -655,8 +651,7 @@ def select_models(
         revision = next(
             (c.revision for c in candidates if c.kind == "hf" and c.name == model_id), None
         )
-        compatible = [clip for clip in clips if alias != MOSS or clip.language == "en"]
-        runs.append(ModelRun(alias, compatible, repositories, revision))
+        runs.append(ModelRun(alias, clips, repositories, revision))
     return runs
 
 
@@ -1216,7 +1211,7 @@ def model_comparison(
     thresholds: Thresholds,
 ) -> dict[str, object]:
     skipped = [
-        {"clip": clip.file, "reason": f"{run.alias} requires English audio"}
+        {"clip": clip.file, "reason": "Clip was not selected for this model"}
         for clip in all_clips
         if clip not in run.clips
     ]

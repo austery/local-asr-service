@@ -51,7 +51,7 @@ source of each is in brackets.
   Reachability], or make a cloud backend such as Deepgram default-on or implicit
   [Current core];
 - turn the service into a dictation app: app UI, microphone capture, streaming
-  voice input, or Swift-native runtime code beyond the thin Apple Speech sidecar
+  voice input, or Swift-native runtime code inside the gateway
   [Current core; ADR-002 Decision];
 - add local complexity for a capability upstream already provides, instead of
   deleting local code [Current core];
@@ -72,8 +72,8 @@ directories that it deletes (`src/services/transcription.py`). Its long-lived
 structure is what other systems store or depend on: the HTTP contract and the
 transcript text formats that PureSubs stores, the model aliases that PureSubs
 stores, the model identities that decide multi-gigabyte cache downloads, the
-worker IPC messages, the Apple Speech sidecar protocol and its OS asset
-reservation, and the dependency lock.
+worker IPC messages, and the dependency lock. The standalone Apple Speech
+Swift CLI has its own command and output contracts and manages OS speech assets.
 
 ## Structure paths
 
@@ -94,11 +94,9 @@ make it structure.
 - Transcript text producers, whose output PureSubs stores as
   `[<speaker>]: <text>` (`LocalWhisperService.ts`, lines ~238-244):
   `src/core/funasr_engine.py` (`Speaker N` labels, txt and srt rendering),
-  `src/core/apple_speech_engine.py` (txt and srt strings returned directly by
-  `routes.py`; json through `_coerce_transcription_result`),
   `src/core/mlx_engine.py` (`qwen3-asr` txt/srt/vtt rendering, chunk merge,
   speaker attributes; `qwen3-asr` is a stored PureSubs alias),
-  `src/adapters/moss_output.py`, `src/adapters/deepgram_output.py`,
+  `src/adapters/deepgram_output.py`,
   `src/services/remote_session.py` (`render_remote`), and `src/adapters/text.py`
   (SenseVoice tag cleanup; `sensevoice-small` is a stored PureSubs alias).
 - `src/core/model_registry.py`: aliases, model IDs, and checkpoint revisions.
@@ -107,7 +105,7 @@ make it structure.
   (`userSelectedModel`), and hard-codes `paraformer`
   (`src/infrastructure/podcast/audio-material.ts`).
 - Model identity and cache layout: `src/config.py` (`FUNASR_MODEL_ID`,
-  `MLX_MODEL_ID`, `APPLE_SPEECH_WORKER_PATH`), the FunASR auxiliary models
+  `MLX_MODEL_ID`), the FunASR auxiliary models
   `fsmn-vad`, `ct-punc` and `cam++` in `src/core/funasr_engine.py`, and the load
   options in `src/core/mlx_engine.py` (including the pinned revisions). These
   decide what is downloaded into `~/.cache/modelscope/hub/` and
@@ -119,14 +117,12 @@ make it structure.
   `transport.py` uses a bare `multiprocessing.Process`, so on macOS Python's
   default `spawn` start method applies, and a worker started after a code change on disk runs new
   code while the parent still runs old code.
-- Apple Speech sidecar protocol and binary location:
+- Standalone Apple Speech CLI command and output contracts:
   `apple-speech-worker/Package.swift` (product name),
   `apple-speech-worker/Sources/apple-speech-worker/main.swift` (stdout line,
   exit codes), `apple-speech-worker/Sources/AppleSpeechWorkerCore/WorkerModels.swift`,
-  `WorkerCommands.swift`, the Python client `src/adapters/apple_speech_worker_client.py`,
-  the port `src/core/apple_speech_port.py`, and the fixture
-  `docs/fixtures/apple-speech-transcribe-en-US.json`. Python and Swift are built
-  separately, so a one-sided change fails at run time.
+  `WorkerCommands.swift`, and the fixture
+  `docs/fixtures/apple-speech-transcribe-en-US.json`.
 - Apple Speech OS state:
   `apple-speech-worker/Sources/AppleSpeechWorkerCore/LiveAppleSpeechRuntime.swift`,
   which prepares assets before transcription and calls
@@ -155,7 +151,7 @@ Structure = touched means:
 
 - The change must match a design the owner approved before implementation that
   names each request field, response field, text format, alias, model ID or
-  revision, IPC field, sidecar message, OS reservation or dependency it adds or
+  revision, IPC field, CLI message, OS reservation or dependency it adds or
   alters. Anything not named there stops and waits for the owner.
 - A contract, text-format or alias change also states its PureSubs impact and
   whether PureSubs needs a coordinated change. Request fields, rendered results,
@@ -173,48 +169,41 @@ Structure = touched means:
     still present, or state the re-download size.
   - Alias, field or text format: state which PureSubs rows already hold the old
     value; recovery for those rows is One-way (see below).
-  - IPC or sidecar protocol: show that both sides ship together, and that a
-    restart of the service restores a matched pair.
+  - Worker IPC: show that both sides ship together, and that a restart of the
+    service restores a matched pair.
   - ADR: the owner's approval of the ADR text. A changed decision gets a new ADR;
     the old one changes only its status (`Superseded by ADR-<number>`).
 
 Add a path here when the project gains another kind of persistent structure, such
-as a job store, a result cache, or a new sidecar protocol.
+as a job store or a result cache.
 
 ## Radius in this repository
 
-Radius answers only how far a failure spreads. Consumers below come from the
-`src/` import graph on `2cd05c599a3fc3b0d097dfc74ad5e7647097eb77`.
-`tach.toml` enforces layer direction. It splits out the ports
-(`remote_port`, `alignment_port`, `diarization_port`,
-`apple_speech_port`), but all engines share the `src.core` module, so it does
-not isolate engines from each other.
+Radius answers only how far a failure spreads. `tach.toml` enforces layer
+direction. It splits out `remote_port`, `alignment_port`, and
+`diarization_port`. The engines share the `src.core` module.
 
-FunASR and MLX share one resident subprocess and its serial queue. Apple Speech
-uses a separate sidecar, and Deepgram uses a remote session.
-`WorkerSession.enqueue` (`src/services/worker_session.py:70–84`) sends the job and
-returns an `asyncio.Future`. `TranscriptionService` awaits it after releasing
-`_spawn_lock`, with no general resident-job deadline
-(`src/services/transcription.py:205–227`). The MOSS alarm covers its inference
-call inside the worker (`src/workers/model_worker.py:32–49,140–148`). A stuck or
+FunASR and MLX share one resident subprocess and its serial queue. Deepgram uses
+a remote session. `WorkerSession.enqueue` sends the job and returns an
+`asyncio.Future`. `TranscriptionService` awaits it after releasing
+`_spawn_lock`, with no general resident-job deadline. A stuck or
 memory-exhausting job can affect other aliases that share the worker, including
 the PureSubs default `paraformer`. This leaves containment unproven for shared
 worker engines.
 
+MOSS and the Apple Speech HTTP entry are retired. The standalone Swift CLI and
+experiment records remain. See the [historical Apple Speech containment draft](controlled-branch-apple-speech.md).
+
 | Radius | In this repository |
 | --- | --- |
-| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `workers`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `services`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default, and the home of the FunASR CIF timestamp patch. **Apple Speech:** `src/core/apple_speech_engine.py` and the sidecar internal `apple-speech-worker/Sources/AppleSpeechWorkerCore/WorkerRuntime.swift`. Explicit Apple requests bypass `_spawn_lock`. Since Issue #72, the first Apple `load()` (a blocking `subprocess.run` for up to `APPLE_SPEECH_WORKER_TIMEOUT_SEC`) runs in a thread, and explicit Apple requests count against their own `APPLE_SPEECH_MAX_QUEUE_SIZE` instead of `MAX_QUEUE_SIZE` (`src/services/transcription.py`). Passthrough requests that resolve to Apple take `_spawn_lock` for selection and count toward `MAX_QUEUE_SIZE`. Reclassifying Apple Speech as Branch needs the controlled-Branch evidence and the owner's review |
+| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default, and the home of the FunASR CIF timestamp patch. |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
-| **Trunk** | `src/adapters/apple_speech_worker_client.py` runs the Swift sidecar and decodes its JSON. The service imports it through the Apple Speech engine, and sidecar containment is still unproven |
-| **Trunk** | `src/core/apple_speech_port.py` defines the types and errors shared by the service, Apple Speech engine and sidecar client |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` runs there too (SenseVoice only) and is a Structure path |
 | **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures, helpers, configuration and baselines unchanged (see the offline test-only lane in `AGENTS.md`). `.env.example`, which no code reads. `docs/_archive/` and the `docs/plans/` files that no other document cites as a contract, design, scope, roadmap, decision or acceptance record (check with `rg <file name>` before relying on this). Documentation that states no rule: typo or link fixes in `README.md`, and `MODELS.md` prose that names no alias (`tests/unit/test_architecture_fitness.py` reads `MODELS.md`) |
-| **Unknown** | `src/adapters/moss_output.py` normalizes and renders MOSS results. The shared MLX engine imports it, and failure containment for that path is unproven |
 
 Other paths still marked **Unknown**:
 
-- `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` (Qwen3-ASR and
-  MOSS). Missing evidence: a per-job timeout or proof that a hang
+- `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` (Qwen3-ASR). Missing evidence: a per-job timeout or proof that a hang
   or memory spike in one MLX model cannot block other aliases. `qwen3-asr` is
   also a stored PureSubs channel preference.
 - The retired decoupled-diarization modules: `src/core/diarization_registry.py`,
@@ -227,8 +216,8 @@ Other paths still marked **Unknown**:
   algorithm tests. The factory imports the MLX engine on the MLX path. The engine
   reaches both ports through `audio_chunking.py` and `pipeline_chunking.py`.
   Production submission enqueues only `transcribe` jobs
-  (`src/services/transcription.py:290–297`). The worker still handles
-  `diarize` and `align` jobs (`src/workers/model_worker.py:208–235`). Whether an
+  (`src/services/transcription.py`). The worker still handles
+  `diarize` and `align` jobs (`src/workers/model_worker.py`). Whether an
   external caller enqueues those jobs remains unknown.
 - `examples/`. `demo_clean_tags.py` posts to the running service on port
   50700; with a `model` field it would make the live service switch models and
@@ -250,7 +239,7 @@ Other paths still marked **Unknown**:
 - **Model downloads and cache deletion.** A changed model ID or revision
   downloads gigabytes into the user caches. Deleting a cache forces a
   re-download and can lose a revision that upstream has since replaced.
-- **Apple Speech asset reservations.** `AssetInventory.reserve` changes OS-level
+- **Standalone Apple Speech asset reservations.** `AssetInventory.reserve` changes OS-level
   asset state. Whether reservations are system-wide or limited in number is
   Unknown; treat a change in reserved locales or modules as One-way until known.
 - **Live service actions.** Restarting or switching the running service on port
@@ -287,17 +276,13 @@ Other paths still marked **Unknown**:
 - **Policy and acceptance text.** `AGENTS.md` (and its `CLAUDE.md` symlink),
   this file and anything under `docs/agents/`, ADRs (`docs/ADR-*.md`), accepted
   specs (`docs/SPEC-*.md`), and the plans that `AGENTS.md` or `MODELS.md` treat
-  as contracts or acceptance criteria:
-  `docs/plans/2026-09-07-puresubs-moss-integration.md`,
-  `docs/plans/2026-09-07-moss-adapter-contract.md`,
+  as contracts or acceptance criteria, including
   `docs/plans/2026-10-29-cloud-diarized-transcription.md`.
 - **Acceptance and roadmap records.** `docs/2026-*-upgrade.md` (cited by
   `CHANGELOG.md` as upgrade evidence; `docs/2026-11-01-funasr-1419-upgrade.md`
   records the owner's acceptance basis),
-  `docs/plans/2026-09-07-runtime-upgrades-and-moss-evaluation.md` (the maintained
-  roadmap named in `README.md` and `CHANGELOG.md`, which states authorization
-  limits), and `.scratch/runtime-upgrades-moss/` (admission evidence cited by
-  `CHANGELOG.md`).
+  the historical September 2026 MOSS plans under `docs/plans/`, and
+  `.scratch/runtime-upgrades-moss/` (admission evidence cited by `CHANGELOG.md`).
 - **Retirement guard.** `scripts/probe_qwen3_sortformer_longform.py`, which CI
   runs through `tests/unit/test_pipeline_registry.py` to prove the retired
   `qwen3-sortformer` pipeline stays retired (SPEC-016).
@@ -334,7 +319,7 @@ Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect 
   deliberate change.
 - Pinning a previously unpinned model revision touches Structure because the
   revision selects the model snapshot. The MLX loader uses the registry's
-  commit pins for Qwen3-ASR and MOSS. The production FunASR models still
+  commit pin for Qwen3-ASR. The production FunASR models still
   resolve through ModelScope `master`.
 - A patch that depends on a private upstream symbol is an Always stop item.
 - Locked runtime versions on 2026-11-29 ([`uv.lock`](../../uv.lock)): `funasr`
@@ -446,7 +431,7 @@ on 2026-11-29. Code-owned paths, which include `tests/unit/` and
 | 1 | `main` requires the CI check | Holds | Ruleset "protest my main branch" (active) requires a pull request and the `Lint, Boundary, and Unit Tests` status check, and blocks deletion and force-push. Repository auto-merge is allowed (`allow_auto_merge: true`); no workflow turns it on. Caveats: `strict_required_status_checks_policy` is false, so a branch need not be up to date. `required_approving_review_count` is 0. The ruleset lets the repository Admin role bypass always |
 | 2 | Agents and the owner have different GitHub identities | Holds for the agent flow | #85, #86, #87 and #89 were authored and merged by `app/austery-code-agent`, with approvals from `austery`. Caveats: #82 was merged by `austery`, and a session that uses the local `gh` login still acts as the owner (PR #91 was created that way). `ci.yml` still runs from the PR itself, so a PR can change the check that judges it; item 3 is the defense |
 | 3 | Structure and verifier paths are checked by a rule the PR cannot change | Holds in configuration | The 2026-11-22 settings showed `require_code_owner_review: true` and stale-review dismissal on push. `.github/` and `docs/agents/` are covered. CODEOWNERS now also covers `scripts/check_doc_links.py`, `src/workers/__init__.py` (via `/src/workers/`) and `.gitignore` |
-| 4 | Engine containment exists | Does not hold | The service awaits the resident job Future with no general deadline. The MOSS alarm bounds only its inference call. See the Radius section for the code paths |
+| 4 | Engine containment exists | Does not hold | The service awaits the resident job Future with no general deadline. See the Radius section for the code paths |
 | 5 | The acceptance harness is reproducible from the repository | Does not hold | `pr-reviews/` is Git-ignored (`.gitignore`). The A/B scripts and approved clip hashes needed to reproduce the run are outside the tracked repository |
 | 6 | The Unknown paths above are resolved | Does not hold | The MLX paths depend on item 4. The retired paths still lack runtime evidence about external job producers. The other Unknown paths remain listed in the Radius section |
 
@@ -457,9 +442,7 @@ What this means for the classes in "Review depth":
 - A controlled Branch inside the shared worker (every FunASR and MLX engine)
   depends on item 4, and the Unknown paths on item 6. None of those engines can
   be a controlled Branch until they hold.
-- A path that runs outside the shared worker, such as the Apple Speech
-  per-request sidecar, does not depend on item 4. It needs its own containment
-  evidence (the controlled-Branch evidence in the owner's global policy) and the
-  owner's review.
+- An execution path outside the shared worker needs its own containment evidence
+  under the owner's controlled-Branch policy and the owner's review.
 - Trunk, Structure and the wrong-but-green domains stay with the owner whatever
   the state of items 1 to 6.

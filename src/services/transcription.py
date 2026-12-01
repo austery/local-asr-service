@@ -7,14 +7,6 @@ from pathlib import Path
 
 from fastapi import UploadFile
 
-from src.config import (
-    APPLE_SPEECH_MAX_CONCURRENCY,
-    APPLE_SPEECH_MAX_QUEUE_SIZE,
-    APPLE_SPEECH_WORKER_PATH,
-    APPLE_SPEECH_WORKER_TIMEOUT_SEC,
-)
-from src.core.apple_speech_engine import AppleSpeechEngine, AppleSpeechEngineConfig
-from src.core.apple_speech_port import AppleSpeechModule
 from src.core.base_engine import EngineCapabilities
 from src.core.model_registry import ModelSpec
 from src.services.execution import (
@@ -31,7 +23,7 @@ from src.workers.transport import WorkerConfig
 
 class TranscriptionService:
     """
-    Selects and admits requests to the resident session or Apple sidecar.
+    Selects and admits requests to the resident or remote session.
 
     The worker subprocess self-terminates on idle timeout, allowing the OS to
     reclaim ML framework memory (MPS/CUDA) that cannot be freed in-process.
@@ -47,16 +39,12 @@ class TranscriptionService:
         *,
         worker_session: WorkerSession | None = None,
         remote_session: RemoteSession | None = None,
-        apple_speech_max_queue_size: int | None = None,
     ) -> None:
         self._engine_type = engine_type
         self._model_id = model_id
         self._current_model_spec = initial_model_spec
         self._idle_timeout = idle_timeout
         self._max_queue_size = max_queue_size
-        self._apple_speech_max_queue_size = (
-            APPLE_SPEECH_MAX_QUEUE_SIZE if apple_speech_max_queue_size is None else apple_speech_max_queue_size
-        )
 
         if initial_model_spec is not None and initial_model_spec.engine_type == "deepgram":
             raise ValueError("Cloud aliases cannot be startup MODEL_ID; select Deepgram per request.")
@@ -65,11 +53,6 @@ class TranscriptionService:
         self._session = worker_session or WorkerSession()
         self._spawn_lock = asyncio.Lock()
         self._stopping = False
-        # Explicit Apple Speech admissions; counted against their own limit only.
-        self._sidecar_admitted = 0
-        self._sidecar_semaphore = asyncio.Semaphore(APPLE_SPEECH_MAX_CONCURRENCY)
-        self._apple_speech_engines: dict[str, AppleSpeechEngine] = {}
-        self._apple_speech_load_lock = asyncio.Lock()
         self.is_running = False
 
         self.logger = logging.getLogger(__name__)
@@ -93,8 +76,8 @@ class TranscriptionService:
 
     @property
     def queue_size(self) -> int:
-        """Number of jobs currently in-flight across worker and sidecar paths."""
-        return self._resident_job_count() + self._sidecar_admitted
+        """Number of jobs currently in-flight across resident and remote paths."""
+        return self._resident_job_count()
 
     @property
     def max_queue_size(self) -> int:
@@ -133,14 +116,7 @@ class TranscriptionService:
         explicit_plan = ExecutionPlan.select(model_spec, self._model_id) if model_spec is not None else None
         if explicit_plan is not None:
             explicit_plan.validate(params)
-        # Explicit Apple Speech requests run in the sidecar, not the resident
-        # worker, so they are admitted against their own limit (Issue #72).
-        sidecar = explicit_plan is not None and self._is_apple_speech_spec(explicit_plan.spec)
-        if sidecar:
-            if self._sidecar_admitted >= self._apple_speech_max_queue_size:
-                self.logger.warning(f"[{request_id}] Apple Speech queue full, rejecting request")
-                raise RuntimeError("Service busy: Queue is full.")
-        elif self._resident_job_count() >= self._max_queue_size:
+        if self._resident_job_count() >= self._max_queue_size:
             self.logger.warning(f"[{request_id}] Queue full, rejecting request")
             raise RuntimeError("Service busy: Queue is full.")
 
@@ -151,10 +127,7 @@ class TranscriptionService:
             file.file.seek(0)
         # No await between shutdown/capacity checks and reservation. All paths count,
         # including requests waiting for native startup or a remote semaphore.
-        if sidecar:
-            self._sidecar_admitted += 1
-        else:
-            self._admitted += 1
+        self._admitted += 1
         deadline = self._remote.deadline() if cloud else 0.0
         temp_dir: str | None = None
         try:
@@ -170,27 +143,17 @@ class TranscriptionService:
                 remote_result = await self._remote.submit(Path(temp_path), language, request_id, deadline)
                 return ExecutionResult(render_remote(remote_result, params.get("output_format", "json"), params.get("with_timestamp") is True), explicit_plan.model)
 
-            # Explicit sidecar requests do not wait for resident-worker startup.
-            if sidecar and explicit_plan is not None:
-                result = await self._submit_apple_speech_job(
-                    temp_file_path=temp_path, params=params, request_id=request_id,
-                )
-                return ExecutionResult(self._coerce_transcription_result(result), explicit_plan.model)
-            else:
-                return await self._submit_resident_job(
-                    temp_file_path=temp_path,
-                    params=params,
-                    request_id=request_id,
-                    plan=explicit_plan,
-                    admitted=True,
-                )
+            return await self._submit_resident_job(
+                temp_file_path=temp_path,
+                params=params,
+                request_id=request_id,
+                plan=explicit_plan,
+                admitted=True,
+            )
         finally:
             if temp_dir is not None:
                 shutil.rmtree(temp_dir, ignore_errors=True)
-            if sidecar:
-                self._sidecar_admitted -= 1
-            else:
-                self._admitted -= 1
+            self._admitted -= 1
 
     async def _submit_resident_job(
         self,
@@ -210,69 +173,18 @@ class TranscriptionService:
                 raise RuntimeError("Service is stopping")
             selected = plan or ExecutionPlan.select(self._current_model_spec, self._model_id)
             selected.validate(params)
-            route_to_sidecar = self._is_apple_speech_spec(selected.spec)
-            if not route_to_sidecar:
-                future = await self._enqueue_worker_job(
-                    temp_file_path=temp_file_path,
-                    params=params,
-                    request_id=request_id,
-                    model_spec=plan.spec if plan is not None else None,
-                )
-        if route_to_sidecar:
-            result = await self._submit_apple_speech_job(
-                temp_file_path=temp_file_path, params=params, request_id=request_id,
+            future = await self._enqueue_worker_job(
+                temp_file_path=temp_file_path,
+                params=params,
+                request_id=request_id,
+                model_spec=plan.spec if plan is not None else None,
             )
-        else:
-            result = await future
+        result = await future
         return ExecutionResult(self._coerce_transcription_result(result), selected.model)
 
     def _resident_job_count(self) -> int:
         """Admissions that share MAX_QUEUE_SIZE: resident worker, cloud, and passthrough."""
         return max(self._admitted, self._session.pending_count)
-
-    @staticmethod
-    def _is_apple_speech_spec(model_spec: ModelSpec | None) -> bool:
-        return model_spec is not None and model_spec.engine_type == "apple-speech"
-
-    async def _get_apple_speech_engine(self) -> AppleSpeechEngine:
-        module: AppleSpeechModule = "speechTranscriber"
-        async with self._apple_speech_load_lock:
-            engine = self._apple_speech_engines.get(module)
-            if engine is None:
-                engine = AppleSpeechEngine.from_config(
-                    AppleSpeechEngineConfig(
-                        worker_path=Path(APPLE_SPEECH_WORKER_PATH),
-                        timeout_seconds=APPLE_SPEECH_WORKER_TIMEOUT_SEC,
-                    ),
-                    module=module,
-                )
-                # load() runs a blocking subprocess for up to the worker timeout;
-                # keep it off the event loop so other requests stay responsive.
-                await asyncio.to_thread(engine.load)
-                self._apple_speech_engines[module] = engine
-        return engine
-
-    async def _submit_apple_speech_job(
-        self,
-        temp_file_path: str,
-        params: dict[str, object],
-        request_id: str,
-    ) -> object:
-        if self._stopping:
-            raise RuntimeError("Service is stopping")
-
-        async with self._sidecar_semaphore:
-            engine = await self._get_apple_speech_engine()
-            language = params.get("language", "auto")
-            output_format = params.get("output_format", "json")
-            with_timestamp = params.get("with_timestamp", False)
-            return await asyncio.to_thread(
-                engine.transcribe_file,
-                temp_file_path,
-                language=language if isinstance(language, str) else "auto",
-                output_format=output_format if isinstance(output_format, str) else "json",
-                with_timestamp=with_timestamp if isinstance(with_timestamp, bool) else False,
-            )
 
     async def _enqueue_worker_job(
         self,
@@ -340,7 +252,4 @@ class TranscriptionService:
     async def _switch_worker(self, new_spec: ModelSpec) -> None:
         # Preserve explicit ModelSpec switching even when aliases share a model ID.
         await self._session.close()
-        if new_spec.engine_type == "apple-speech":
-            self._current_model_spec = new_spec
-            return
         await self._spawn_worker(new_spec)

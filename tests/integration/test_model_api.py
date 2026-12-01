@@ -100,20 +100,14 @@ def test_openapi_transcription_docs_should_use_current_model_aliases() -> None:
     ]
 
     assert "model=qwen3-asr" in description
-    assert "model=moss-transcribe-diarize" in description
-    assert "qwen3-sortformer" not in description
-    assert "language=en" in description
-    assert "1,800 seconds" in description
-    assert "HTTP 400" in description
-    assert "HTTP 422" in description
-    assert "does not automatically split" in description
     assert "qwen3-asr-mini" not in description
     assert "qwen3-asr-mini" not in model_description
     assert "'qwen3-asr'" in model_description
-    assert "'moss-transcribe-diarize'" in model_description
-    assert "qwen3-sortformer" not in model_description
+    for retired in ("moss-transcribe-diarize", "apple-speech", "qwen3-sortformer", "apple-dictation"):
+        assert retired not in description
+        assert retired not in model_description
     language_description = schema["components"]["schemas"][body_schema_name]["properties"]["language"]["description"]
-    assert "MOSS requires explicit 'en'" in language_description
+    assert "Deepgram requires explicit 'en' or 'zh'" in language_description
     assert "GET /v1/models" in description
     assert "GET /v1/models" in model_description
     assert "whisper-1" in description
@@ -122,10 +116,6 @@ def test_openapi_transcription_docs_should_use_current_model_aliases() -> None:
     assert "fresh server starts with `paraformer`" in description
     assert "passthrough" in model_description
     assert "fresh server default is `paraformer`" in model_description
-    assert "model=apple-speech" in description
-    assert "pass `zh`, `zh-CN`, `en`, or `en-US`" in description
-    assert "Short codes `zh` and `en` are mapped to Apple locales internally" in description
-    assert "'apple-speech'" in model_description
 
 
 # MA-1
@@ -141,27 +131,14 @@ def test_should_return_model_list_on_get_models(client) -> None:
     assert "sensevoice-small" in aliases
 
 
-def test_models_endpoint_should_replace_retired_profile_with_moss(client) -> None:
-    response = client.get("/v1/models")
-
-    assert response.status_code == 200
-    body = response.json()
-    models = {item["alias"]: item for item in body["models"]}
-    assert "qwen3-sortformer" not in models
-    assert models["moss-transcribe-diarize"]["capabilities"]["diarization"] is True
-    assert models["moss-transcribe-diarize"]["requestable"] is True
-    assert models["qwen3-asr"]["requestable"] is True
-
-
-def test_models_endpoint_should_include_apple_speech_aliases(client) -> None:
+def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None:
     response = client.get("/v1/models")
 
     assert response.status_code == 200
     models = {item["alias"]: item for item in response.json()["models"]}
-    assert models["apple-speech"]["engine_type"] == "apple-speech"
-    assert models["apple-speech"]["capabilities"]["timestamp"] is True
-    assert models["apple-speech"]["capabilities"]["diarization"] is False
-    assert "apple-dictation" not in models
+    for retired in ("moss-transcribe-diarize", "apple-speech", "qwen3-sortformer", "apple-dictation"):
+        assert retired not in models
+    assert models["qwen3-asr"]["requestable"] is True
 
 
 # MA-2
@@ -226,116 +203,46 @@ def test_should_reject_retired_qwen3_sortformer_before_queuing() -> None:
     mock_service.submit.assert_not_called()
 
 
-def test_should_submit_apple_speech_model_spec_to_service() -> None:
-    qwen_spec = real_lookup("qwen3-asr")
-    mock_service = _make_mock_service(
-        qwen_spec.capabilities,
-        {
-            "text": "apple result",
-            "segments": [
-                {
-                    "id": 0,
-                    "start": 0.0,
-                    "end": 1.0,
-                    "text": "apple result",
-                    "speaker": None,
-                }
-            ],
-            "duration": 1.0,
-            "language": "en-US",
-        },
-        current_model_spec=qwen_spec,
-    )
-
+@pytest.mark.parametrize("model", [
+    "moss-transcribe-diarize",
+    "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+    "apple-speech",
+    "apple-speech:speechTranscriber",
+])
+def test_retired_model_id_fails_startup_before_constructing_service(model: str) -> None:
     with (
-        patch("src.main.TranscriptionService", return_value=mock_service),
-        patch("src.main.lookup", return_value=qwen_spec),
-        TestClient(app) as c,
+        patch("src.config.MODEL_ID", model),
+        patch("src.main.TranscriptionService") as service,
+        pytest.raises(ValueError, match="Invalid startup MODEL_ID") as error,
+        TestClient(app),
     ):
-        response = c.post(
-            "/v1/audio/transcriptions",
-            data={"model": "apple-speech", "language": "en", "output_format": "json"},
-            files={"file": _audio_file()},
-        )
-
-    assert response.status_code == 200
-    assert response.json()["model"] == "apple-speech"
-    assert response.json()["segments"][0]["speaker"] is None
-    submitted_spec = mock_service.submit.await_args.kwargs["model_spec"]
-    assert submitted_spec.alias == "apple-speech"
+        pytest.fail("Startup accepted a retired model")
+    assert model in str(error.value)
+    assert "was retired" in str(error.value)
+    service.assert_not_called()
 
 
 def test_should_preserve_empty_segments_for_json_response() -> None:
-    apple_spec = real_lookup("apple-speech")
+    paraformer_spec = real_lookup("paraformer")
     mock_service = _make_mock_service(
-        apple_spec.capabilities,
-        {"text": "apple result", "segments": [], "duration": 1.0, "language": "en-US"},
-        current_model_spec=apple_spec,
+        paraformer_spec.capabilities,
+        {"text": "local result", "segments": [], "duration": 1.0, "language": "en-US"},
+        current_model_spec=paraformer_spec,
     )
 
     with (
         patch("src.main.TranscriptionService", return_value=mock_service),
-        patch("src.main.lookup", return_value=apple_spec),
+        patch("src.main.lookup", return_value=paraformer_spec),
         TestClient(app) as c,
     ):
         response = c.post(
             "/v1/audio/transcriptions",
-            data={"model": "apple-speech", "language": "en-US", "output_format": "json"},
+            data={"model": "paraformer", "language": "en", "output_format": "json"},
             files={"file": _audio_file()},
         )
 
     assert response.status_code == 200
     assert response.json()["segments"] == []
-
-
-@pytest.mark.parametrize("language", ["auto", "   "])
-def test_should_reject_implicit_language_for_apple_speech(language: str) -> None:
-    qwen_spec = real_lookup("qwen3-asr")
-    mock_service = _make_mock_service(
-        qwen_spec.capabilities,
-        {"text": "unused", "segments": [], "duration": 1.0},
-        current_model_spec=qwen_spec,
-    )
-
-    with (
-        patch("src.main.TranscriptionService", return_value=mock_service),
-        patch("src.main.lookup", return_value=qwen_spec),
-        TestClient(app) as c,
-    ):
-        response = c.post(
-            "/v1/audio/transcriptions",
-            data={"model": "apple-speech", "language": language, "output_format": "json"},
-            files={"file": _audio_file()},
-        )
-
-    assert response.status_code == 400
-    detail = response.json()["detail"]
-    assert "apple-speech" in detail
-    assert "explicit language" in detail
-
-
-def test_should_reject_implicit_language_when_current_model_is_apple_speech() -> None:
-    apple_spec = real_lookup("apple-speech")
-    mock_service = _make_mock_service(
-        apple_spec.capabilities,
-        {"text": "unused", "segments": [], "duration": 1.0},
-        current_model_spec=apple_spec,
-    )
-
-    with (
-        patch("src.main.TranscriptionService", return_value=mock_service),
-        patch("src.main.lookup", return_value=apple_spec),
-        TestClient(app) as c,
-    ):
-        response = c.post(
-            "/v1/audio/transcriptions",
-            data={"language": "auto", "output_format": "json"},
-            files={"file": _audio_file()},
-        )
-
-    assert response.status_code == 400
-    assert "apple-speech" in response.json()["detail"]
-    assert "explicit language" in response.json()["detail"]
 
 
 # MA-5
@@ -444,32 +351,32 @@ def test_get_current_model_includes_alias(client) -> None:
     assert body["model_alias"] == "qwen3-asr"
 
 
-@pytest.mark.parametrize("model", ["moss-transcribe-diarize", "OpenMOSS-Team/MOSS-Transcribe-Diarize", "whisper-1"])
-def test_moss_api_preserves_speaker_segments(model: str) -> None:
-    spec = real_lookup("moss-transcribe-diarize")
+@pytest.mark.parametrize("model", ["paraformer", real_lookup("paraformer").model_id, "whisper-1"])
+def test_paraformer_api_preserves_speaker_segments(model: str) -> None:
+    spec = real_lookup("paraformer")
     payload = {"text": "Hello.", "duration": 1.0, "language": "en", "segments": [
-        {"start": 0.0, "end": 1.0, "text": "Hello.", "speaker": "S01"},
+        {"start": 0.0, "end": 1.0, "text": "Hello.", "speaker": "Speaker 0"},
     ]}
     service = _make_mock_service(spec.capabilities, payload, spec)
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post("/v1/audio/transcriptions", files={"file": _audio_file()},
                                data={"model": model, "language": "en"})
         assert response.status_code == 200
-        assert response.json()["segments"][0]["speaker"] == "S01"
-        assert response.json()["model"] == "moss-transcribe-diarize"
+        assert response.json()["segments"][0]["speaker"] == "Speaker 0"
+        assert response.json()["model"] == "paraformer"
         models = {item["alias"]: item for item in client.get("/v1/models").json()["models"]}
-        assert models["moss-transcribe-diarize"]["capabilities"]["diarization"] is True
+        assert models["paraformer"]["capabilities"]["diarization"] is True
 
 
 @pytest.mark.parametrize(("error_type", "status"), [
     ("TranscriptionInputError", 400), ("TranscriptionOutputError", 422), ("ValueError", 500),
 ])
-def test_moss_worker_errors_have_bounded_http_responses(error_type: str, status: int) -> None:
-    spec = real_lookup("moss-transcribe-diarize")
+def test_worker_errors_have_bounded_http_responses(error_type: str, status: int) -> None:
+    spec = real_lookup("paraformer")
     service = _make_mock_service(spec.capabilities, None, spec)
-    service.submit.side_effect = WorkerRemoteError(error_type, "MOSS validation failure")
+    service.submit.side_effect = WorkerRemoteError(error_type, "Worker validation failure")
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post("/v1/audio/transcriptions", files={"file": _audio_file()},
                                data={"model": spec.alias, "language": "en"})
     assert response.status_code == status
-    assert ("MOSS validation failure" in response.text) is (status != 500)
+    assert ("Worker validation failure" in response.text) is (status != 500)
