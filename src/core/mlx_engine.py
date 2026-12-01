@@ -136,9 +136,10 @@ def _normalize_mlx_language(model_id: str, language: str) -> str | None:
 def _render_srt(results: list[object], chunks: list[AudioChunk]) -> str:
     cues: list[str] = []
     for result, chunk in zip(results, chunks, strict=True):
+        cue_count_before_chunk = len(cues)
         segments: object = getattr(result, "segments", None)
         if not isinstance(segments, list):
-            continue
+            segments = []
         for segment in segments:
             if not isinstance(segment, dict):
                 continue
@@ -163,6 +164,16 @@ def _render_srt(results: list[object], chunks: list[AudioChunk]) -> str:
             except OverflowError:
                 continue
             cues.append(f"{len(cues) + 1}\n{start_time} --> {end_time}\n{text}\n\n")
+        chunk_text: object = getattr(result, "text", None)
+        if (
+            len(cues) == cue_count_before_chunk
+            and isinstance(chunk_text, str)
+            and chunk_text.strip()
+        ):
+            raise TranscriptionOutputError(
+                "qwen3-asr returned text without segment timestamps. "
+                "SRT cannot be built. Use response_format=verbose_json or text."
+            )
     return "".join(cues)
 
 

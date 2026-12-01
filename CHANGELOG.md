@@ -6,6 +6,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Return timed SRT cues for `qwen3-asr` using each chunk's start in the
   original recording. The `vtt` response alias still returns SRT content.
+  Chunk offsets use the requested FFmpeg cut points, so later cues may lead the
+  audio because `-c copy` can start a chunk tens of milliseconds after its cut
+  point (48–56 ms in review).
 
 - Prepare mlx-audio 0.6.8 with MLX and MLX-Metal 0.32.5. Qwen and MOSS passed
   the real-audio comparisons. In the Qwen trial, a fresh process took longer to
