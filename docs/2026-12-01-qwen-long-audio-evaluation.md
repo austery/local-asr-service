@@ -1,4 +1,4 @@
-# Gateway audit decisions
+# Qwen long-audio evaluation
 
 ## Qwen on the 53-minute Mandarin recording
 
@@ -26,10 +26,32 @@ Use the same source offsets for structured JSON and subtitle cues. Revisit the
 outer split if an upstream version produces complete output at a comparable
 memory cost on the same recording.
 
+## Candidate verification
+
+At the default 50-minute ceiling, the candidate split the 3,206.752-second
+recording at a detected silence at 2,443.9271875 seconds. Rejoining both files
+restored all 51,308,031 source PCM frames byte-for-byte. A separate test with
+a nonintegral sample boundary failed when one sample was removed at each cut.
+
+An isolated HTTP run used a five-minute ceiling to exercise eleven windows
+while the foreground service retained its memory reserve. Qwen returned a
+WebVTT document with eleven nonempty cues and a final end at 00:53:26.752.
+One pair of rendered cues overlapped by one millisecond. Both starts remained
+ordered. The source windows share no samples. The 60-second English fixture
+also returned timed SRT. The default-ceiling long HTTP trial was interrupted
+by the reserve monitor before completion.
+
 ## HTTP compatibility and deferred work
 
-PureSubs requests verbose JSON and reads its segments. Keep the existing JSON
+PureSubs requests verbose JSON and reads its text and segments in
+`LocalWhisperService.ts`. It times its own requests and does not consume the
+response duration. Newly stored transcripts can change around a cut point.
+A code revert affects subsequent requests. Existing transcripts require
+retranscription to replace them. Keep the existing JSON
 envelope for text. Return WebVTT for VTT requests and null for unknown duration.
+On December 1 the owner chose null for Paraformer even when every sentence
+has a known endpoint. The pinned upstream result provides sentence times
+without a recording duration. A trailing silence can extend past the last word.
 PR #107 retired the MOSS and Apple Speech HTTP entries. PR #108 restored timed SRT for Qwen.
 
 The upload copy can block the event loop under a slow reader. Measure latency

@@ -264,3 +264,14 @@ def test_webvtt_rejects_unrenderable_model_output(payload):
         response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
                                data={"response_format": "vtt"})
     assert response.status_code == 422
+
+
+def test_webvtt_orders_overlapping_speakers_by_start_time():
+    raw = "1\n00:00:02,000 --> 00:00:04,000\nsecond\n\n2\n00:00:01,000 --> 00:00:03,000\nfirst"
+    service = _make_mock_service(EngineCapabilities(timestamp=True), raw)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "vtt"})
+    assert response.status_code == 200
+    assert response.text == ("WEBVTT\n\n2\n00:00:01.000 --> 00:00:03.000\nfirst\n\n"
+                             "1\n00:00:02.000 --> 00:00:04.000\nsecond\n")

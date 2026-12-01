@@ -39,8 +39,7 @@ _SRT_BOUNDARY = re.compile(r"\n{2,}(?=\d+\n\d{2,}:\d{2}:\d{2},\d{3} --> )")
 
 def srt_to_webvtt(subtitles: str) -> str:
     """Render numbered SRT cues. Reject times that cannot form a valid WebVTT cue."""
-    cues: list[str] = []
-    previous_start = (0, 0, 0, 0)
+    cues: list[tuple[tuple[int, ...], str]] = []
     for block in _SRT_BOUNDARY.split(subtitles.strip()):
         if not block:
             continue
@@ -50,13 +49,14 @@ def srt_to_webvtt(subtitles: str) -> str:
             raise TranscriptionOutputError("Model returned invalid subtitle cues.")
         start = tuple(map(int, timing.group(1, 2, 3, 4)))
         end = tuple(map(int, timing.group(5, 6, 7, 8)))
-        if start < previous_start or end <= start:
+        if end <= start:
             raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
-        previous_start = start
         payload = "\n".join(line for line in lines[2:] if line.strip())
         if payload:
-            cues.extend([lines[0], lines[1].replace(",", "."), escape(payload, quote=False), ""])
-    return "WEBVTT\n\n" + "\n".join(cues)
+            cue = "\n".join([lines[0], lines[1].replace(",", "."), escape(payload, quote=False), ""])
+            cues.append((start, cue))
+    cues.sort(key=lambda item: item[0])
+    return "WEBVTT\n\n" + "\n".join(cue for _, cue in cues)
 
 
 @runtime_checkable

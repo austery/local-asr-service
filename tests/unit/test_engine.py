@@ -167,7 +167,7 @@ class TestFunASREngine:
         # 4. Assertions - JSON 格式返回 dict
         assert isinstance(result, dict)
         assert result["text"] == "Hello World"
-        assert result["duration"] == 1.0
+        assert result.get("duration") is None
         assert "segments" in result
         assert len(result["segments"]) == 2
         assert result["segments"][0]["start"] == 0.0
@@ -202,8 +202,8 @@ class TestFunASREngine:
         assert "[Speaker 0]" in result
         assert "Hello" in result
 
-    @pytest.mark.parametrize(("last_end", "expected"), [(None, None), (False, None), (float("nan"), None), (2000, 2.0)])
-    def test_duration_requires_upstream_sentence_ends(self, mock_auto_model, last_end, expected):
+    @pytest.mark.parametrize("last_end", [None, False, float("nan"), 2000])
+    def test_sentence_end_never_supplies_recording_duration(self, mock_auto_model, last_end):
         model = mock_auto_model.return_value
         last = {"text": "last"}
         if last_end is not None:
@@ -211,7 +211,7 @@ class TestFunASREngine:
         model.generate.return_value = [{"text": "first last", "sentence_info": [{"end": 1000}, last]}]
         engine = FunASREngine()
         engine.load()
-        assert engine.transcribe_file("sample.wav", output_format="json")["duration"] == expected
+        assert engine.transcribe_file("sample.wav", output_format="json").get("duration") is None
 
     def test_transcribe_no_sentence_info(self, mock_auto_model):
         """测试模型没有返回 sentence_info 时的回退逻辑"""

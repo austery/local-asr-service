@@ -9,7 +9,8 @@ This file separates merged runtime changes from work that has not yet landed.
   The old `CHUNK_OVERLAP_SECONDS` setting has no effect. See the
   [long-audio comparison](docs/2026-12-01-qwen-long-audio-evaluation.md).
 - Report unknown duration as null. Preserve a measured zero and keep the
-  existing JSON envelope for text requests.
+  existing JSON envelope for text requests. Paraformer sentence endpoints stay
+  in the segments. They do not supply the recording duration.
 - Retire MOSS from the registry and resident worker. Retire the Apple Speech
   HTTP entry and remove its gateway-side process and queue code. Both aliases
   and both full IDs return HTTP 400 before submission and fail as startup

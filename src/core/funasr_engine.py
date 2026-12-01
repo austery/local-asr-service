@@ -366,14 +366,8 @@ class FunASREngine:
             }
             for info in sentence_info
         ]
-        ends = [info.get("end") for info in sentence_info]
-        duration = None
-        if ends and all(
-            isinstance(end, int | float) and not isinstance(end, bool) and math.isfinite(end) and end >= 0
-            for end in ends
-        ):
-            duration = self._ms_to_seconds(max(ends))
-        return {"text": text, "segments": segments, "duration": duration}
+        # FunASR supplies sentence endpoints. Trailing silence can extend past the last sentence.
+        return {"text": text, "segments": segments}
 
     @staticmethod
     def _ms_to_seconds(value: object) -> float:
