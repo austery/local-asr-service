@@ -212,8 +212,6 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
 
     allowed_core_files = {
         "__init__.py",
-        "apple_speech_engine.py",
-        "apple_speech_port.py",
         "base_engine.py",
         "remote_port.py",  # ADR-002: typed explicit cloud boundary.
         "alignment_port.py",
@@ -247,14 +245,12 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
 
     allowed_adapters_files = {
         "__init__.py",
-        "apple_speech_worker_client.py",
         "audio_chunking.py",
         "pipeline_chunking.py",
         "segment_alignment.py",
         "text.py",
         "deepgram_http.py",  # ADR-002: single-submit batch HTTP adapter.
         "deepgram_output.py",  # ADR-002: pure validation, no reconciliation.
-        "moss_output.py",  # ADR-002: pure output validation; no model runtime or reconciliation.
     }
 
     current_adapters_files = {

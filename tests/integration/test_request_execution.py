@@ -5,6 +5,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI, UploadFile
@@ -18,7 +19,7 @@ from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerSession
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import WorkerConfig
-from tests.helpers.worker_transport import FakeTransport
+from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 
 @dataclass
@@ -80,6 +81,67 @@ def _app(service: TranscriptionService) -> FastAPI:
     app.state.model_id = "startup-fallback"
     app.state.engine_type = "funasr"
     return app
+
+
+@pytest.mark.asyncio
+async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
+    retired_models = (
+        "moss-transcribe-diarize",
+        "apple-speech",
+        "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+        "apple-speech:speechTranscriber",
+    )
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        if harness.transports:
+            # Let an unintended switch complete so the test can report its effects.
+            transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, {"text": "unexpected switch"}))
+
+    harness.configure = configure
+    spec = lookup("paraformer")
+    service = harness.service(spec)
+    await service.start_worker()
+    held: asyncio.Task[Response] | None = None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            async def post(model: str) -> Response:
+                return await client.post(
+                    "/v1/audio/transcriptions", data={"model": model, "language": "auto"},
+                    files={"file": ("request.wav", b"audio", "audio/wav")},
+                )
+
+            held = asyncio.create_task(post("paraformer"))
+            transport = await harness.next_transport()
+            job = await transport.next_job()
+            assert not held.done()
+
+            with patch.object(service, "submit", wraps=service.submit) as submit:
+                responses = {model: await asyncio.wait_for(post(model), timeout=2) for model in retired_models}
+
+            assert {model: response.status_code for model, response in responses.items()} == dict.fromkeys(
+                retired_models, 400,
+            )
+            for model, response in responses.items():
+                assert model in response.json()["detail"]
+            submit.assert_not_called()
+            assert harness.transports == [transport]
+            assert transport.running and not transport.closed
+            assert transport.jobs.empty()
+            assert not held.done()
+
+            transport.messages.put(("RESULT", job.uid, {"text": "held result"}))
+            response = await asyncio.wait_for(held, timeout=1)
+            assert response.status_code == 200
+            assert response.json()["text"] == "held result"
+            assert response.json()["model"] == "paraformer"
+            assert service.current_model_spec == spec
+    finally:
+        if held is not None:
+            held.cancel()
+            with suppress(asyncio.CancelledError):
+                await held
+        await service.stop_worker()
 
 
 async def _switch_and_request(
@@ -181,7 +243,6 @@ async def test_explicit_selection_is_stable_while_waiting_for_another_switch() -
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("alias", "params"), [
     ("sensevoice-small", {"output_format": "srt"}),
-    ("apple-speech", {"language": "auto"}),
     ("mlx-community/custom", {"with_timestamp": True}),
 ])
 async def test_explicit_invalid_request_never_waits_for_worker(
@@ -196,20 +257,6 @@ async def test_explicit_invalid_request_never_waits_for_worker(
                 "invalid", lookup(alias),
             ), timeout=1)
     assert not control.starting.is_set()
-    assert control.jobs == []
-
-
-@pytest.mark.asyncio
-async def test_passthrough_apple_language_validation_precedes_sidecar_execution() -> None:
-    control = WorkerControl()
-    service = ControlledService(lookup("apple-speech"), control)
-    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
-        response = await client.post(
-            "/v1/audio/transcriptions", data={"language": "auto"},
-            files={"file": ("request.wav", b"audio", "audio/wav")},
-        )
-    assert response.status_code == 400
-    assert "explicit language" in response.json()["detail"]
     assert control.jobs == []
 
 

@@ -87,22 +87,6 @@ async def test_failed_switch_cleans_upload_and_recovers_previous_selection(tmp_p
         await service.stop_worker()
 
 
-async def test_switch_to_apple_speech_releases_resident_without_spawning() -> None:
-    harness = WorkerHarness()
-    service = harness.service()
-    task = asyncio.create_task(service.submit(upload(), {}, "resident"))
-    transport = await harness.next_transport()
-    await transport.next_job()
-    await service._switch_worker(lookup("apple-speech"))
-    with pytest.raises(RuntimeError, match="terminated"):
-        await task
-    assert transport.closed
-    assert len(harness.transports) == 1
-    assert not service.model_loaded
-    assert service.current_model_spec == lookup("apple-speech")
-    await service.stop_worker()
-
-
 async def test_second_passthrough_enqueues_while_first_still_transcribing() -> None:
     harness = WorkerHarness()
     service = harness.service(capacity=2)

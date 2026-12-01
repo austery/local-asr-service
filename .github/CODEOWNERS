@@ -21,9 +21,7 @@ conftest.py @austery
 /src/services/execution.py @austery
 /src/services/transcription.py @austery
 /src/core/funasr_engine.py @austery
-/src/core/apple_speech_engine.py @austery
 /src/core/mlx_engine.py @austery
-/src/adapters/moss_output.py @austery
 /src/adapters/deepgram_output.py @austery
 /src/services/remote_session.py @austery
 /src/adapters/text.py @austery
@@ -37,8 +35,6 @@ conftest.py @austery
 /apple-speech-worker/Sources/apple-speech-worker/main.swift @austery
 /apple-speech-worker/Sources/AppleSpeechWorkerCore/WorkerModels.swift @austery
 /apple-speech-worker/Sources/AppleSpeechWorkerCore/WorkerCommands.swift @austery
-/src/adapters/apple_speech_worker_client.py @austery
-/src/core/apple_speech_port.py @austery
 /docs/fixtures/apple-speech-transcribe-en-US.json @austery
 /apple-speech-worker/Sources/AppleSpeechWorkerCore/LiveAppleSpeechRuntime.swift @austery
 /src/core/diarization_registry.py @austery

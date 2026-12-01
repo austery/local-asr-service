@@ -146,7 +146,6 @@ async def create_transcription(
             "the resident local model. The operator must enable DEEPGRAM_ENABLED=true "
             "and set DEEPGRAM_API_KEY server-side after acceptance; never enter the key "
             "in Swagger. Disabled requests return 503 without a paid upload. "
-            "For MOSS, also set language=en and upload at most 30 minutes of audio. "
             "Examples: " + ", ".join(f"'{spec.alias}'" for spec in list_all()) + "."
         ),
     ),
@@ -154,9 +153,7 @@ async def create_transcription(
         "auto",
         description=(
             "Language code. Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
-            "is invalid and returns 400. MOSS requires explicit 'en'; do not use 'auto'. "
-            "Use explicit 'zh'/'zh-CN' or 'en'/'en-US' for Apple Speech; "
-            "short codes are mapped to Apple locales internally. "
+            "is invalid and returns 400. "
             "'auto' is only supported by engines with language detection."
         ),
     ),
@@ -180,13 +177,6 @@ async def create_transcription(
       a listed alias.
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
-    - Pass `model=moss-transcribe-diarize` with `language=en` for English continuous-speech
-      recordings up to 30 minutes (1,800 seconds), with native speaker labels.
-      Longer input returns HTTP 400; MOSS does not automatically split recordings.
-      Speaker IDs apply only to one recording. File size does not determine audio duration.
-      Detectable truncation or an uncovered interval over 10 seconds returns HTTP 422;
-      legitimate long silence can also trigger this conservative check.
-      In Swagger, set `response_format=verbose_json` to inspect speaker segments.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
@@ -194,10 +184,6 @@ async def create_transcription(
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
     - Pass `model=sensevoice-small` for language/emotion tags without timestamps.
-    - Pass `model=apple-speech` for macOS 26+ Apple SpeechAnalyzer ASR-only sidecar transcription.
-      Apple Speech requires an explicit language; pass `zh`, `zh-CN`, `en`, or `en-US`.
-      Short codes `zh` and `en` are mapped to Apple locales internally. Do not pass `auto`.
-    - `apple-dictation` remains hidden until the Swift runtime supports DictationTranscriber.
     - By default, a fresh server starts with `paraformer` unless `ENGINE_TYPE`,
       `MODEL_ID`, or engine-specific model environment variables override it.
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.

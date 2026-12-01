@@ -6,7 +6,6 @@ MLX Audio 推理引擎封装类。
 """
 
 import gc
-import math
 import tempfile
 import time
 from pathlib import Path
@@ -20,17 +19,9 @@ except ImportError:
     load_model = None  # type: ignore
 
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
-from src.adapters.moss_output import format_moss_output, normalize_moss_output
 from src.adapters.text import seconds_to_srt_time
-from src.core.base_engine import (
-    EngineCapabilities,
-    TranscriptionInputError,
-    TranscriptionOutputError,
-)
-from src.core.model_registry import MOSS_MODEL_ID, QWEN3_ASR_MODEL_ID, lookup, model_revision_for
-
-MOSS_MAX_DURATION_SECONDS = 1800.0
-MOSS_MAX_TOKENS = 32768
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError
+from src.core.model_registry import QWEN3_ASR_MODEL_ID, model_revision_for
 
 # Per-model capability profiles (prefix-matched, longest prefix wins)
 _MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
@@ -101,8 +92,6 @@ _QWEN3_SUPPORTED_LANGUAGES = frozenset({
 
 def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
     """Resolve capabilities via longest-prefix match against model_id."""
-    if model_id == MOSS_MODEL_ID:
-        return lookup("moss-transcribe-diarize").capabilities
     best_match = ""
     best_caps = _MLX_DEFAULT_CAPS
     for prefix, caps in _MLX_MODEL_CAPABILITIES.items():
@@ -226,11 +215,9 @@ class MlxAudioEngine:
     def transcribe_file(
         self, file_path: str, language: str = "auto", **kwargs: object
     ) -> str | dict[str, object]:
-        """Use MOSS's whole-recording contract or the existing chunked path."""
+        """Transcribe audio with the chunked path."""
         if not self.model:
             raise RuntimeError("Model not loaded! Call engine.load() first.")
-        if self.model_id == MOSS_MODEL_ID:
-            return self._transcribe_moss(file_path, language, kwargs)
         return self._transcribe_chunked(file_path, language, **kwargs)
 
     def _transcribe_chunked(
@@ -284,7 +271,7 @@ class MlxAudioEngine:
             results: list[object] = []
             normalized_language = _normalize_mlx_language(self.model_id, language)
             # Export beside the request audio so parent cleanup also covers
-            # artifacts left behind when a deadline terminates this worker.
+            # artifacts left behind when this worker exits unexpectedly.
             with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
                 for i, chunk in enumerate(chunks):
                     chunk_path = chunk.path
@@ -327,41 +314,6 @@ class MlxAudioEngine:
         except Exception as e:
             print(f"❌ MLX transcription failed: {e}")
             raise e
-
-    def _transcribe_moss(
-        self, file_path: str, language: str, options: dict[str, object]
-    ) -> str | dict[str, object]:
-        if language.strip().lower() not in {"en", "en-us", "en_us", "eng", "english"}:
-            raise TranscriptionInputError("MOSS currently requires explicit English input: language=en.")
-        output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
-        output_format = {"verbose_json": "json", "text": "txt"}.get(str(output_format), str(output_format))
-        if output_format not in {"json", "txt", "srt"}:
-            raise TranscriptionInputError("MOSS supports json, text, and srt output formats.")
-        duration = self.chunking_service.get_audio_duration(file_path)
-        if not math.isfinite(duration) or not 0 < duration <= MOSS_MAX_DURATION_SECONDS:
-            raise TranscriptionInputError("MOSS accepts recordings longer than 0 and at most 1800 seconds (30 minutes).")
-        # Let upstream decode the original file once. Its audio encoder chunking
-        # preserves one decoder call and one recording-wide speaker namespace.
-        # Place artifacts under the request-owned directory so parent cleanup
-        # also removes them after an OS deadline terminates this worker.
-        with tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir:
-            result = generate_transcription(
-                model=self.model,
-                audio=file_path,
-                output_path=str(Path(output_dir) / "transcript"),
-                format="json",
-                verbose=bool(options.get("verbose", False)),
-                max_tokens=MOSS_MAX_TOKENS,
-                temperature=0.0,
-                prefill_step_size=4096,
-            )
-            try:
-                normalized = normalize_moss_output(result, duration, MOSS_MAX_TOKENS)
-            except ValueError as exc:
-                raise TranscriptionOutputError(str(exc)) from exc
-        if output_format == "json":
-            return normalized
-        return format_moss_output(normalized, output_format, bool(options.get("with_timestamp", False)))
 
     def _merge_json_results(self, results: list[Any]) -> dict[str, Any]:
         """
