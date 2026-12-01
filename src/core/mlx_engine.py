@@ -20,7 +20,7 @@ except ImportError:
 
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.text import seconds_to_srt_time
-from src.core.base_engine import EngineCapabilities, TranscriptionOutputError
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, srt_to_webvtt
 from src.core.model_registry import QWEN3_ASR_MODEL_ID, model_revision_for
 
 # Per-model capability profiles (prefix-matched, longest prefix wins)
@@ -261,11 +261,7 @@ class MlxAudioEngine:
         export_format = "txt" if subtitle_output else output_format
         try:
             # 步骤1: 检查音频是否需要切片
-            chunks = (
-                self.chunking_service.process_audio_with_offsets(file_path)
-                if subtitle_output
-                else [AudioChunk(path, 0.0) for path in self.chunking_service.process_audio(file_path)]
-            )
+            chunks = self.chunking_service.process_audio_with_offsets(file_path)
 
             # 步骤2: 转录所有切片
             results: list[object] = []
@@ -296,9 +292,10 @@ class MlxAudioEngine:
             # 步骤3: 根据格式合并结果
             final_result: str | dict[str, object]
             if output_format == "json":
-                final_result = self._merge_json_results(results)
+                final_result = self._merge_json_results(results, chunks)
             elif subtitle_output:
-                final_result = _render_srt(results, chunks)
+                subtitles = _render_srt(results, chunks)
+                final_result = srt_to_webvtt(subtitles) if output_format == "vtt" else subtitles
             else:
                 texts = []
                 for result in results:
@@ -315,7 +312,7 @@ class MlxAudioEngine:
             print(f"❌ MLX transcription failed: {e}")
             raise e
 
-    def _merge_json_results(self, results: list[Any]) -> dict[str, Any]:
+    def _merge_json_results(self, results: list[object], chunks: list[AudioChunk]) -> dict[str, object]:
         """
         合并多个 JSON 格式的转录结果。
 
@@ -335,9 +332,8 @@ class MlxAudioEngine:
         # 合并多个结果
         all_text = []
         all_segments = []
-        time_offset = 0.0
 
-        for _i, result in enumerate(results):
+        for result, chunk in zip(results, chunks, strict=True):
             result_dict = self._result_to_dict(result)
 
             # 累加文本
@@ -348,17 +344,10 @@ class MlxAudioEngine:
             for segment in segments:
                 adjusted_segment = segment.copy()
                 if "start" in adjusted_segment:
-                    adjusted_segment["start"] += time_offset
+                    adjusted_segment["start"] += chunk.start_seconds
                 if "end" in adjusted_segment:
-                    adjusted_segment["end"] += time_offset
+                    adjusted_segment["end"] += chunk.start_seconds
                 all_segments.append(adjusted_segment)
-
-            # 更新时间偏移（使用最后一个 segment 的结束时间）
-            if segments:
-                last_segment = segments[-1]
-                last_timestamp = last_segment.get("end", last_segment.get("start"))
-                if isinstance(last_timestamp, int | float) and not isinstance(last_timestamp, bool):
-                    time_offset += float(last_timestamp)
 
         return {"text": " ".join(all_text), "segments": all_segments}
 

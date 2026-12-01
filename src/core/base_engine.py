@@ -3,7 +3,9 @@ ASR 引擎抽象接口定义。
 使用 Protocol 实现结构化子类型 (Structural Subtyping)。
 """
 
+import re
 from dataclasses import dataclass
+from html import escape
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -28,6 +30,23 @@ class TranscriptionInputError(ValueError):
 
 class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
+
+
+def srt_to_webvtt(subtitles: str) -> str:
+    """Render the numbered SRT cues produced by the engines as WebVTT."""
+    cues = []
+    for block in re.split(r"\n{2,}(?=\d+\n)", subtitles.strip()):
+        if not block:
+            continue
+        lines = block.splitlines()
+        if not lines[1:] or not re.fullmatch(
+            r"\d{2,}:\d{2}:\d{2},\d{3} --> \d{2,}:\d{2}:\d{2},\d{3}", lines[1]
+        ):
+            raise TranscriptionOutputError("Model returned invalid subtitle cues.")
+        payload = "\n".join(line for line in lines[2:] if line.strip())
+        if payload:
+            cues.append("\n".join([lines[0], lines[1].replace(",", "."), escape(payload, quote=False)]))
+    return "WEBVTT\n\n" + ("\n\n".join(cues) + "\n" if cues else "")
 
 
 @runtime_checkable

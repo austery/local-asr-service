@@ -230,3 +230,26 @@ def test_get_current_model(client):
     assert "language_detect" in caps
     assert "queue_size" in result
     assert "max_queue_size" in result
+
+
+@pytest.mark.parametrize(("duration", "expected"), [(None, None), (True, None), (-1, None), (float("nan"), None), (float("inf"), None), (0, 0.0), (1.5, 1.5)])
+def test_verbose_duration_distinguishes_missing_from_measured_zero(duration, expected):
+    payload = {"text": "hello"} if duration is None else {"text": "hello", "duration": duration}
+    service = _make_mock_service(EngineCapabilities(timestamp=True), payload)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "verbose_json"})
+    assert response.status_code == 200
+    assert response.json()["duration"] == expected
+
+
+def test_webvtt_converts_only_cue_timing_and_escapes_speech():
+    srt = "1\n00:00:01,234 --> 00:00:02,000\n3,000 < 4,000 & rising\n\n2\n00:00:03,000 --> 00:00:04,000\nHi"
+    service = _make_mock_service(EngineCapabilities(timestamp=True), srt)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "vtt"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/vtt")
+    assert response.text == ("WEBVTT\n\n1\n00:00:01.234 --> 00:00:02.000\n3,000 &lt; 4,000 &amp; rising\n\n"
+                             "2\n00:00:03.000 --> 00:00:04.000\nHi\n")

@@ -3,6 +3,7 @@ API routes for speech transcription service.
 """
 
 import logging
+import math
 import os
 from dataclasses import asdict
 
@@ -11,7 +12,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from src.config import MAX_UPLOAD_SIZE_MB
-from src.core.base_engine import TranscriptionInputError
+from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError, srt_to_webvtt
 from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
@@ -267,8 +268,8 @@ async def create_transcription(
     resolved_spec = _resolve_model(model)
 
     # 4. Resolve effective output format
-    effective_format = response_format if response_format is not None else output_format
-    effective_format = _RESPONSE_FORMAT_MAP.get(effective_format, effective_format)
+    requested_format = response_format if response_format is not None else output_format
+    effective_format = _RESPONSE_FORMAT_MAP.get(requested_format, requested_format)
 
     service = request.app.state.service
     logger.info(
@@ -295,6 +296,10 @@ async def create_transcription(
         response_model = execution.model
         logger.info("[%s] Completed transcription with model=%s", request_id, response_model)
 
+        if requested_format == "vtt":
+            if not isinstance(result, str):
+                raise TranscriptionOutputError("Model returned no subtitle document.")
+            return PlainTextResponse(srt_to_webvtt(result), media_type="text/vtt")
         if effective_format == "srt":
             return PlainTextResponse(
                 content=result if isinstance(result, str) else result.get("text", ""),
@@ -306,11 +311,12 @@ async def create_transcription(
             text_obj = result.get("text", "")
             text = text_obj if isinstance(text_obj, str) else ""
             segments_obj = result.get("segments", [])
-            duration_obj = result.get("duration", 0.0)
+            duration_obj = result.get("duration")
             duration = (
                 float(duration_obj)
                 if isinstance(duration_obj, int | float) and not isinstance(duration_obj, bool)
-                else 0.0
+                and math.isfinite(duration_obj) and duration_obj >= 0
+                else None
             )
             result_language = result.get("language")
             if isinstance(result_language, str):
@@ -361,6 +367,9 @@ async def create_transcription(
 
     except RemoteTranscriptionError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from None
+
+    except TranscriptionOutputError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
 
     except TranscriptionInputError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None

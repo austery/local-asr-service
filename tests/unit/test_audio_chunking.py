@@ -1,13 +1,13 @@
 """
 测试 src/adapters/audio_chunking.py
 
-策略：Mock 掉所有 subprocess.run 调用，避免依赖真实 ffmpeg。
+Most tests stub FFmpeg. The PCM boundary regression uses the installed binary.
 重点验证：
 - 归一化逻辑（跳过已优化的 WAV / 正常转码）
 - 短音频直通（无切片）
 - 静音检测解析
 - 切分点对齐算法
-- Fallback 重叠切片
+- Contiguous fallback windows
 """
 import wave
 from pathlib import Path
@@ -42,7 +42,6 @@ def service(mock_ffmpeg):
         silence_noise_db="-30dB",
         sample_rate=16000,
         bitrate="64k",
-        overlap_seconds=15,
     )
 
 
@@ -119,9 +118,9 @@ class TestProcessAudio:
         "silence_output, suffix, starts",
         [
             ("silence_start: 2449.5\nsilence_end: 2450.5 | silence_duration: 1.0", "chunk", [0.0, 2450.0]),
-            ("", "chunk_ov", [0.0, 2485.0, 4970.0]),
+            ("", "chunk", [0.0, 2500.0]),
         ],
-        ids=["silence-split", "overlap-fallback"],
+        ids=["silence-split", "contiguous-fallback"],
     )
     def test_reports_start_times_used_to_extract_chunks(
         self,
@@ -299,3 +298,26 @@ class TestSRTFormat:
         assert "2\n" in result
         assert "00:00:21,000 --> 00:00:35,000" in result
         assert "[Speaker 1]: How are you" in result
+
+
+@pytest.mark.parametrize("minutes", [0, -1])
+def test_invalid_chunk_duration_rejected_before_processing(minutes):
+    with pytest.raises(ValueError, match="duration"):
+        AudioChunkingService(max_duration_minutes=minutes)
+
+
+def test_pcm_windows_preserve_every_sample_at_fractional_cut(tmp_path):
+    source = tmp_path / "source.wav"
+    frames = bytes(range(256)) * 250
+    rate = 16000
+    cut_frame = 17057
+    with wave.open(str(source), "wb") as wav:
+        wav.setparams((1, 2, rate, 0, "NONE", ""))
+        wav.writeframes(frames)
+    chunks = AudioChunkingService()._split_audio_at_points(str(source), [cut_frame / rate])
+    recovered = []
+    for chunk in chunks:
+        with wave.open(chunk.path, "rb") as wav:
+            recovered.append(wav.readframes(wav.getnframes()))
+    assert [chunk.start_seconds for chunk in chunks] == [0.0, cut_frame / rate]
+    assert recovered == [frames[:cut_frame * 2], frames[cut_frame * 2:]]
