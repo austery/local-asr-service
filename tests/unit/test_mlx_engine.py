@@ -546,7 +546,7 @@ class TestMlxAudioEngine:
         assert engine.model is None
         mock_gc.collect.assert_called_once()
 
-    def test_merge_json_results_uses_source_offset_after_an_untimed_tail(
+    def test_merge_json_results_should_advance_offset_when_last_segment_has_no_end(
         self, mock_chunking_service
     ):
         from src.core.mlx_engine import MlxAudioEngine

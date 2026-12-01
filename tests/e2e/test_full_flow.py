@@ -49,6 +49,7 @@ class TestEndToEnd:
                 files={"file": ("silence.wav", f, "audio/wav")},
                 data={
                     "language": "zh",
+                    "model": "paraformer",
                     "output_format": "json"  # 显式请求 JSON 格式进行验证
                 }
             )
@@ -57,8 +58,7 @@ class TestEndToEnd:
         result = response.json()
 
 
-        # 对于静音文件，可能返回空文本且 duration=0.0。
-        # 这里验证流程跑通与响应结构正确即可。
+        # Paraformer reports no recording duration for this silent file.
         assert "text" in result
         assert "duration" in result
-        assert result["duration"] >= 0
+        assert result["duration"] is None

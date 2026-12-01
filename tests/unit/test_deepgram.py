@@ -75,7 +75,7 @@ def app_for(service: TranscriptionService) -> FastAPI:
     return app
 
 
-@pytest.mark.parametrize("format_name", ["verbose_json", "json", "text", "srt"])
+@pytest.mark.parametrize("format_name", ["verbose_json", "json", "text", "srt", "vtt"])
 async def test_http_contract_and_local_selection_are_preserved(format_name: str) -> None:
     requests: list[httpx.Request] = []
 
@@ -90,7 +90,10 @@ async def test_http_contract_and_local_selection_are_preserved(format_name: str)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_for(service)), base_url="http://test") as client:
         response = await client.post("/v1/audio/transcriptions", files={"file": ("test.wav", b"audio", "audio/wav")}, data={"model": ALIAS, "language": "en", "response_format": format_name})
         assert response.status_code == 200, response.text
-        if format_name == "srt":
+        if format_name == "vtt":
+            assert response.headers["content-type"].startswith("text/vtt")
+            assert response.text == "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n[Speaker 0]: Hello\n"
+        elif format_name == "srt":
             assert "00:00:00,000 --> 00:00:01,000" in response.text
             assert "[Speaker 0]: Hello" in response.text
         else:

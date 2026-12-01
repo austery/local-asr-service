@@ -6,6 +6,7 @@ MLX Audio 推理引擎封装类。
 """
 
 import gc
+import math
 import tempfile
 import time
 from pathlib import Path
@@ -20,7 +21,7 @@ except ImportError:
 
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.text import seconds_to_srt_time
-from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, srt_to_webvtt
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
 from src.core.model_registry import QWEN3_ASR_MODEL_ID, model_revision_for
 
 # Per-model capability profiles (prefix-matched, longest prefix wins)
@@ -122,37 +123,34 @@ def _normalize_mlx_language(model_id: str, language: str) -> str | None:
     return normalized
 
 
-def _render_srt(results: list[object], chunks: list[AudioChunk]) -> str:
-    cues: list[str] = []
+def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[float, float, str] | None:
+    if not isinstance(segment, dict):
+        return None
+    text = segment.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    start, end = segment.get("start"), segment.get("end")
+    if (
+        type(start) in (int, float) and type(end) in (int, float)
+        and 0 <= start < end and math.isfinite((end + offset) * 1000)
+    ):
+        return start + offset, end + offset, text.strip()
+    if output_format == "vtt":
+        raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
+    return None
+
+
+def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_format: str) -> str:
+    cues: list[tuple[float, float, str]] = []
     for result, chunk in zip(results, chunks, strict=True):
         cue_count_before_chunk = len(cues)
         segments: object = getattr(result, "segments", None)
         if not isinstance(segments, list):
             segments = []
         for segment in segments:
-            if not isinstance(segment, dict):
-                continue
-            start: object = segment.get("start")
-            end: object = segment.get("end")
-            text: object = segment.get("text")
-            if (
-                not isinstance(start, int | float)
-                or not isinstance(end, int | float)
-                or isinstance(start, bool)
-                or isinstance(end, bool)
-                or not 0 <= start < end
-                or not isinstance(text, str)
-            ):
-                continue
-            text = text.strip()
-            if not text:
-                continue
-            try:
-                start_time = seconds_to_srt_time(start + chunk.start_seconds)
-                end_time = seconds_to_srt_time(end + chunk.start_seconds)
-            except OverflowError:
-                continue
-            cues.append(f"{len(cues) + 1}\n{start_time} --> {end_time}\n{text}\n\n")
+            cue = _subtitle_cue(segment, chunk.start_seconds, output_format)
+            if cue is not None:
+                cues.append(cue)
         chunk_text: object = getattr(result, "text", None)
         if (
             len(cues) == cue_count_before_chunk
@@ -161,9 +159,14 @@ def _render_srt(results: list[object], chunks: list[AudioChunk]) -> str:
         ):
             raise TranscriptionOutputError(
                 "qwen3-asr returned text without segment timestamps. "
-                "SRT cannot be built. Use response_format=verbose_json or text."
+                f"{output_format.upper()} cannot be built. Use response_format=verbose_json or text."
             )
-    return "".join(cues)
+    if output_format == "vtt":
+        return render_webvtt(cues)
+    return "".join(
+        f"{index}\n{seconds_to_srt_time(start)} --> {seconds_to_srt_time(end)}\n{text}\n\n"
+        for index, (start, end, text) in enumerate(cues, 1)
+    )
 
 
 class MlxAudioEngine:
@@ -294,8 +297,7 @@ class MlxAudioEngine:
             if output_format == "json":
                 final_result = self._merge_json_results(results, chunks)
             elif subtitle_output:
-                subtitles = _render_srt(results, chunks)
-                final_result = srt_to_webvtt(subtitles) if output_format == "vtt" else subtitles
+                final_result = _render_subtitles(results, chunks, output_format)
             else:
                 texts = []
                 for result in results:
@@ -317,7 +319,8 @@ class MlxAudioEngine:
         合并多个 JSON 格式的转录结果。
 
         Args:
-            results: mlx-audio 返回的结果对象列表
+            results: Model outputs, in source order.
+            chunks: Corresponding source intervals.
 
         Returns:
             合并后的字典，包含 text 和 segments

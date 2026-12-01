@@ -38,7 +38,9 @@ while the foreground service retained its memory reserve. Qwen returned a
 WebVTT document with eleven nonempty cues and a final end at 00:53:26.752.
 One pair of rendered cues overlapped by one millisecond. Both starts remained
 ordered. The source windows share no samples. The 60-second English fixture
-also returned timed SRT. The default-ceiling long HTTP trial was interrupted
+also returned timed SRT. The five-minute run returned eleven structured JSON
+segments and a final end of 3,206.7519375 seconds. A separate 60-second
+Paraformer HTTP run returned 20 timed segments and a null recording duration. The default-ceiling long HTTP trial was interrupted
 by the reserve monitor before completion.
 
 ## HTTP compatibility and deferred work
@@ -48,7 +50,9 @@ PureSubs requests verbose JSON and reads its text and segments in
 response duration. Newly stored transcripts can change around a cut point.
 A code revert affects subsequent requests. Existing transcripts require
 retranscription to replace them. Keep the existing JSON
-envelope for text. Return WebVTT for VTT requests and null for unknown duration.
+envelope for text. Render WebVTT from model segments so spoken subtitle syntax
+stays in the cue text. Reject unrepresentable intervals with HTTP 422, including
+intervals whose endpoints round to the same millisecond. Return null for unknown duration.
 On December 1 the owner chose null for Paraformer even when every sentence
 has a known endpoint. The pinned upstream result provides sentence times
 without a recording duration. A trailing silence can extend past the last word.

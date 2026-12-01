@@ -12,7 +12,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from src.config import MAX_UPLOAD_SIZE_MB
-from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError, srt_to_webvtt
+from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError
 from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
@@ -48,7 +48,6 @@ ALLOWED_AUDIO_EXTENSIONS = {
 _RESPONSE_FORMAT_MAP = {
     "verbose_json": "json",
     "text": "txt",
-    "vtt": "srt",
 }
 
 
@@ -297,9 +296,9 @@ async def create_transcription(
         logger.info("[%s] Completed transcription with model=%s", request_id, response_model)
 
         if requested_format == "vtt":
-            if not isinstance(result, str):
-                raise TranscriptionOutputError("Model returned no subtitle document.")
-            return PlainTextResponse(srt_to_webvtt(result), media_type="text/vtt")
+            if not isinstance(result, str) or not result.startswith("WEBVTT\n\n"):
+                raise TranscriptionOutputError("Model returned no WebVTT document.")
+            return PlainTextResponse(result, media_type="text/vtt")
         if effective_format == "srt":
             return PlainTextResponse(
                 content=result if isinstance(result, str) else result.get("text", ""),
