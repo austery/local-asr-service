@@ -19,8 +19,9 @@ except ImportError:
     generate_transcription = None  # type: ignore
     load_model = None  # type: ignore
 
-from src.adapters.audio_chunking import AudioChunkingService
+from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.moss_output import format_moss_output, normalize_moss_output
+from src.adapters.text import seconds_to_srt_time
 from src.core.base_engine import (
     EngineCapabilities,
     TranscriptionInputError,
@@ -132,6 +133,39 @@ def _normalize_mlx_language(model_id: str, language: str) -> str | None:
     return normalized
 
 
+def _render_srt(results: list[object], chunks: list[AudioChunk]) -> str:
+    cues: list[str] = []
+    for result, chunk in zip(results, chunks, strict=True):
+        segments: object = getattr(result, "segments", None)
+        if not isinstance(segments, list):
+            continue
+        for segment in segments:
+            if not isinstance(segment, dict):
+                continue
+            start: object = segment.get("start")
+            end: object = segment.get("end")
+            text: object = segment.get("text")
+            if (
+                not isinstance(start, int | float)
+                or not isinstance(end, int | float)
+                or isinstance(start, bool)
+                or isinstance(end, bool)
+                or not 0 <= start < end
+                or not isinstance(text, str)
+            ):
+                continue
+            text = text.strip()
+            if not text:
+                continue
+            try:
+                start_time = seconds_to_srt_time(start + chunk.start_seconds)
+                end_time = seconds_to_srt_time(end + chunk.start_seconds)
+            except OverflowError:
+                continue
+            cues.append(f"{len(cues) + 1}\n{start_time} --> {end_time}\n{text}\n\n")
+    return "".join(cues)
+
+
 class MlxAudioEngine:
     """
     MLX Audio 通用推理引擎。
@@ -223,31 +257,40 @@ class MlxAudioEngine:
         elif output_format not in ["txt", "srt", "vtt"]:
             output_format = "txt"  # 默认文本格式
 
+        subtitle_output = output_format in ("srt", "vtt")
+        # The upstream subtitle exporter raises on untimed text before returning
+        # the segments. Its TXT exporter returns the same inference result.
+        export_format = "txt" if subtitle_output else output_format
         try:
             # 步骤1: 检查音频是否需要切片
-            chunks = self.chunking_service.process_audio(file_path)
+            chunks = (
+                self.chunking_service.process_audio_with_offsets(file_path)
+                if subtitle_output
+                else [AudioChunk(path, 0.0) for path in self.chunking_service.process_audio(file_path)]
+            )
 
             # 步骤2: 转录所有切片
-            results = []
+            results: list[object] = []
             normalized_language = _normalize_mlx_language(self.model_id, language)
             # Export beside the request audio so parent cleanup also covers
             # artifacts left behind when a deadline terminates this worker.
             with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
-                for i, chunk_path in enumerate(chunks):
+                for i, chunk in enumerate(chunks):
+                    chunk_path = chunk.path
                     print(f"🎙️ Transcribing chunk {i + 1}/{len(chunks)} (format: {output_format})...")
                     try:
                         result = generate_transcription(
                             model=self.model,
                             audio=chunk_path,
                             output_path=str(Path(output_dir) / f"transcript_{i}"),
-                            format=output_format,
+                            format=export_format,
                             verbose=verbose,
                             language=normalized_language,
                         )
                         results.append(result)
                     finally:
                         # 清理临时切片文件
-                        if (chunk_path != chunks[0] or len(chunks) > 1) and (
+                        if (chunk_path != chunks[0].path or len(chunks) > 1) and (
                             ".chunk_" in chunk_path or len(chunks) > 1
                         ):
                             Path(chunk_path).unlink(missing_ok=True)
@@ -256,8 +299,9 @@ class MlxAudioEngine:
             final_result: str | dict[str, object]
             if output_format == "json":
                 final_result = self._merge_json_results(results)
+            elif subtitle_output:
+                final_result = _render_srt(results, chunks)
             else:
-                # txt, srt, vtt 格式
                 texts = []
                 for result in results:
                     text = result.text.strip() if hasattr(result, "text") else str(result).strip()

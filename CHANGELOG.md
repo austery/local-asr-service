@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return timed SRT cues for `qwen3-asr` using each chunk's start in the
+  original recording. The `vtt` response alias still returns SRT content.
+
 - Prepare mlx-audio 0.6.8 with MLX and MLX-Metal 0.32.5. Qwen and MOSS passed
   the real-audio comparisons. In the Qwen trial, a fresh process took longer to
   load the model. See the [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history)
