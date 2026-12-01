@@ -18,6 +18,9 @@ speech-model framework.
 
 PureSubs uses the gateway for batch transcription and speaker separation.
 
+TypeWhisper has replaced Spokenly for daily dictation. That workflow is
+separate from this gateway.
+
 Non-goals:
 
 - Reimplement `mlx-audio`, WhisperKit, FunASR, Sortformer, forced alignment, or
