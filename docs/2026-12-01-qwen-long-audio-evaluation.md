@@ -2,7 +2,7 @@
 
 ## Qwen on the 53-minute Mandarin recording
 
-The [Phase 3 recording](../_archive/SPEC-014-Apple-SpeechAnalyzer-Integration.md)
+The [Phase 3 recording](_archive/SPEC-014-Apple-SpeechAnalyzer-Integration.md)
 contains 3,206.752 seconds of audio. Both measurements used the cached
 Qwen3-ASR 1.7B 8-bit checkpoint and mlx-audio 0.6.8. The service was stopped.
 Each run used a fresh process. Inference time excludes model loading.
@@ -13,7 +13,9 @@ Each run used a fresh process. Inference time excludes model loading.
 | Previous gateway, overlapping windows | JSON | 194.1 | 4,498 | 3,723 | 3,236.768 |
 
 These are single runs with different output writers. Neither memory counter
-measures total unified-memory use. The whole-file result had three timed
+measures total unified-memory use. After removing whitespace, the two transcripts differed by 537 character edits.
+Their first 60 characters matched. Their last 60 characters differed. There is
+no human reference for this comparison. The whole-file result had three timed
 segments. The previous gateway made three upstream calls and returned five
 segments. The final timestamp alone does not establish recognition accuracy.
 
@@ -32,5 +34,5 @@ PR #107 retired the MOSS and Apple Speech HTTP entries. PR #108 restored timed S
 
 The upload copy can block the event loop under a slow reader. Measure latency
 on a real batch before changing that path. The [FunASR patch retirement
-conditions](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing)
+conditions](SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing)
 remain open.

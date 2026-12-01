@@ -32,21 +32,31 @@ class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
 
 
+_SRT_TIME = r"(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})"
+_SRT_TIMING = re.compile(f"{_SRT_TIME} --> {_SRT_TIME}")
+_SRT_BOUNDARY = re.compile(r"\n{2,}(?=\d+\n\d{2,}:\d{2}:\d{2},\d{3} --> )")
+
+
 def srt_to_webvtt(subtitles: str) -> str:
-    """Render the numbered SRT cues produced by the engines as WebVTT."""
-    cues = []
-    for block in re.split(r"\n{2,}(?=\d+\n)", subtitles.strip()):
+    """Render numbered SRT cues. Reject times that cannot form a valid WebVTT cue."""
+    cues: list[str] = []
+    previous_start = (0, 0, 0, 0)
+    for block in _SRT_BOUNDARY.split(subtitles.strip()):
         if not block:
             continue
         lines = block.splitlines()
-        if not lines[1:] or not re.fullmatch(
-            r"\d{2,}:\d{2}:\d{2},\d{3} --> \d{2,}:\d{2}:\d{2},\d{3}", lines[1]
-        ):
+        timing = _SRT_TIMING.fullmatch(lines[1]) if lines[1:] and lines[0].isdigit() else None
+        if timing is None:
             raise TranscriptionOutputError("Model returned invalid subtitle cues.")
+        start = tuple(map(int, timing.group(1, 2, 3, 4)))
+        end = tuple(map(int, timing.group(5, 6, 7, 8)))
+        if start < previous_start or end <= start:
+            raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
+        previous_start = start
         payload = "\n".join(line for line in lines[2:] if line.strip())
         if payload:
-            cues.append("\n".join([lines[0], lines[1].replace(",", "."), escape(payload, quote=False)]))
-    return "WEBVTT\n\n" + ("\n\n".join(cues) + "\n" if cues else "")
+            cues.extend([lines[0], lines[1].replace(",", "."), escape(payload, quote=False), ""])
+    return "WEBVTT\n\n" + "\n".join(cues)
 
 
 @runtime_checkable

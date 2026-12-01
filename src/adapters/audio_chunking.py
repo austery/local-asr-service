@@ -373,7 +373,7 @@ class AudioChunkingService:
             return []
 
         # 2. 计算理想切分点数量
-        num_chunks = int((duration_seconds / self.max_duration_seconds) + 0.5)
+        num_chunks = math.ceil(duration_seconds / self.max_duration_seconds)
         if num_chunks < 2:
             return []
 
@@ -431,28 +431,26 @@ class AudioChunkingService:
     ) -> list[AudioChunk]:
         """在指定时间点切分音频"""
         audio_p = Path(audio_path)
-        duration = self._get_audio_duration(audio_path)
-
-        # 添加起点和终点
-        all_points = [0.0] + split_times + [duration]
-
+        # Round each cut once. Independent time-based seeks and durations can round
+        # differently. The last slice extends through the final decoded sample.
+        starts = [0, *(round(t * self.sample_rate) for t in split_times)]
         chunks: list[AudioChunk] = []
 
-        for i in range(len(all_points) - 1):
-            start = all_points[i]
-            end = all_points[i + 1]
+        for i, first_frame in enumerate(starts):
+            trim = f"atrim=start_sample={first_frame}"
+            if i + 1 < len(starts):
+                trim += f":end_sample={starts[i + 1]}"
+            start = first_frame / self.sample_rate
             chunk_path = str(audio_p.with_suffix(f".chunk_{i}{audio_p.suffix}"))
 
-            print(f"   ✂️  Creating chunk {i}: {start:.1f}s - {end:.1f}s")
+            print(f"Creating chunk {i} at {start:.3f}s")
 
             cmd = [
                 "ffmpeg",
                 "-i",
                 audio_path,
-                "-ss",
-                str(start),
-                "-to",
-                str(end),
+                "-af",
+                trim,
                 "-c:a",
                 "pcm_s16le",
                 "-y",

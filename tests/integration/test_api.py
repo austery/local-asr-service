@@ -244,12 +244,23 @@ def test_verbose_duration_distinguishes_missing_from_measured_zero(duration, exp
 
 
 def test_webvtt_converts_only_cue_timing_and_escapes_speech():
-    srt = "1\n00:00:01,234 --> 00:00:02,000\n3,000 < 4,000 & rising\n\n2\n00:00:03,000 --> 00:00:04,000\nHi"
+    srt = "1\n00:00:01,234 --> 00:00:02,000\n3,000 < 4,000 & rising\n\n42\nmore\n\n2\n00:00:03,000 --> 00:00:04,000\nHi"
     service = _make_mock_service(EngineCapabilities(timestamp=True), srt)
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
                                data={"response_format": "vtt"})
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/vtt")
-    assert response.text == ("WEBVTT\n\n1\n00:00:01.234 --> 00:00:02.000\n3,000 &lt; 4,000 &amp; rising\n\n"
+    assert response.text == ("WEBVTT\n\n1\n00:00:01.234 --> 00:00:02.000\n3,000 &lt; 4,000 &amp; rising\n42\nmore\n\n"
                              "2\n00:00:03.000 --> 00:00:04.000\nHi\n")
+
+@pytest.mark.parametrize("payload", [
+    {"text": "spoken"}, "spoken", "1\n00:00:01,000 --> 00:00:01,000\nspoken",
+    "1\n00:00:80,000 --> 00:00:90,000\nspoken",
+])
+def test_webvtt_rejects_unrenderable_model_output(payload):
+    service = _make_mock_service(EngineCapabilities(timestamp=True), payload)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "vtt"})
+    assert response.status_code == 422

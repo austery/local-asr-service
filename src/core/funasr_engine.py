@@ -2,6 +2,7 @@ import gc
 import importlib
 import inspect
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -365,19 +366,18 @@ class FunASREngine:
             }
             for info in sentence_info
         ]
-        duration = max(
-            (
-                segment["end"]
-                for segment in segments
-                if isinstance(segment.get("end"), int | float)
-            ),
-            default=0.0,
-        )
+        ends = [info.get("end") for info in sentence_info]
+        duration = None
+        if ends and all(
+            isinstance(end, int | float) and not isinstance(end, bool) and math.isfinite(end) and end >= 0
+            for end in ends
+        ):
+            duration = self._ms_to_seconds(max(ends))
         return {"text": text, "segments": segments, "duration": duration}
 
     @staticmethod
     def _ms_to_seconds(value: object) -> float:
-        if isinstance(value, int | float) and not isinstance(value, bool):
+        if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
             return round(float(value) / 1000.0, 3)
         return 0.0
 
