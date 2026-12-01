@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from src.adapters.audio_chunking import AudioChunk
 from src.core.mlx_engine import MlxAudioEngine
 
 
@@ -47,6 +48,10 @@ def test_request_owned_exports_are_cleaned_without_touching_cwd(
         patch("src.core.mlx_engine.generate_transcription", side_effect=generate),
     ):
         chunking.return_value.process_audio.return_value = [str(chunk) for chunk in chunks]
+        chunking.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(str(chunks[0]), 0.0),
+            AudioChunk(str(chunks[1]), 30.0),
+        ]
         engine = MlxAudioEngine()
         engine.model = object()
         if fail_second_chunk:
@@ -54,7 +59,13 @@ def test_request_owned_exports_are_cleaned_without_touching_cwd(
                 engine.transcribe_file(str(upload), output_format=output_format)
         else:
             result = engine.transcribe_file(str(upload), output_format=output_format)
-            assert (result["text"] if isinstance(result, dict) else result) == "speech speech"
+            if output_format in ("srt", "vtt"):
+                assert result == (
+                    "1\n00:00:00,000 --> 00:00:01,000\nspeech\n\n"
+                    "2\n00:00:30,000 --> 00:00:31,000\nspeech\n\n"
+                )
+            else:
+                assert (result["text"] if isinstance(result, dict) else result) == "speech speech"
 
     assert len(exports) == 2
     assert all(request_dir in artifact.parents for artifact in exports)

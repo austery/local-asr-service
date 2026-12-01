@@ -10,6 +10,7 @@
 - Fallback 重叠切片
 """
 import wave
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -113,6 +114,48 @@ class TestProcessAudio:
 
         assert len(chunks) == 1
         assert chunks[0] == str(wav_file)
+
+    @pytest.mark.parametrize(
+        "silence_output, suffix, starts",
+        [
+            ("silence_start: 2449.5\nsilence_end: 2450.5 | silence_duration: 1.0", "chunk", [0.0, 2450.0]),
+            ("", "chunk_ov", [0.0, 2485.0, 4970.0]),
+        ],
+        ids=["silence-split", "overlap-fallback"],
+    )
+    def test_reports_start_times_used_to_extract_chunks(
+        self,
+        service: AudioChunkingService,
+        mock_ffmpeg: MagicMock,
+        tmp_path: Path,
+        silence_output: str,
+        suffix: str,
+        starts: list[float],
+    ) -> None:
+        source = tmp_path / "source.mp3"
+        seeks: list[float] = []
+
+        def run(command: list[str], **options: object) -> MagicMock:
+            if command[0] == "ffprobe":
+                duration = "5000.0" if command[-1].endswith(".normalized.wav") else "2550.0"
+                return MagicMock(stdout=duration)
+            if "-af" in command:
+                return MagicMock(stdout="", stderr=silence_output)
+            if "-ss" in command:
+                seeks.append(float(command[command.index("-ss") + 1]))
+            Path(command[-1]).write_bytes(b"audio")
+            return MagicMock()
+
+        mock_ffmpeg.side_effect = run
+        chunks = service.process_audio_with_offsets(str(source))
+        paths = [
+            str(tmp_path / f"source.normalized.{suffix}_{i}.wav") for i in range(len(starts))
+        ]
+
+        assert seeks == starts
+        assert [(chunk.path, chunk.start_seconds) for chunk in chunks] == list(
+            zip(paths, starts, strict=True)
+        )
 
     def test_extract_pipeline_chunk_should_use_ffmpeg_with_window(
         self,

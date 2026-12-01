@@ -1,8 +1,11 @@
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from src.core.base_engine import EngineCapabilities
+from src.adapters.audio_chunking import AudioChunk
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError
 from src.core.mlx_engine import _resolve_mlx_capabilities
 from src.core.model_registry import QWEN3_ASR_MODEL_ID, QWEN3_ASR_MODEL_REVISION
 
@@ -380,6 +383,153 @@ class TestMlxAudioEngine:
             verbose=False,
             language=None,
         )
+
+    def test_transcribe_srt_renders_single_chunk(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        audio = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(audio, 0.0)
+        ]
+        mock_generate_transcription.return_value = SimpleNamespace(
+            text="first second",
+            segments=[
+                {"start": 0.0, "end": 1.125, "text": "  first "},
+                {"start": 1.250, "end": 2.0, "text": "second\n"},
+            ],
+        )
+        engine = MlxAudioEngine()
+        engine.model = object()
+
+        assert engine.transcribe_file(audio, output_format="srt") == (
+            "1\n00:00:00,000 --> 00:00:01,125\nfirst\n\n"
+            "2\n00:00:01,250 --> 00:00:02,000\nsecond\n\n"
+        )
+
+    @pytest.mark.parametrize(
+        "chunk_start, timestamp_line",
+        [
+            (30.0, "00:00:30,000 --> 00:00:31,250"),
+            (3600.0, "01:00:00,000 --> 01:00:01,250"),
+        ],
+    )
+    def test_transcribe_srt_uses_original_chunk_start(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        chunk_start: float,
+        timestamp_line: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        audio = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(str(tmp_path / "audio.chunk_0.wav"), 0.0),
+            AudioChunk(str(tmp_path / "audio.chunk_1.wav"), chunk_start),
+        ]
+        mock_generate_transcription.side_effect = [
+            SimpleNamespace(
+                text="first second",
+                segments=[
+                    {"start": 0.0, "end": 2.0, "text": "first"},
+                    {"start": 2.5, "end": 3.0, "text": "second"},
+                ],
+            ),
+            SimpleNamespace(
+                text="third",
+                segments=[{"start": 0.0, "end": 1.25, "text": "third"}],
+            ),
+        ]
+        engine = MlxAudioEngine()
+        engine.model = object()
+
+        assert engine.transcribe_file(audio, output_format="srt") == (
+            "1\n00:00:00,000 --> 00:00:02,000\nfirst\n\n"
+            "2\n00:00:02,500 --> 00:00:03,000\nsecond\n\n"
+            f"3\n{timestamp_line}\nthird\n\n"
+        )
+
+    @pytest.mark.parametrize("include_valid_segment", [True, False])
+    def test_transcribe_srt_skips_unusable_segments(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        include_valid_segment: bool,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        audio = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(audio, 0.0)
+        ]
+        segments: list[dict[str, object]] = [
+            {"end": 1.0, "text": "missing start"},
+            {"start": 1.0, "end": None, "text": "missing end"},
+            {"start": "2", "end": 3.0, "text": "nonnumeric start"},
+            {"start": True, "end": 3.0, "text": "Boolean start"},
+            {"start": 3.0, "end": 2.0, "text": "reversed interval"},
+            {"start": -1.0, "end": 0.0, "text": "negative start"},
+            {"start": float("nan"), "end": 4.0, "text": "NaN start"},
+            {"start": 4.0, "end": float("inf"), "text": "infinite end"},
+            {"start": 5.0, "end": 6.0, "text": " \t "},
+        ]
+        if include_valid_segment:
+            segments.append({"start": 6.0, "end": 7.0, "text": "kept"})
+
+        def generate(*, format: str, **options: object) -> SimpleNamespace:
+            # mlx-audio's subtitle exporter raises on the untimed text above.
+            if format in ("srt", "vtt"):
+                raise ValueError("Subtitle export requires timestamps")
+            return SimpleNamespace(text="transcribed text", segments=segments)
+
+        mock_generate_transcription.side_effect = generate
+        engine = MlxAudioEngine()
+        engine.model = object()
+
+        if include_valid_segment:
+            assert engine.transcribe_file(audio, output_format="srt") == (
+                "1\n00:00:06,000 --> 00:00:07,000\nkept\n\n"
+            )
+        else:
+            with pytest.raises(TranscriptionOutputError, match="Use response_format=verbose_json or text"):
+                engine.transcribe_file(audio, output_format="srt")
+
+    @pytest.mark.parametrize("untimed_text", [" second ", " \t "], ids=["speech", "silence"])
+    def test_transcribe_srt_checks_untimed_chunks_individually(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        untimed_text: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        audio = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(str(tmp_path / "audio.chunk_0.wav"), 0.0),
+            AudioChunk(str(tmp_path / "audio.chunk_1.wav"), 30.0),
+        ]
+        mock_generate_transcription.side_effect = [
+            SimpleNamespace(text="first", segments=[{"start": 0.0, "end": 1.0, "text": "first"}]),
+            SimpleNamespace(text=untimed_text, segments=None),
+        ]
+        engine = MlxAudioEngine()
+        engine.model = object()
+
+        if untimed_text.strip():
+            with pytest.raises(TranscriptionOutputError, match="returned text without segment timestamps"):
+                engine.transcribe_file(audio, output_format="srt")
+        else:
+            assert engine.transcribe_file(audio, output_format="srt") == (
+                "1\n00:00:00,000 --> 00:00:01,000\nfirst\n\n"
+            )
 
     def test_release(self, mock_load_model, mock_gc, mock_chunking_service):
         """测试资源释放"""
