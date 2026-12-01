@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from io import BytesIO
 from pathlib import Path
 from typing import cast
-from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
@@ -76,7 +75,7 @@ def app_for(service: TranscriptionService) -> FastAPI:
     return app
 
 
-@pytest.mark.parametrize("format_name", ["verbose_json", "json", "text", "srt"])
+@pytest.mark.parametrize("format_name", ["verbose_json", "json", "text", "srt", "vtt"])
 async def test_http_contract_and_local_selection_are_preserved(format_name: str) -> None:
     requests: list[httpx.Request] = []
 
@@ -91,7 +90,10 @@ async def test_http_contract_and_local_selection_are_preserved(format_name: str)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_for(service)), base_url="http://test") as client:
         response = await client.post("/v1/audio/transcriptions", files={"file": ("test.wav", b"audio", "audio/wav")}, data={"model": ALIAS, "language": "en", "response_format": format_name})
         assert response.status_code == 200, response.text
-        if format_name == "srt":
+        if format_name == "vtt":
+            assert response.headers["content-type"].startswith("text/vtt")
+            assert response.text == "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n[Speaker 0]: Hello\n"
+        elif format_name == "srt":
             assert "00:00:00,000 --> 00:00:01,000" in response.text
             assert "[Speaker 0]: Hello" in response.text
         else:
@@ -366,12 +368,6 @@ async def test_serial_cloud_capacity_and_queued_cancel_never_uploads() -> None:
     assert provider.calls == 1
     with pytest.raises(RuntimeError, match="Queue is full"):
         await service.submit(upload(), {}, "native-overflow")
-    # Explicit Apple Speech requests have their own limit (Issue #72), so a full
-    # shared queue still admits them.
-    sidecar = AsyncMock(return_value={"text": "apple"})
-    with patch.object(service, "_submit_apple_speech_job", sidecar):
-        await service.submit(upload(), {"language": "en"}, "apple-separate-limit", lookup("apple-speech"))
-    sidecar.assert_awaited_once()
     second.cancel()
     with pytest.raises(asyncio.CancelledError):
         await second

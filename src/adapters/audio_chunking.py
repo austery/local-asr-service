@@ -9,6 +9,7 @@
 Reference: puresubs/AudioChunkingService.ts
 """
 
+import math
 import re
 import subprocess
 import wave
@@ -20,7 +21,6 @@ from src.adapters.pipeline_chunking import ChunkWindow
 from src.config import (
     AUDIO_BITRATE,
     AUDIO_SAMPLE_RATE,
-    CHUNK_OVERLAP_SECONDS,
     MAX_AUDIO_DURATION_MINUTES,
     SILENCE_NOISE_DB,
     SILENCE_THRESHOLD_SEC,
@@ -33,6 +33,11 @@ class AudioNormalizationResult(NamedTuple):
     normalized_path: str
     file_size_bytes: int
     duration_seconds: float
+
+
+class AudioChunk(NamedTuple):
+    path: str
+    start_seconds: float
 
 
 @dataclass
@@ -50,7 +55,7 @@ class AudioChunkingService:
 
     支持两种切片策略：
     - 策略A (优先)：基于静音检测的智能切片
-    - 策略B (fallback)：固定时长 + 重叠切片
+    - Fallback: use contiguous fixed windows.
     """
 
     def __init__(
@@ -60,14 +65,14 @@ class AudioChunkingService:
         silence_noise_db: str = SILENCE_NOISE_DB,
         sample_rate: int = AUDIO_SAMPLE_RATE,
         bitrate: str = AUDIO_BITRATE,
-        overlap_seconds: int = CHUNK_OVERLAP_SECONDS,
     ):
+        if max_duration_minutes <= 0:
+            raise ValueError("Maximum audio chunk duration must be positive.")
         self.max_duration_seconds = max_duration_minutes * 60
         self.silence_threshold_sec = silence_threshold_sec
         self.silence_noise_db = silence_noise_db
         self.sample_rate = sample_rate
         self.bitrate = bitrate
-        self.overlap_seconds = overlap_seconds
 
         # 检查 ffmpeg 和 ffprobe 是否可用
         self._check_ffmpeg_availability()
@@ -76,7 +81,6 @@ class AudioChunkingService:
         print(f"   - Max duration: {max_duration_minutes} min")
         print(f"   - Silence threshold: {silence_threshold_sec}s @ {silence_noise_db}")
         print(f"   - Sample rate: {sample_rate}Hz, Bitrate: {bitrate}")
-        print(f"   - Overlap duration: {overlap_seconds}s (fallback)")
 
     def _check_ffmpeg_availability(self) -> None:
         """检查 ffmpeg 和 ffprobe 是否可用"""
@@ -112,6 +116,10 @@ class AudioChunkingService:
         Returns:
             音频文件路径列表（如果不需要切片则只有一个路径）
         """
+        return [chunk.path for chunk in self.process_audio_with_offsets(input_path)]
+
+    def process_audio_with_offsets(self, input_path: str) -> list[AudioChunk]:
+        """Return audio chunks and their start times in the recording."""
         print(f"🎵 Processing audio: {Path(input_path).name}")
 
         # Step 1: 归一化音频（mono, 16kHz）
@@ -124,7 +132,7 @@ class AudioChunkingService:
         # Step 2: 检查是否需要切片
         if normalized.duration_seconds <= self.max_duration_seconds:
             print("   ✓ Duration OK, no chunking needed")
-            return [normalized.normalized_path]
+            return [AudioChunk(normalized.normalized_path, 0.0)]
 
         # Step 3: 需要切片
         print(
@@ -149,12 +157,10 @@ class AudioChunkingService:
                 print(f"   ⚠️  Failed at {threshold}: {e}")
                 continue
 
-        # 策略B: Fallback 到重叠切片
-        print("   ⚠️  All silence detection attempts failed. Using overlap splitting.")
-        return self._split_with_overlap(
-            normalized.normalized_path,
-            normalized.duration_seconds,
-        )
+        # Each sample must belong to exactly one window.
+        count = math.ceil(normalized.duration_seconds / self.max_duration_seconds)
+        cuts = [normalized.duration_seconds * i / count for i in range(1, count)]
+        return self._split_audio_at_points(normalized.normalized_path, cuts)
 
     def _normalize_audio(self, input_path: str) -> AudioNormalizationResult:
         """
@@ -355,7 +361,7 @@ class AudioChunkingService:
         audio_path: str,
         duration_seconds: float,
         threshold: str,
-    ) -> list[str]:
+    ) -> list[AudioChunk]:
         """
         尝试在静音点切分音频
 
@@ -367,7 +373,7 @@ class AudioChunkingService:
             return []
 
         # 2. 计算理想切分点数量
-        num_chunks = int((duration_seconds / self.max_duration_seconds) + 0.5)
+        num_chunks = math.ceil(duration_seconds / self.max_duration_seconds)
         if num_chunks < 2:
             return []
 
@@ -392,13 +398,13 @@ class AudioChunkingService:
 
         # 7. 验证所有切片都在时长限制内
         all_valid = all(
-            self._get_audio_duration(chunk) <= self.max_duration_seconds for chunk in chunks
+            self._get_audio_duration(chunk.path) <= self.max_duration_seconds for chunk in chunks
         )
 
         if not all_valid:
             print("      ❌ Some chunks still exceed limit. Discarding...")
             for chunk in chunks:
-                Path(chunk).unlink(missing_ok=True)
+                Path(chunk.path).unlink(missing_ok=True)
             return []
 
         return chunks
@@ -422,33 +428,31 @@ class AudioChunkingService:
         self,
         audio_path: str,
         split_times: list[float],
-    ) -> list[str]:
+    ) -> list[AudioChunk]:
         """在指定时间点切分音频"""
         audio_p = Path(audio_path)
-        duration = self._get_audio_duration(audio_path)
+        # Round each cut once. Independent time-based seeks and durations can round
+        # differently. The last slice extends through the final decoded sample.
+        starts = [0, *(round(t * self.sample_rate) for t in split_times)]
+        chunks: list[AudioChunk] = []
 
-        # 添加起点和终点
-        all_points = [0.0] + split_times + [duration]
-
-        chunk_paths: list[str] = []
-
-        for i in range(len(all_points) - 1):
-            start = all_points[i]
-            end = all_points[i + 1]
+        for i, first_frame in enumerate(starts):
+            trim = f"atrim=start_sample={first_frame}"
+            if i + 1 < len(starts):
+                trim += f":end_sample={starts[i + 1]}"
+            start = first_frame / self.sample_rate
             chunk_path = str(audio_p.with_suffix(f".chunk_{i}{audio_p.suffix}"))
 
-            print(f"   ✂️  Creating chunk {i}: {start:.1f}s - {end:.1f}s")
+            print(f"Creating chunk {i} at {start:.3f}s")
 
             cmd = [
                 "ffmpeg",
                 "-i",
                 audio_path,
-                "-ss",
-                str(start),
-                "-to",
-                str(end),
-                "-c",
-                "copy",  # 不重新编码（快速）
+                "-af",
+                trim,
+                "-c:a",
+                "pcm_s16le",
                 "-y",
                 chunk_path,
             ]
@@ -461,83 +465,11 @@ class AudioChunkingService:
                     check=True,
                     text=True,
                 )
-                chunk_paths.append(chunk_path)
+                chunks.append(AudioChunk(chunk_path, start))
 
                 chunk_size = Path(chunk_path).stat().st_size
                 print(f"      ✓ Chunk {i}: {chunk_size / 1024 / 1024:.2f}MB")
             except subprocess.CalledProcessError as e:
                 raise RuntimeError(f"Failed to create chunk {i}: {e.stderr}") from e
 
-        return chunk_paths
-
-    def _split_with_overlap(
-        self,
-        audio_path: str,
-        duration_seconds: float,
-    ) -> list[str]:
-        """
-        使用固定时长 + 重叠策略切分音频
-
-        当静音检测失败时使用此策略
-        """
-        # 计算切片数量（留 10% 安全裕度）
-        num_chunks = int((duration_seconds / self.max_duration_seconds) + 1)
-        chunk_duration = duration_seconds / num_chunks
-
-        print(
-            f"   ✂️  Overlap splitting: {num_chunks} chunks, "
-            f"base duration ~{chunk_duration:.1f}s, "
-            f"overlap {self.overlap_seconds}s"
-        )
-
-        audio_p = Path(audio_path)
-        chunk_paths: list[str] = []
-
-        start_time = 0.0
-        chunk_index = 0
-
-        while start_time < duration_seconds:
-            end_time = min(start_time + chunk_duration, duration_seconds)
-            chunk_path = str(audio_p.with_suffix(f".chunk_ov_{chunk_index}{audio_p.suffix}"))
-
-            print(f"      Generating chunk {chunk_index}: {start_time:.1f}s - {end_time:.1f}s")
-
-            cmd = [
-                "ffmpeg",
-                "-i",
-                audio_path,
-                "-ss",
-                str(start_time),
-                "-to",
-                str(end_time),
-                "-c",
-                "copy",
-                "-y",
-                chunk_path,
-            ]
-
-            try:
-                subprocess.run(
-                    cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE,
-                    check=True,
-                    text=True,
-                )
-                chunk_paths.append(chunk_path)
-
-                chunk_size = Path(chunk_path).stat().st_size
-                print(f"      ✓ Chunk {chunk_index}: {chunk_size / 1024 / 1024:.2f}MB")
-            except subprocess.CalledProcessError as e:
-                raise RuntimeError(
-                    f"Failed to create overlap chunk {chunk_index}: {e.stderr}"
-                ) from e
-
-            if end_time >= duration_seconds:
-                break
-
-            # 向前推进，但回退重叠时长
-            start_time = end_time - self.overlap_seconds
-            chunk_index += 1
-
-        return chunk_paths
+        return chunks

@@ -3,6 +3,7 @@ API routes for speech transcription service.
 """
 
 import logging
+import math
 import os
 from dataclasses import asdict
 
@@ -11,7 +12,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from src.config import MAX_UPLOAD_SIZE_MB
-from src.core.base_engine import TranscriptionInputError
+from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError
 from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
@@ -47,7 +48,6 @@ ALLOWED_AUDIO_EXTENSIONS = {
 _RESPONSE_FORMAT_MAP = {
     "verbose_json": "json",
     "text": "txt",
-    "vtt": "srt",
 }
 
 
@@ -146,7 +146,6 @@ async def create_transcription(
             "the resident local model. The operator must enable DEEPGRAM_ENABLED=true "
             "and set DEEPGRAM_API_KEY server-side after acceptance; never enter the key "
             "in Swagger. Disabled requests return 503 without a paid upload. "
-            "For MOSS, also set language=en and upload at most 30 minutes of audio. "
             "Examples: " + ", ".join(f"'{spec.alias}'" for spec in list_all()) + "."
         ),
     ),
@@ -154,9 +153,7 @@ async def create_transcription(
         "auto",
         description=(
             "Language code. Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
-            "is invalid and returns 400. MOSS requires explicit 'en'; do not use 'auto'. "
-            "Use explicit 'zh'/'zh-CN' or 'en'/'en-US' for Apple Speech; "
-            "short codes are mapped to Apple locales internally. "
+            "is invalid and returns 400. "
             "'auto' is only supported by engines with language detection."
         ),
     ),
@@ -180,13 +177,6 @@ async def create_transcription(
       a listed alias.
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
-    - Pass `model=moss-transcribe-diarize` with `language=en` for English continuous-speech
-      recordings up to 30 minutes (1,800 seconds), with native speaker labels.
-      Longer input returns HTTP 400; MOSS does not automatically split recordings.
-      Speaker IDs apply only to one recording. File size does not determine audio duration.
-      Detectable truncation or an uncovered interval over 10 seconds returns HTTP 422;
-      legitimate long silence can also trigger this conservative check.
-      In Swagger, set `response_format=verbose_json` to inspect speaker segments.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
@@ -194,10 +184,6 @@ async def create_transcription(
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
     - Pass `model=sensevoice-small` for language/emotion tags without timestamps.
-    - Pass `model=apple-speech` for macOS 26+ Apple SpeechAnalyzer ASR-only sidecar transcription.
-      Apple Speech requires an explicit language; pass `zh`, `zh-CN`, `en`, or `en-US`.
-      Short codes `zh` and `en` are mapped to Apple locales internally. Do not pass `auto`.
-    - `apple-dictation` remains hidden until the Swift runtime supports DictationTranscriber.
     - By default, a fresh server starts with `paraformer` unless `ENGINE_TYPE`,
       `MODEL_ID`, or engine-specific model environment variables override it.
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.
@@ -281,8 +267,8 @@ async def create_transcription(
     resolved_spec = _resolve_model(model)
 
     # 4. Resolve effective output format
-    effective_format = response_format if response_format is not None else output_format
-    effective_format = _RESPONSE_FORMAT_MAP.get(effective_format, effective_format)
+    requested_format = response_format if response_format is not None else output_format
+    effective_format = _RESPONSE_FORMAT_MAP.get(requested_format, requested_format)
 
     service = request.app.state.service
     logger.info(
@@ -309,6 +295,10 @@ async def create_transcription(
         response_model = execution.model
         logger.info("[%s] Completed transcription with model=%s", request_id, response_model)
 
+        if requested_format == "vtt":
+            if not isinstance(result, str) or not result.startswith("WEBVTT\n\n"):
+                raise TranscriptionOutputError("Model returned no WebVTT document.")
+            return PlainTextResponse(result, media_type="text/vtt")
         if effective_format == "srt":
             return PlainTextResponse(
                 content=result if isinstance(result, str) else result.get("text", ""),
@@ -320,11 +310,12 @@ async def create_transcription(
             text_obj = result.get("text", "")
             text = text_obj if isinstance(text_obj, str) else ""
             segments_obj = result.get("segments", [])
-            duration_obj = result.get("duration", 0.0)
+            duration_obj = result.get("duration")
             duration = (
                 float(duration_obj)
                 if isinstance(duration_obj, int | float) and not isinstance(duration_obj, bool)
-                else 0.0
+                and math.isfinite(duration_obj) and duration_obj >= 0
+                else None
             )
             result_language = result.get("language")
             if isinstance(result_language, str):
@@ -375,6 +366,9 @@ async def create_transcription(
 
     except RemoteTranscriptionError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from None
+
+    except TranscriptionOutputError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
 
     except TranscriptionInputError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None

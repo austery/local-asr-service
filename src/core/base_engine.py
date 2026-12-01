@@ -3,7 +3,10 @@ ASR 引擎抽象接口定义。
 使用 Protocol 实现结构化子类型 (Structural Subtyping)。
 """
 
+import math
+from collections.abc import Iterable
 from dataclasses import dataclass
+from html import escape
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -28,6 +31,33 @@ class TranscriptionInputError(ValueError):
 
 class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
+
+
+def _vtt_timestamp(milliseconds: int) -> str:
+    hours, rest = divmod(milliseconds, 3_600_000)
+    minutes, rest = divmod(rest, 60_000)
+    seconds, millis = divmod(rest, 1_000)
+    return f"{hours:02}:{minutes:02}:{seconds:02}.{millis:03}"
+
+
+def render_webvtt(cues: Iterable[tuple[float, float, str]]) -> str:
+    """Render structured cues without interpreting transcript text as markup."""
+    rendered: list[tuple[int, str]] = []
+    for index, (start, end, text) in enumerate(cues, 1):
+        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+            raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
+        try:
+            start_ms, end_ms = round(start * 1000), round(end * 1000)
+        except OverflowError as exc:
+            raise TranscriptionOutputError("Model returned an unrepresentable WebVTT time.") from exc
+        if start_ms == end_ms:
+            raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
+        payload = "\n".join(escape(line, quote=False) for line in text.splitlines() if line.strip())
+        if payload:
+            timing = f"{_vtt_timestamp(start_ms)} --> {_vtt_timestamp(end_ms)}"
+            rendered.append((start_ms, f"{index}\n{timing}\n{payload}\n"))
+    rendered.sort(key=lambda item: item[0])
+    return "WEBVTT\n\n" + "\n".join(cue for _, cue in rendered)
 
 
 @runtime_checkable

@@ -27,13 +27,15 @@ for the product boundary.
 ## Request execution and worker lifetime
 
 - [src/core/model_registry.py](src/core/model_registry.py) owns public aliases and
-  model capabilities. Consult [MODELS.md](MODELS.md) for limits and usage. MOSS is
-  opt-in, requires explicit English, and processes one recording of at most 1,800
-  seconds without splitting. Deepgram stays default-off and explicit, with the
-  paid-call gate intact. Production submits transcription jobs only. Keep
+  model capabilities. Consult [MODELS.md](MODELS.md) for limits and usage.
+  Deepgram stays default-off and explicit, with the paid-call gate intact.
+  Production submits transcription jobs only. Keep
   `qwen3-sortformer` retired and preserve standalone `qwen3-asr`, experimental
   adapters, and historical pipeline evidence. Do not restore pipeline
   borrowing or resident-model restoration.
+- MOSS and the Apple Speech HTTP entry are retired. Reject their aliases and
+  model IDs before service submission. Keep the standalone Swift CLI, its
+  fixture, and the experiment records.
 - Validate requests against the selected model's capabilities before startup or
   enqueue through `src/services/execution.py`. Capability failures raise
   `TranscriptionInputError`. Build an immutable `ExecutionPlan` and validate
@@ -49,7 +51,6 @@ for the product boundary.
   completion waiters, and disposal. The service must not access multiprocessing
   handles or queues. Complete disposal before starting a replacement, including
   on cancellation. Failed disposal retains ownership and blocks replacement.
-  Keep Apple Speech on its sidecar path outside the resident worker lifetime.
 - [The transport](src/workers/transport.py) reads process queue frames in its
   own thread. Close the parent's duplicate result writer after spawn for EOF.
   Reap the child and join the reader before closing queue endpoints. Deliver only

@@ -1,5 +1,8 @@
 # Controlled Branch evidence: Apple Speech sidecar (draft)
 
+> **Historical.** This draft records the retired Apple Speech HTTP entry. The Swift
+> CLI remains a standalone tool.
+
 Status: **draft, not accepted.** The author's record has not been verified by an
 independent reviewer, and no real-run isolation test has been done (see Gaps).
 Nothing in [impact-radius.md](./impact-radius.md) changes until the owner accepts

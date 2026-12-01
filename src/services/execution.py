@@ -42,17 +42,10 @@ class ExecutionPlan:
         )
 
     def validate(self, params: dict[str, object]) -> None:
-        language = params.get("language", "auto")
-        if self.spec is not None and self.spec.engine_type == "apple-speech" and (
-            not isinstance(language, str) or not language.strip() or language.strip().lower() == "auto"
-        ):
+        output_format = params.get("output_format")
+        if output_format in ("srt", "vtt") and not self.capabilities.timestamp:
             raise TranscriptionInputError(
-                "model=apple-speech requires an explicit language or locale; "
-                "pass 'zh', 'zh-CN', 'en', or 'en-US' instead of 'auto'."
-            )
-        if params.get("output_format") == "srt" and not self.capabilities.timestamp:
-            raise TranscriptionInputError(
-                f"SRT format requires timestamp support, but '{self.model}' "
+                f"{str(output_format).upper()} format requires timestamp support, but '{self.model}' "
                 "does not produce timestamps. Use output_format=json or output_format=txt instead."
             )
         if params.get("with_timestamp") and not self.capabilities.timestamp:

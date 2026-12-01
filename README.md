@@ -16,10 +16,10 @@ This repo is the **API, queue, runtime-isolation, and response-normalization
 layer**. It should stay thin around model runtimes instead of becoming a new
 speech-model framework.
 
-PureSubs uses the gateway for longer recordings and offline batch transcription.
+PureSubs uses the gateway for batch transcription and speaker separation.
 
-TypeWhisper has replaced Spokenly for daily dictation. This workflow uses
-neither the gateway's Apple Speech sidecar nor its MOSS model.
+TypeWhisper has replaced Spokenly for daily dictation. That workflow is
+separate from this gateway.
 
 Non-goals:
 
@@ -29,9 +29,8 @@ Non-goals:
 - Mix low-latency dictation behavior with slower batch speaker-diarization
   behavior in one default path.
 
-The preferred direction is to reuse strong upstream runtimes such as
-`mlx-audio` for Qwen3-ASR and MOSS speaker transcription, while this
-service owns the stable local HTTP contract and Apple Silicon memory boundary.
+The gateway uses upstream runtimes such as `mlx-audio` for Qwen3-ASR. It owns
+the local HTTP contract and Apple Silicon memory boundary.
 
 ## Optional cloud file transcription
 
@@ -88,19 +87,19 @@ This project grew out of earlier local transcription workflows for YouTube and
 puresubs. The initial reference point was Whisper-style local API servers such
 as WhisperKit: useful server shape, but limited by Whisper-family model quality
 and behavior. The service then explored FunASR/SenseVoice and Paraformer for
-local transcription and speaker diarization, added MLX/Qwen3-ASR for stronger
-Chinese/English transcription quality, and now includes bounded English MOSS speaker transcription through the upstream MLX runtime.
+local transcription and speaker diarization and added MLX/Qwen3-ASR for stronger
+Chinese/English transcription quality.
 
-**Triple-engine architecture:**
+**Local inference runtimes**
+
 - **FunASR** — Paraformer (Chinese SOTA) + CAM++ speaker diarization
 - **MLX Audio** — Apple-native models (Qwen3-ASR, Whisper, etc.)
-- **Apple Speech** — macOS 26+ SpeechAnalyzer/SpeechTranscriber native APIs via Swift sidecar worker (ASR-only)
 
 **Runtime-aware model registration:** models are added through `ModelSpec` when
 they fit an existing runtime contract. New engines are only needed for new
 runtime APIs, not for every new model release.
 
-→ See [MODELS.md](./MODELS.md) for model selection, [CHANGELOG.md](./CHANGELOG.md) for delivered changes, and the [runtime roadmap](docs/plans/2026-09-07-runtime-upgrades-and-moss-evaluation.md) for follow-up work.
+See [MODELS.md](./MODELS.md) for model selection and [CHANGELOG.md](./CHANGELOG.md) for delivered changes.
 
 ---
 
@@ -125,10 +124,10 @@ First launch downloads the model automatically (~1-2GB, may take a few minutes).
 
 | Scenario | Recommended | Command |
 |----------|-------------|---------|
+| Local dictation | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Chinese/English quality-first single-speaker transcription | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Mandarin multi-speaker podcast / meeting today | `paraformer` (default) | `uv run python -m src.main` |
 | Bulk speed-first tags / language detection | `sensevoice-small` | `FUNASR_MODEL_ID=iic/SenseVoiceSmall uv run python -m src.main` |
-| English multi-speaker continuous speech, at most 30 minutes | `moss-transcribe-diarize` | Per request: `model=moss-transcribe-diarize`, `language=en` |
 
 ## API & Web UI
 
@@ -137,18 +136,12 @@ The easiest way to test the service without using the command line:
 1. Open **[http://localhost:50700/docs](http://localhost:50700/docs)** in your browser.
 2. Find the `POST /v1/audio/transcriptions` endpoint.
 3. Click **"Try it out"** and upload your audio file.
-4. Enter the exact alias in the free-text `model` field. For MOSS, use
-   `moss-transcribe-diarize`, set `language` to `en`, and use an English
-   continuous-speech recording no longer than 30 minutes.
+4. Enter an alias from `GET /v1/models`, or leave `model` empty to use the current model.
 5. Set `response_format` to `verbose_json` to inspect `segments[].speaker`,
    timestamps, and text, then click **"Execute"**.
-6. Inspect the response or download it. A MOSS input over 1,800 seconds returns
-   400; detectable incomplete output or a gap over 10 seconds returns 422.
+6. Inspect the response or download it.
 
-MOSS receives one complete recording per call and does not automatically split
-long uploads. A small compressed file can still exceed 30 minutes. Leave `model`
-empty to use the current local model, or explicitly select an alias listed by
-`GET /v1/models`. Optional compatibility note: `whisper-1` is accepted as a
+Optional compatibility note: `whisper-1` is accepted as a
 passthrough value, which uses the current local model just like omitting `model`.
 You do not need an OpenAI-compatible client or an installed Whisper model.
 You can ignore this compatibility value when using Swagger.
@@ -182,19 +175,6 @@ curl http://localhost:50700/v1/audio/transcriptions \
 curl http://localhost:50700/v1/audio/transcriptions \
   -F "file=@audio.mp3;type=audio/mpeg" \
   -F "model=qwen3-asr"
-
-# English MOSS speaker transcription (one recording, at most 30 minutes)
-curl http://localhost:50700/v1/audio/transcriptions \
-  -F "file=@conversation.mp3;type=audio/mpeg" \
-  -F "model=moss-transcribe-diarize" \
-  -F "language=en" \
-  -F "response_format=verbose_json"
-
-# Apple Speech ASR-only path (requires explicit language; short codes are preferred)
-curl http://localhost:50700/v1/audio/transcriptions \
-  -F "file=@audio.mp3;type=audio/mpeg" \
-  -F "model=apple-speech" \
-  -F "language=zh"
 ```
 
 **Request parameters:**
@@ -203,9 +183,9 @@ curl http://localhost:50700/v1/audio/transcriptions \
 |-----------|---------|-------------|
 | `file` | required | Audio file (wav, mp3, m4a, flac, ogg, webm) |
 | `output_format` | `json` | Output: `json`, `txt`, `srt` |
-| `response_format` | — | OpenAI alias: `verbose_json`, `text`, `vtt` |
+| `response_format` | — | `verbose_json` returns structured JSON. `text` keeps the JSON envelope. `srt` and `vtt` return subtitle documents. |
 | `with_timestamp` | `false` | Prepend `[MM:SS]` to each line in txt mode |
-| `language` | `auto` | `zh`, `zh-CN`, `en`, `en-US`, `auto`; MOSS requires `en`; Apple Speech requires an explicit language, accepts `zh`/`en` as API-level short codes, and rejects `auto` |
+| `language` | `auto` | Language code such as `zh` or `en`. Deepgram requires explicit `en` or `zh`. |
 | `model` | — | Alias or full model path. Omit to keep current model. |
 
 **Supported Models (`model` parameter):**
@@ -215,18 +195,17 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `paraformer` | FunASR | FunASR/PyTorch MPS path; Mandarin-focused with CAM++ diarization |
 | `qwen3-asr` | MLX | mlx-audio/MLX Metal path; Chinese/English quality-first ASR |
 | `sensevoice-small` | FunASR | FunASR/PyTorch MPS path; speed-first language/emotion tags |
-| `moss-transcribe-diarize` | MLX | Opt-in English speaker transcription, at most 30 minutes; requires `language=en` |
-| `apple-speech` | Apple Speech | macOS 26+ SpeechAnalyzer sidecar; ASR-only path; requires explicit `language=zh/en` or `zh-CN/en-US`; short codes are mapped internally |
 
 `qwen3-sortformer` has been retired from the public API. It is absent from
 `GET /v1/models`, and explicit requests return 400. The standalone `qwen3-asr`
 model remains supported. Historical evaluation records and internal pipeline
 infrastructure remain for traceability and a separate reference-audited cleanup.
 
-PureSubs currently normalizes audio at a default 64 kbps and splits by a 24 MiB
-size threshold. This does not enforce MOSS's 30-minute bound: a 40-minute file
-is approximately 18.3 MiB. Long-video MOSS integration is **planned, not
-implemented**; see the [PureSubs handoff](docs/plans/2026-09-07-puresubs-moss-integration.md).
+The gateway rejects `moss-transcribe-diarize`, `apple-speech`, and their former
+full model IDs with HTTP 400. A retired startup `MODEL_ID` fails at startup.
+The [standalone Apple Speech Swift CLI](apple-speech-worker/) and its
+[fixture](docs/fixtures/apple-speech-transcribe-en-US.json) remain available.
+The repository retains the experiment and evaluation records.
 
 ### Query models
 
@@ -261,17 +240,10 @@ ALLOWED_ORIGINS=http://localhost,http://127.0.0.1
 LOG_LEVEL=INFO
 MODEL_IDLE_TIMEOUT_SEC=60     # Worker auto-terminates after idle period (0 = disabled, worker stays resident)
 
-# Apple Speech sidecar (macOS 26+)
-APPLE_SPEECH_WORKER_PATH=apple-speech-worker/.build/debug/apple-speech-worker
-APPLE_SPEECH_WORKER_TIMEOUT_SEC=120
-APPLE_SPEECH_MAX_CONCURRENCY=1
-APPLE_SPEECH_MAX_QUEUE_SIZE=50   # Separate limit for explicit apple-speech requests (default: MAX_QUEUE_SIZE)
-
-# Audio processing (generic MLX path; MOSS has a separate fixed 30-minute bound)
+# Audio processing (MLX)
 MAX_AUDIO_DURATION_MINUTES=50   # Auto-chunk audio longer than this
 SILENCE_THRESHOLD_SEC=0.5
 SILENCE_NOISE_DB=-30dB
-CHUNK_OVERLAP_SECONDS=15
 ```
 
 Copy `.env.example` to `.env` to persist settings.
@@ -305,8 +277,7 @@ uv run python benchmarks/run.py --all --save --compare  # compare all models, sa
 
 This service is designed for Apple Silicon M-series chips with unified memory.
 Memory use depends on the model. The established FunASR path can consume
-**17–23 GB** while active; see [MODELS.md](MODELS.md) for the separately measured
-MOSS allocator peaks and their measurement scope.
+**17–23 GB** while active. See [MODELS.md](MODELS.md) for model benchmarks.
 
 ### Idle Model Offloading (SPEC-009 v2)
 

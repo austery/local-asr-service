@@ -19,17 +19,10 @@ except ImportError:
     generate_transcription = None  # type: ignore
     load_model = None  # type: ignore
 
-from src.adapters.audio_chunking import AudioChunkingService
-from src.adapters.moss_output import format_moss_output, normalize_moss_output
-from src.core.base_engine import (
-    EngineCapabilities,
-    TranscriptionInputError,
-    TranscriptionOutputError,
-)
-from src.core.model_registry import MOSS_MODEL_ID, QWEN3_ASR_MODEL_ID, lookup, model_revision_for
-
-MOSS_MAX_DURATION_SECONDS = 1800.0
-MOSS_MAX_TOKENS = 32768
+from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
+from src.adapters.text import seconds_to_srt_time
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
+from src.core.model_registry import QWEN3_ASR_MODEL_ID, model_revision_for
 
 # Per-model capability profiles (prefix-matched, longest prefix wins)
 _MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
@@ -100,8 +93,6 @@ _QWEN3_SUPPORTED_LANGUAGES = frozenset({
 
 def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
     """Resolve capabilities via longest-prefix match against model_id."""
-    if model_id == MOSS_MODEL_ID:
-        return lookup("moss-transcribe-diarize").capabilities
     best_match = ""
     best_caps = _MLX_DEFAULT_CAPS
     for prefix, caps in _MLX_MODEL_CAPABILITIES.items():
@@ -130,6 +121,52 @@ def _normalize_mlx_language(model_id: str, language: str) -> str | None:
             f"Expected one of: {', '.join(sorted(_QWEN3_SUPPORTED_LANGUAGES))}"
         )
     return normalized
+
+
+def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[float, float, str] | None:
+    if not isinstance(segment, dict):
+        return None
+    text = segment.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    start, end = segment.get("start"), segment.get("end")
+    if (
+        type(start) in (int, float) and type(end) in (int, float)
+        and 0 <= start < end and math.isfinite((end + offset) * 1000)
+    ):
+        return start + offset, end + offset, text.strip()
+    if output_format == "vtt":
+        raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
+    return None
+
+
+def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_format: str) -> str:
+    cues: list[tuple[float, float, str]] = []
+    for result, chunk in zip(results, chunks, strict=True):
+        cue_count_before_chunk = len(cues)
+        segments: object = getattr(result, "segments", None)
+        if not isinstance(segments, list):
+            segments = []
+        for segment in segments:
+            cue = _subtitle_cue(segment, chunk.start_seconds, output_format)
+            if cue is not None:
+                cues.append(cue)
+        chunk_text: object = getattr(result, "text", None)
+        if (
+            len(cues) == cue_count_before_chunk
+            and isinstance(chunk_text, str)
+            and chunk_text.strip()
+        ):
+            raise TranscriptionOutputError(
+                "qwen3-asr returned text without segment timestamps. "
+                f"{output_format.upper()} cannot be built. Use response_format=verbose_json or text."
+            )
+    if output_format == "vtt":
+        return render_webvtt(cues)
+    return "".join(
+        f"{index}\n{seconds_to_srt_time(start)} --> {seconds_to_srt_time(end)}\n{text}\n\n"
+        for index, (start, end, text) in enumerate(cues, 1)
+    )
 
 
 class MlxAudioEngine:
@@ -181,11 +218,9 @@ class MlxAudioEngine:
     def transcribe_file(
         self, file_path: str, language: str = "auto", **kwargs: object
     ) -> str | dict[str, object]:
-        """Use MOSS's whole-recording contract or the existing chunked path."""
+        """Transcribe audio with the chunked path."""
         if not self.model:
             raise RuntimeError("Model not loaded! Call engine.load() first.")
-        if self.model_id == MOSS_MODEL_ID:
-            return self._transcribe_moss(file_path, language, kwargs)
         return self._transcribe_chunked(file_path, language, **kwargs)
 
     def _transcribe_chunked(
@@ -223,31 +258,36 @@ class MlxAudioEngine:
         elif output_format not in ["txt", "srt", "vtt"]:
             output_format = "txt"  # 默认文本格式
 
+        subtitle_output = output_format in ("srt", "vtt")
+        # The upstream subtitle exporter raises on untimed text before returning
+        # the segments. Its TXT exporter returns the same inference result.
+        export_format = "txt" if subtitle_output else output_format
         try:
             # 步骤1: 检查音频是否需要切片
-            chunks = self.chunking_service.process_audio(file_path)
+            chunks = self.chunking_service.process_audio_with_offsets(file_path)
 
             # 步骤2: 转录所有切片
-            results = []
+            results: list[object] = []
             normalized_language = _normalize_mlx_language(self.model_id, language)
             # Export beside the request audio so parent cleanup also covers
-            # artifacts left behind when a deadline terminates this worker.
+            # artifacts left behind when this worker exits unexpectedly.
             with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
-                for i, chunk_path in enumerate(chunks):
+                for i, chunk in enumerate(chunks):
+                    chunk_path = chunk.path
                     print(f"🎙️ Transcribing chunk {i + 1}/{len(chunks)} (format: {output_format})...")
                     try:
                         result = generate_transcription(
                             model=self.model,
                             audio=chunk_path,
                             output_path=str(Path(output_dir) / f"transcript_{i}"),
-                            format=output_format,
+                            format=export_format,
                             verbose=verbose,
                             language=normalized_language,
                         )
                         results.append(result)
                     finally:
                         # 清理临时切片文件
-                        if (chunk_path != chunks[0] or len(chunks) > 1) and (
+                        if (chunk_path != chunks[0].path or len(chunks) > 1) and (
                             ".chunk_" in chunk_path or len(chunks) > 1
                         ):
                             Path(chunk_path).unlink(missing_ok=True)
@@ -255,9 +295,10 @@ class MlxAudioEngine:
             # 步骤3: 根据格式合并结果
             final_result: str | dict[str, object]
             if output_format == "json":
-                final_result = self._merge_json_results(results)
+                final_result = self._merge_json_results(results, chunks)
+            elif subtitle_output:
+                final_result = _render_subtitles(results, chunks, output_format)
             else:
-                # txt, srt, vtt 格式
                 texts = []
                 for result in results:
                     text = result.text.strip() if hasattr(result, "text") else str(result).strip()
@@ -273,47 +314,13 @@ class MlxAudioEngine:
             print(f"❌ MLX transcription failed: {e}")
             raise e
 
-    def _transcribe_moss(
-        self, file_path: str, language: str, options: dict[str, object]
-    ) -> str | dict[str, object]:
-        if language.strip().lower() not in {"en", "en-us", "en_us", "eng", "english"}:
-            raise TranscriptionInputError("MOSS currently requires explicit English input: language=en.")
-        output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
-        output_format = {"verbose_json": "json", "text": "txt"}.get(str(output_format), str(output_format))
-        if output_format not in {"json", "txt", "srt"}:
-            raise TranscriptionInputError("MOSS supports json, text, and srt output formats.")
-        duration = self.chunking_service.get_audio_duration(file_path)
-        if not math.isfinite(duration) or not 0 < duration <= MOSS_MAX_DURATION_SECONDS:
-            raise TranscriptionInputError("MOSS accepts recordings longer than 0 and at most 1800 seconds (30 minutes).")
-        # Let upstream decode the original file once. Its audio encoder chunking
-        # preserves one decoder call and one recording-wide speaker namespace.
-        # Place artifacts under the request-owned directory so parent cleanup
-        # also removes them after an OS deadline terminates this worker.
-        with tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir:
-            result = generate_transcription(
-                model=self.model,
-                audio=file_path,
-                output_path=str(Path(output_dir) / "transcript"),
-                format="json",
-                verbose=bool(options.get("verbose", False)),
-                max_tokens=MOSS_MAX_TOKENS,
-                temperature=0.0,
-                prefill_step_size=4096,
-            )
-            try:
-                normalized = normalize_moss_output(result, duration, MOSS_MAX_TOKENS)
-            except ValueError as exc:
-                raise TranscriptionOutputError(str(exc)) from exc
-        if output_format == "json":
-            return normalized
-        return format_moss_output(normalized, output_format, bool(options.get("with_timestamp", False)))
-
-    def _merge_json_results(self, results: list[Any]) -> dict[str, Any]:
+    def _merge_json_results(self, results: list[object], chunks: list[AudioChunk]) -> dict[str, object]:
         """
         合并多个 JSON 格式的转录结果。
 
         Args:
-            results: mlx-audio 返回的结果对象列表
+            results: Model outputs, in source order.
+            chunks: Corresponding source intervals.
 
         Returns:
             合并后的字典，包含 text 和 segments
@@ -328,9 +335,8 @@ class MlxAudioEngine:
         # 合并多个结果
         all_text = []
         all_segments = []
-        time_offset = 0.0
 
-        for _i, result in enumerate(results):
+        for result, chunk in zip(results, chunks, strict=True):
             result_dict = self._result_to_dict(result)
 
             # 累加文本
@@ -341,17 +347,10 @@ class MlxAudioEngine:
             for segment in segments:
                 adjusted_segment = segment.copy()
                 if "start" in adjusted_segment:
-                    adjusted_segment["start"] += time_offset
+                    adjusted_segment["start"] += chunk.start_seconds
                 if "end" in adjusted_segment:
-                    adjusted_segment["end"] += time_offset
+                    adjusted_segment["end"] += chunk.start_seconds
                 all_segments.append(adjusted_segment)
-
-            # 更新时间偏移（使用最后一个 segment 的结束时间）
-            if segments:
-                last_segment = segments[-1]
-                last_timestamp = last_segment.get("end", last_segment.get("start"))
-                if isinstance(last_timestamp, int | float) and not isinstance(last_timestamp, bool):
-                    time_offset += float(last_timestamp)
 
         return {"text": " ".join(all_text), "segments": all_segments}
 

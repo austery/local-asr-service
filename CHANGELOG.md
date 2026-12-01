@@ -4,6 +4,19 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return timed SRT and WebVTT cues. Use source sample boundaries for MLX
+  subtitles and structured JSON. Bounded fallback windows no longer overlap.
+  The old `CHUNK_OVERLAP_SECONDS` setting has no effect. See the
+  [long-audio comparison](docs/2026-12-01-qwen-long-audio-evaluation.md).
+- Report unknown duration as null. Preserve a measured zero and keep the
+  existing JSON envelope for text requests. Paraformer sentence endpoints stay
+  in the segments. They do not supply the recording duration.
+- Retire MOSS from the registry and resident worker. Retire the Apple Speech
+  HTTP entry and remove its gateway-side process and queue code. Both aliases
+  and both full IDs return HTTP 400 before submission and fail as startup
+  `MODEL_ID` values. Keep the standalone Swift CLI, its fixture, and the
+  experiment and evaluation records.
+
 - Prepare mlx-audio 0.6.8 with MLX and MLX-Metal 0.32.5. Qwen and MOSS passed
   the real-audio comparisons. In the Qwen trial, a fresh process took longer to
   load the model. See the [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history)
@@ -34,11 +47,11 @@ This file separates merged runtime changes from work that has not yet landed.
   candidate-only validation does not establish a measured improvement. See
   [trial scope](docs/plans/2026-11-17-mlx-audio-066-upgrade-assessment.md).
 
-- Give explicit `apple-speech` requests their own admission limit,
+- Before retirement, explicit `apple-speech` requests gained their own admission limit,
   `APPLE_SPEECH_MAX_QUEUE_SIZE` (default: `MAX_QUEUE_SIZE`), so slow sidecar
-  calls no longer reject local-model requests with "Queue full". Passthrough
-  requests that route to Apple Speech still count toward `MAX_QUEUE_SIZE`.
-  Run the first Apple Speech `load()` off the event loop (Issue #72).
+  calls could run when the local-model queue was full. Apple Speech passthrough
+  counted toward `MAX_QUEUE_SIZE`. The first Apple Speech `load()` ran off the
+  event loop (Issue #72).
 
 - Prepare FunASR 1.4.19 with unchanged model weights and the existing speaker
   timestamp patch. Isolated Mandarin samples retain full text and timestamps,
@@ -49,11 +62,10 @@ This file separates merged runtime changes from work that has not yet landed.
   pending acceptance, using Nova-3 with fixed batch diarizer v1 and utterances.
   Preserve local aliases/current selection and reject cloud startup models.
   Count requests waiting for admission/startup as well as queued/active work
-  toward the existing shared queue limit across native, Apple and cloud paths.
+  toward the existing shared queue limit.
 
 - Keep ordinary MLX transcription exports in a request-owned temporary directory,
-  cleaned on success and failure. Preserve caller-directory transcript files;
-  leave the existing MOSS export isolation unchanged.
+  cleaned on success and failure. Preserve caller-directory transcript files.
 
 - Prepare mlx-audio 0.6.1 and map Qwen public `language=auto` to upstream
   automatic detection (`None`). Detect language independently after a silent
@@ -75,8 +87,7 @@ This file separates merged runtime changes from work that has not yet landed.
 - Move resident worker startup, IPC, completion waiters, and resource disposal into
   a worker-session Module (SPEC-016 Phase 3). Reap failed starts, escalate after a
   timed join if still alive, and unblock the job feeder after its consumer exits.
-  Serialize replacement with cleanup even when its caller is cancelled. Apple
-  sidecar lifetime and model-switch scheduling policy remain unchanged.
+  Serialize replacement with cleanup even when its caller is cancelled.
 
 - Resolve passthrough requests once under the admission lock, validate that selected
   model before queuing, and return its identity with the transcript (SPEC-016 Phase
@@ -92,12 +103,11 @@ This file separates merged runtime changes from work that has not yet landed.
 - Retire the `qwen3-sortformer` public profile: remove discovery and reject
   explicit requests with 400. Standalone `qwen3-asr`, internal pipeline
   infrastructure, historical evidence, and downloaded weights are retained.
-- Update Swagger's manual model instructions, README, and model reference for
+- Before retirement, Swagger, README, and the model reference documented
   `moss-transcribe-diarize`, explicit English, the 1,800-second input limit,
   speaker segments, and 400/422 behavior.
 - Record the [PureSubs MOSS integration roadmap](docs/plans/2026-09-07-puresubs-moss-integration.md).
-  Caller duration-aware chunking and chunk-scoped speaker labels are planned;
-  no PureSubs implementation is included here.
+  The proposal covered duration-aware chunking and chunk-scoped speaker labels.
 
 These changes require branch review and integration before the running main
 service exposes the updated `/docs` and model list.

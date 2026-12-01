@@ -76,25 +76,12 @@ SILENCE_NOISE_DB = os.getenv("SILENCE_NOISE_DB", "-30dB")
 AUDIO_SAMPLE_RATE = int(os.getenv("AUDIO_SAMPLE_RATE", "16000"))
 AUDIO_BITRATE = os.getenv("AUDIO_BITRATE", "64k")
 
-# 重叠切片配置（fallback 策略）
-CHUNK_OVERLAP_SECONDS = int(os.getenv("CHUNK_OVERLAP_SECONDS", "15"))
 
 # === 模型空闲卸载配置 ===
 # 模型空闲超时时间（秒）。超过此时间无请求，自动释放模型内存。
 # 下次请求进来时会自动重新加载（首请求有 ~10-30s 加载延迟）。
 # 设置为 0 表示禁用空闲卸载（模型永久驻留内存）。
 MODEL_IDLE_TIMEOUT_SEC = int(os.getenv("MODEL_IDLE_TIMEOUT_SEC", "60"))
-
-# === Apple Speech sidecar configuration ===
-APPLE_SPEECH_WORKER_PATH = os.getenv(
-    "APPLE_SPEECH_WORKER_PATH",
-    str(Path(__file__).parent.parent / "apple-speech-worker" / ".build" / "debug" / "apple-speech-worker"),
-)
-APPLE_SPEECH_WORKER_TIMEOUT_SEC = float(os.getenv("APPLE_SPEECH_WORKER_TIMEOUT_SEC", "120"))
-APPLE_SPEECH_MAX_CONCURRENCY = max(1, int(os.getenv("APPLE_SPEECH_MAX_CONCURRENCY", "1")))
-# Explicit Apple Speech requests have their own admission limit, so slow sidecar
-# calls cannot fill MAX_QUEUE_SIZE and reject local-model requests (Issue #72).
-APPLE_SPEECH_MAX_QUEUE_SIZE = max(1, int(os.getenv("APPLE_SPEECH_MAX_QUEUE_SIZE", str(MAX_QUEUE_SIZE))))
 
 # Tokenizers 并行警告抑制
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")

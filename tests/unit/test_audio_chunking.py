@@ -1,15 +1,16 @@
 """
 测试 src/adapters/audio_chunking.py
 
-策略：Mock 掉所有 subprocess.run 调用，避免依赖真实 ffmpeg。
+Most tests stub FFmpeg. The PCM boundary regression uses the installed binary.
 重点验证：
 - 归一化逻辑（跳过已优化的 WAV / 正常转码）
 - 短音频直通（无切片）
 - 静音检测解析
 - 切分点对齐算法
-- Fallback 重叠切片
+- Contiguous fallback windows
 """
 import wave
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -41,7 +42,6 @@ def service(mock_ffmpeg):
         silence_noise_db="-30dB",
         sample_rate=16000,
         bitrate="64k",
-        overlap_seconds=15,
     )
 
 
@@ -113,6 +113,52 @@ class TestProcessAudio:
 
         assert len(chunks) == 1
         assert chunks[0] == str(wav_file)
+
+    @pytest.mark.parametrize(
+        "duration, silence_output, suffix, starts",
+        [
+            (5000.0, "silence_start: 2449.5\nsilence_end: 2450.5 | silence_duration: 1.0", "chunk", [0.0, 2450.0]),
+            (5000.0, "", "chunk", [0.0, 2500.0]),
+            (3206.75, "silence_start: 1601.5\nsilence_end: 1602.5 | silence_duration: 1.0", "chunk", [0.0, 1602.0]),
+        ],
+        ids=["silence-split", "contiguous-fallback", "just-over-limit-with-silence"],
+    )
+    def test_reports_start_times_used_to_extract_chunks(
+        self,
+        service: AudioChunkingService,
+        mock_ffmpeg: MagicMock,
+        tmp_path: Path,
+        duration: float,
+        silence_output: str,
+        suffix: str,
+        starts: list[float],
+    ) -> None:
+        source = tmp_path / "source.mp3"
+        seeks: list[float] = []
+
+        def run(command: list[str], **options: object) -> MagicMock:
+            if command[0] == "ffprobe":
+                measured = duration if command[-1].endswith(".normalized.wav") else 2550.0
+                return MagicMock(stdout=str(measured))
+            if "-af" in command:
+                audio_filter = command[command.index("-af") + 1]
+                if audio_filter.startswith("silencedetect"):
+                    return MagicMock(stdout="", stderr=silence_output)
+                first_frame = audio_filter.removeprefix("atrim=start_sample=").split(":")[0]
+                seeks.append(int(first_frame) / service.sample_rate)
+            Path(command[-1]).write_bytes(b"audio")
+            return MagicMock()
+
+        mock_ffmpeg.side_effect = run
+        chunks = service.process_audio_with_offsets(str(source))
+        paths = [
+            str(tmp_path / f"source.normalized.{suffix}_{i}.wav") for i in range(len(starts))
+        ]
+
+        assert seeks == starts
+        assert [(chunk.path, chunk.start_seconds) for chunk in chunks] == list(
+            zip(paths, starts, strict=True)
+        )
 
     def test_extract_pipeline_chunk_should_use_ffmpeg_with_window(
         self,
@@ -256,3 +302,31 @@ class TestSRTFormat:
         assert "2\n" in result
         assert "00:00:21,000 --> 00:00:35,000" in result
         assert "[Speaker 1]: How are you" in result
+
+
+@pytest.mark.parametrize("minutes", [0, -1])
+def test_invalid_chunk_duration_rejected_before_processing(minutes):
+    with pytest.raises(ValueError, match="duration"):
+        AudioChunkingService(max_duration_minutes=minutes)
+
+
+def test_pcm_windows_preserve_every_sample_at_fractional_cuts(tmp_path):
+    source = tmp_path / "source.wav"
+    rate = 16000
+    # Three equal windows cannot divide this sample count evenly.
+    frame_count = 120 * rate + 1
+    frames = (bytes(range(256)) * (frame_count // 128 + 1))[:frame_count * 2]
+    with wave.open(str(source), "wb") as wav:
+        wav.setparams((1, 2, rate, 0, "NONE", ""))
+        wav.writeframes(frames)
+    chunks = AudioChunkingService(max_duration_minutes=1).process_audio_with_offsets(str(source))
+    assert len(chunks) == 3
+    position = 0
+    for chunk in chunks:
+        assert chunk.start_seconds == position / rate
+        with wave.open(chunk.path, "rb") as wav:
+            count = wav.getnframes()
+            assert 0 < count <= 60 * rate
+            assert wav.readframes(count) == frames[2 * position:2 * (position + count)]
+        position += count
+    assert position == frame_count
