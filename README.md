@@ -16,12 +16,10 @@ This repo is the **API, queue, runtime-isolation, and response-normalization
 layer**. It should stay thin around model runtimes instead of becoming a new
 speech-model framework.
 
-Primary consumers:
+PureSubs uses the gateway for longer recordings and offline batch transcription.
 
-- **Spokenly dictation**: low-latency, single-speaker voice input through the
-  OpenAI-compatible custom API provider.
-- **puresubs batch transcription**: longer-form transcription and future speaker
-  separation integration for offline processing.
+TypeWhisper has replaced Spokenly for daily dictation. This workflow uses
+neither the gateway's Apple Speech sidecar nor its MOSS model.
 
 Non-goals:
 
@@ -127,7 +125,6 @@ First launch downloads the model automatically (~1-2GB, may take a few minutes).
 
 | Scenario | Recommended | Command |
 |----------|-------------|---------|
-| Spokenly local dictation fallback | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Chinese/English quality-first single-speaker transcription | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Mandarin multi-speaker podcast / meeting today | `paraformer` (default) | `uv run python -m src.main` |
 | Bulk speed-first tags / language detection | `sensevoice-small` | `FUNASR_MODEL_ID=iic/SenseVoiceSmall uv run python -m src.main` |
