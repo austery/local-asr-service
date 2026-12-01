@@ -4,11 +4,13 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
-- Return timed SRT cues for `qwen3-asr` using each chunk's start in the
-  original recording. The `vtt` response alias still returns SRT content.
-  Chunk offsets use the requested FFmpeg cut points, so later cues may lead the
-  audio because `-c copy` can start a chunk tens of milliseconds after its cut
-  point (48–56 ms in review).
+- Return timed SRT and WebVTT cues. Use source sample boundaries for MLX
+  subtitles and structured JSON. Bounded fallback windows no longer overlap.
+  The old `CHUNK_OVERLAP_SECONDS` setting has no effect. See the
+  [long-audio comparison](docs/2026-12-01-qwen-long-audio-evaluation.md).
+- Report unknown duration as null. Preserve a measured zero and keep the
+  existing JSON envelope for text requests. Paraformer sentence endpoints stay
+  in the segments. They do not supply the recording duration.
 - Retire MOSS from the registry and resident worker. Retire the Apple Speech
   HTTP entry and remove its gateway-side process and queue code. Both aliases
   and both full IDs return HTTP 400 before submission and fail as startup

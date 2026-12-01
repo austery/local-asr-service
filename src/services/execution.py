@@ -42,9 +42,10 @@ class ExecutionPlan:
         )
 
     def validate(self, params: dict[str, object]) -> None:
-        if params.get("output_format") == "srt" and not self.capabilities.timestamp:
+        output_format = params.get("output_format")
+        if output_format in ("srt", "vtt") and not self.capabilities.timestamp:
             raise TranscriptionInputError(
-                f"SRT format requires timestamp support, but '{self.model}' "
+                f"{str(output_format).upper()} format requires timestamp support, but '{self.model}' "
                 "does not produce timestamps. Use output_format=json or output_format=txt instead."
             )
         if params.get("with_timestamp") and not self.capabilities.timestamp:

@@ -76,8 +76,6 @@ SILENCE_NOISE_DB = os.getenv("SILENCE_NOISE_DB", "-30dB")
 AUDIO_SAMPLE_RATE = int(os.getenv("AUDIO_SAMPLE_RATE", "16000"))
 AUDIO_BITRATE = os.getenv("AUDIO_BITRATE", "64k")
 
-# 重叠切片配置（fallback 策略）
-CHUNK_OVERLAP_SECONDS = int(os.getenv("CHUNK_OVERLAP_SECONDS", "15"))
 
 # === 模型空闲卸载配置 ===
 # 模型空闲超时时间（秒）。超过此时间无请求，自动释放模型内存。

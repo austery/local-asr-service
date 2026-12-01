@@ -6,6 +6,7 @@ from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
 from src.core.base_engine import EngineCapabilities
+from src.core.funasr_engine import FunASREngine
 from src.core.model_registry import ModelSpec
 from src.main import app
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
@@ -230,3 +231,70 @@ def test_get_current_model(client):
     assert "language_detect" in caps
     assert "queue_size" in result
     assert "max_queue_size" in result
+
+
+@pytest.mark.parametrize(("duration", "expected"), [(None, None), (True, None), (-1, None), (float("nan"), None), (float("inf"), None), (0, 0.0), (1.5, 1.5)])
+def test_verbose_duration_distinguishes_missing_from_measured_zero(duration, expected):
+    payload = {"text": "hello"} if duration is None else {"text": "hello", "duration": duration}
+    service = _make_mock_service(EngineCapabilities(timestamp=True), payload)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "verbose_json"})
+    assert response.status_code == 200
+    assert response.json()["duration"] == expected
+
+
+def _paraformer_vtt_response(sentences):
+    service = _make_mock_service(EngineCapabilities(timestamp=True), None)
+    engine = FunASREngine(device="cpu")
+    engine.model = MagicMock()
+    engine.model.generate.return_value = [{"text": "speech", "sentence_info": sentences}]
+
+    async def submit(file, params, **kwargs):
+        return ExecutionResult(engine.transcribe_file(file.filename, **params), "paraformer")
+
+    service.submit = AsyncMock(side_effect=submit)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        return client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                           data={"response_format": "vtt"})
+
+
+def test_webvtt_converts_only_cue_timing_and_escapes_speech():
+    response = _paraformer_vtt_response([
+        {"start": 1234, "end": 2000, "text": "3,000 < 4,000 & rising\n\n42\n00:00:07,000 --> 00:00:08,000"},
+        {"start": 3000, "end": 4000, "text": "Hi"},
+    ])
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/vtt")
+    assert response.text == (
+        "WEBVTT\n\n1\n00:00:01.234 --> 00:00:02.000\n[Speaker 0]: 3,000 &lt; 4,000 &amp; rising\n"
+        "42\n00:00:07,000 --&gt; 00:00:08,000\n\n2\n00:00:03.000 --> 00:00:04.000\n[Speaker 0]: Hi\n"
+    )
+
+
+@pytest.mark.parametrize("start,end", [(1, 1), (2, 1), (0, None), (3000.1, 3000.4)])
+def test_invalid_webvtt_interval_fails_the_request(start, end):
+    response = _paraformer_vtt_response([{"start": start, "end": end, "text": "spoken"}])
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("payload", [
+    {"text": "spoken"}, "spoken", "1\n00:00:01,000 --> 00:00:01,000\nspoken",
+    "1\n00:00:80,000 --> 00:00:90,000\nspoken",
+])
+def test_webvtt_rejects_unrenderable_model_output(payload):
+    service = _make_mock_service(EngineCapabilities(timestamp=True), payload)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+                               data={"response_format": "vtt"})
+    assert response.status_code == 422
+
+
+def test_webvtt_orders_overlapping_speakers_by_start_time():
+    response = _paraformer_vtt_response([
+        {"start": 2000, "end": 4000, "text": "second", "spk": 1},
+        {"start": 1000, "end": 3000, "text": "first", "spk": 0},
+    ])
+    assert response.status_code == 200
+    assert response.text == ("WEBVTT\n\n2\n00:00:01.000 --> 00:00:03.000\n[Speaker 0]: first\n\n"
+                             "1\n00:00:02.000 --> 00:00:04.000\n[Speaker 1]: second\n")

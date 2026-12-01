@@ -10,6 +10,7 @@ from src.config import (
     DEEPGRAM_TOTAL_TIMEOUT_SEC,
     MAX_UPLOAD_SIZE_MB,
 )
+from src.core.base_engine import render_webvtt
 from src.core.remote_port import RemoteTranscriber, RemoteTranscript, RemoteTranscriptionError
 from src.services.execution import TranscriptionResult
 from src.services.worker_session import finish_cleanup
@@ -50,8 +51,8 @@ class RemoteSession:
             raise RemoteTranscriptionError(503, reason)
         if params.get("language") not in {"en", "zh"}:
             raise RemoteTranscriptionError(400, "Deepgram requires explicit language=en or language=zh; auto/multi modes are not enabled.")
-        if params.get("output_format", "json") not in {"json", "txt", "srt"}:
-            raise RemoteTranscriptionError(400, "Deepgram supports json, txt/text, and srt output only.")
+        if params.get("output_format", "json") not in {"json", "txt", "srt", "vtt"}:
+            raise RemoteTranscriptionError(400, "Deepgram supports json, txt/text, srt, and vtt output only.")
         if size > min(_GATEWAY_CEILING, MAX_UPLOAD_SIZE_MB * 1024 * 1024):
             raise RemoteTranscriptionError(413, "Deepgram upload exceeds gateway size limit (at most 200 MiB).")
         if size <= 0 or Path(filename).suffix.lower() not in _AUDIO_EXTENSIONS:
@@ -102,6 +103,8 @@ class RemoteSession:
 
 
 def render_remote(result: RemoteTranscript, output_format: object, with_timestamp: bool = False) -> TranscriptionResult:
+    if output_format == "vtt":
+        return render_webvtt((s.start, s.end, f"[{s.speaker}]: {s.text}") for s in result.segments)
     if output_format == "srt":
         return "\n\n".join(
             f"{i}\n{_srt_time(s.start)} --> {_srt_time(s.end)}\n[{s.speaker}]: {s.text}"

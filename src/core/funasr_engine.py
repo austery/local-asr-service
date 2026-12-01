@@ -2,6 +2,7 @@ import gc
 import importlib
 import inspect
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 import torch
 from funasr import AutoModel
 
-from src.core.base_engine import EngineCapabilities
+from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
 
 _log = logging.getLogger(__name__)
 
@@ -334,6 +335,9 @@ class FunASREngine:
         elif self.device == "cuda":
             torch.cuda.empty_cache()
 
+        if output_format == "vtt":
+            return self._format_as_webvtt(text, sentence_info)
+
         # 兜底：如果模型没返回分句信息，直接返回全文
         if not sentence_info:
             if output_format == "json":
@@ -341,15 +345,27 @@ class FunASREngine:
             return text
 
         # 根据 output_format 格式化输出
-        if output_format == "json":
-            return self._format_as_json(text, sentence_info)
-        elif output_format == "txt":
+        if output_format == "txt":
             return self._format_as_txt(sentence_info, with_timestamp)
-        elif output_format == "srt":
+        if output_format == "srt":
             return self._format_as_srt(sentence_info)
 
         # 默认返回 JSON
         return self._format_as_json(text, sentence_info)
+
+    @staticmethod
+    def _format_as_webvtt(text: str, sentence_info: list[dict]) -> str:
+        if text.strip() and not sentence_info:
+            raise TranscriptionOutputError("Model returned speech without subtitle timestamps.")
+        cues = []
+        for sentence in sentence_info:
+            start, end = sentence.get("start"), sentence.get("end")
+            if type(start) not in (int, float) or type(end) not in (int, float):
+                raise TranscriptionOutputError("Model returned incomplete subtitle timestamps.")
+            speaker = sentence.get("spk", 0)
+            payload = sentence.get("text", "")
+            cues.append((start / 1000, end / 1000, f"[Speaker {speaker}]: {payload}"))
+        return render_webvtt(cues)
 
     def _format_as_json(self, text: str, sentence_info: list[dict]) -> dict:
         """
@@ -365,19 +381,12 @@ class FunASREngine:
             }
             for info in sentence_info
         ]
-        duration = max(
-            (
-                segment["end"]
-                for segment in segments
-                if isinstance(segment.get("end"), int | float)
-            ),
-            default=0.0,
-        )
-        return {"text": text, "segments": segments, "duration": duration}
+        # FunASR supplies sentence endpoints. Trailing silence can extend past the last sentence.
+        return {"text": text, "segments": segments}
 
     @staticmethod
     def _ms_to_seconds(value: object) -> float:
-        if isinstance(value, int | float) and not isinstance(value, bool):
+        if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
             return round(float(value) / 1000.0, 3)
         return 0.0
 

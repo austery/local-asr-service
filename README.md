@@ -180,7 +180,7 @@ curl http://localhost:50700/v1/audio/transcriptions \
 |-----------|---------|-------------|
 | `file` | required | Audio file (wav, mp3, m4a, flac, ogg, webm) |
 | `output_format` | `json` | Output: `json`, `txt`, `srt` |
-| `response_format` | — | OpenAI alias: `verbose_json`, `text`, `vtt` |
+| `response_format` | — | `verbose_json` returns structured JSON. `text` keeps the JSON envelope. `srt` and `vtt` return subtitle documents. |
 | `with_timestamp` | `false` | Prepend `[MM:SS]` to each line in txt mode |
 | `language` | `auto` | Language code such as `zh` or `en`. Deepgram requires explicit `en` or `zh`. |
 | `model` | — | Alias or full model path. Omit to keep current model. |
@@ -241,7 +241,6 @@ MODEL_IDLE_TIMEOUT_SEC=60     # Worker auto-terminates after idle period (0 = di
 MAX_AUDIO_DURATION_MINUTES=50   # Auto-chunk audio longer than this
 SILENCE_THRESHOLD_SEC=0.5
 SILENCE_NOISE_DB=-30dB
-CHUNK_OVERLAP_SECONDS=15
 ```
 
 Copy `.env.example` to `.env` to persist settings.

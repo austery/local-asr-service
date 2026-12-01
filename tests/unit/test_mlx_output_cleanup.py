@@ -47,7 +47,6 @@ def test_request_owned_exports_are_cleaned_without_touching_cwd(
         patch("src.core.mlx_engine.AudioChunkingService") as chunking,
         patch("src.core.mlx_engine.generate_transcription", side_effect=generate),
     ):
-        chunking.return_value.process_audio.return_value = [str(chunk) for chunk in chunks]
         chunking.return_value.process_audio_with_offsets.return_value = [
             AudioChunk(str(chunks[0]), 0.0),
             AudioChunk(str(chunks[1]), 30.0),
@@ -59,12 +58,19 @@ def test_request_owned_exports_are_cleaned_without_touching_cwd(
                 engine.transcribe_file(str(upload), output_format=output_format)
         else:
             result = engine.transcribe_file(str(upload), output_format=output_format)
-            if output_format in ("srt", "vtt"):
+            if output_format == "vtt":
+                assert result == (
+                    "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\nspeech\n\n"
+                    "2\n00:00:30.000 --> 00:00:31.000\nspeech\n"
+                )
+            elif output_format == "srt":
                 assert result == (
                     "1\n00:00:00,000 --> 00:00:01,000\nspeech\n\n"
                     "2\n00:00:30,000 --> 00:00:31,000\nspeech\n\n"
                 )
             else:
+                if isinstance(result, dict):
+                    assert result["segments"][1]["start"] == 30.0
                 assert (result["text"] if isinstance(result, dict) else result) == "speech speech"
 
     assert len(exports) == 2

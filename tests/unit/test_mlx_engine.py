@@ -116,7 +116,7 @@ class TestMlxAudioEngine:
         """Mock AudioChunkingService"""
         with patch("src.core.mlx_engine.AudioChunkingService") as mock:
             mock_instance = MagicMock()
-            mock_instance.process_audio = MagicMock(return_value=["test.wav"])
+            mock_instance.process_audio_with_offsets = MagicMock(return_value=[AudioChunk("test.wav", 0.0)])
             mock.return_value = mock_instance
             yield mock
 
@@ -199,8 +199,8 @@ class TestMlxAudioEngine:
         mock_load_model.return_value = mock_model
 
         # Mock chunking service 返回单个文件（无切片）
-        mock_chunking_service.return_value.process_audio = MagicMock(
-            return_value=["test.wav"]
+        mock_chunking_service.return_value.process_audio_with_offsets = MagicMock(
+            return_value=[AudioChunk("test.wav", 0.0)]
         )
 
         mock_result = MagicMock()
@@ -237,8 +237,8 @@ class TestMlxAudioEngine:
         mock_load_model.return_value = mock_model
 
         # Mock chunking service 返回3个切片
-        mock_chunking_service.return_value.process_audio = MagicMock(
-            return_value=["chunk_0.wav", "chunk_1.wav", "chunk_2.wav"]
+        mock_chunking_service.return_value.process_audio_with_offsets = MagicMock(
+            return_value=[AudioChunk(f"chunk_{i}.wav", float(i)) for i in range(3)]
         )
 
         # Mock 每个切片的转录结果
@@ -269,7 +269,7 @@ class TestMlxAudioEngine:
 
         mock_model = MagicMock()
         mock_load_model.return_value = mock_model
-        mock_chunking_service.return_value.process_audio = MagicMock(return_value=["test.wav"])
+        mock_chunking_service.return_value.process_audio_with_offsets = MagicMock(return_value=[AudioChunk("test.wav", 0.0)])
 
         mock_result = MagicMock()
         mock_result.text = "Auto language"
@@ -326,8 +326,8 @@ class TestMlxAudioEngine:
         mock_model = MagicMock()
         mock_load_model.return_value = mock_model
 
-        mock_chunking_service.return_value.process_audio = MagicMock(
-            return_value=["test.wav"]
+        mock_chunking_service.return_value.process_audio_with_offsets = MagicMock(
+            return_value=[AudioChunk("test.wav", 0.0)]
         )
 
         mock_result = MagicMock()
@@ -358,7 +358,7 @@ class TestMlxAudioEngine:
 
         mock_model = MagicMock()
         mock_load_model.return_value = mock_model
-        mock_chunking_service.return_value.process_audio = MagicMock(return_value=["test.wav"])
+        mock_chunking_service.return_value.process_audio_with_offsets = MagicMock(return_value=[AudioChunk("test.wav", 0.0)])
 
         mock_result = MagicMock()
         mock_result.text = "Hello JSON"
@@ -556,10 +556,10 @@ class TestMlxAudioEngine:
         result = engine._merge_json_results([
             {"text": "first", "segments": [{"text": "first", "start": 2.0}]},
             {"text": "second", "segments": [{"text": "second", "start": 0.0, "end": 1.0}]},
-        ])
+        ], [AudioChunk("first.wav", 0.0), AudioChunk("second.wav", 17.0)])
 
-        assert result["segments"][1]["start"] == 2.0
-        assert result["segments"][1]["end"] == 3.0
+        assert result["segments"][1]["start"] == 17.0
+        assert result["segments"][1]["end"] == 18.0
 
     @pytest.mark.parametrize("text_value", ["", None])
     def test_result_to_dict_should_normalize_empty_text_values(
