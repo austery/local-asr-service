@@ -18,9 +18,10 @@ automatic routing" and the 400 status for long input below.
    `qwen3-asr` for every other English channel. Keep the current rules for
    other languages. Explicit user and channel selections keep priority.
    - Speaker evidence: the owner wants a dashboard setting on the channel that
-     says it has two or more speakers. Without that setting, decide in the
-     PureSubs PR whether the existing metadata pre-scout (`2` or `3+`) may
-     select MOSS; record the choice.
+     says it has two or more speakers. Without that setting, the existing
+     metadata pre-scout may select MOSS when it returns `2` or `3+` and the
+     language is resolved as English (owner decision, 2026-12-02). Unresolved
+     language never selects MOSS.
    - Today `selectLocalAsrModel` sends English multi-speaker audio to
      `qwen3-asr` ("no local diarizing model for these yet"). This rule changes.
 2. **Always send `model`.** Every request names its model. Do not rely on the
