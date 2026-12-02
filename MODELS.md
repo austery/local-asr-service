@@ -94,8 +94,10 @@ Startup configuration rejects both MOSS identifiers.
   If the alarm fires, the worker exits and its pending jobs fail.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text and SRT also carry the speaker labels. Detectable incomplete output,
-  invalid timestamps or speaker data, and uncovered spans over 10 seconds
-  return HTTP 422. Long silence can trigger the same coverage check.
+  invalid timestamps or speaker data, an exhausted token budget, and an
+  uncovered tail over 30 seconds return HTTP 422. Silence at the start or in
+  the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule
+  rejected 10 of 12 real benchmark outputs whose gaps were silence).
 
 See the [original adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md)
 and the [duration evaluation](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md).

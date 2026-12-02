@@ -1,17 +1,24 @@
 """Validate upstream MOSS output and normalize public text/speaker fields.
 
-No model inference or speaker reconciliation lives here. Gap rejection is a
-conservative continuous-speech contract, not a detector of every missing word.
+No model inference or speaker reconciliation lives here. Interior gaps are
+allowed because real recordings contain silence; the long-form English benchmark
+found gaps of up to about 50 seconds that were silence in the human reference.
+Truncation is detected by the token cap and by an uncovered tail.
 """
 
+import logging
 import math
 import re
 from dataclasses import dataclass
 
+logger = logging.getLogger(__name__)
+
 _SEGMENT_PATTERN = re.compile(
     r"\[(\d+(?:\.\d+)?)\]\[(S\d+)\](.*?)\[(\d+(?:\.\d+)?)\]", re.DOTALL
 )
-_MAX_GAP_SECONDS = 10.0
+# The benchmark's largest legitimate uncovered tail was 16.5 s (AMI IS1009a).
+_MAX_TAIL_SECONDS = 30.0
+_LOGGED_GAP_SECONDS = 10.0
 _ENDPOINT_TOLERANCE_SECONDS = 0.25
 
 
@@ -67,15 +74,19 @@ def _validate_raw_text(raw: object, segments: list[_Segment], duration: float) -
 def _validate_coverage(segments: list[_Segment], duration: float) -> None:
     covered_until = 0.0
     previous_start = 0.0
+    longest_gap = 0.0
     for segment in segments:
         if segment.start < previous_start:
             raise ValueError("MOSS produced unordered timestamps.")
-        if segment.start - covered_until > _MAX_GAP_SECONDS:
-            raise ValueError("MOSS output has an uncovered span over 10 seconds; use a shorter recording.")
+        longest_gap = max(longest_gap, segment.start - covered_until)
         previous_start = segment.start
         covered_until = max(covered_until, segment.end)
-    if duration - covered_until > _MAX_GAP_SECONDS:
-        raise ValueError("MOSS output leaves an uncovered tail over 10 seconds; use a shorter recording.")
+    if duration - covered_until > _MAX_TAIL_SECONDS:
+        raise ValueError(
+            "MOSS output leaves an uncovered tail over 30 seconds; it may have stopped early."
+        )
+    if longest_gap > _LOGGED_GAP_SECONDS:
+        logger.info("MOSS output has an uncovered interior span of %.1f s.", longest_gap)
 
 
 def normalize_moss_output(result: object, duration: float, max_tokens: int) -> dict[str, object]:
