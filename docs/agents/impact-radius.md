@@ -197,15 +197,13 @@ experiment records remain. See the [historical Apple Speech containment draft](c
 | Radius | In this repository |
 | --- | --- |
 | **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default, and the home of the FunASR CIF timestamp patch. |
+| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` (`qwen3-asr`, a stored PureSubs channel preference). MLX jobs run on the shared resident worker, which has no per-job deadline, so a hang, a repetition loop or a memory spike in one MLX job blocks queued jobs for every alias, including the default `paraformer`. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` runs there too (SenseVoice only) and is a Structure path |
 | **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures, helpers, configuration and baselines unchanged (see the offline test-only lane in `AGENTS.md`). `.env.example`, which no code reads. `docs/_archive/` and the `docs/plans/` files that no other document cites as a contract, design, scope, roadmap, decision or acceptance record (check with `rg <file name>` before relying on this). Documentation that states no rule: typo or link fixes in `README.md`, and `MODELS.md` prose that names no alias (`tests/unit/test_architecture_fitness.py` reads `MODELS.md`) |
 
 Other paths still marked **Unknown**:
 
-- `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` (Qwen3-ASR). Missing evidence: a per-job timeout or proof that a hang
-  or memory spike in one MLX model cannot block other aliases. `qwen3-asr` is
-  also a stored PureSubs channel preference.
 - The retired decoupled-diarization modules: `src/core/diarization_registry.py`,
   `src/core/alignment_registry.py`, `src/core/pipeline_registry.py`,
   `src/core/mlx_sortformer_diarizer.py`, `src/core/mlx_qwen_forced_aligner.py`,
@@ -406,7 +404,7 @@ no engine is a controlled Branch yet. The work splits like this:
    even when the allowlist drops the field, so this is wrong-but-green: attach an
    HTTP request against an isolated service instance. Owner decision before
    merge, with the PureSubs impact statement.
-3. **Structure, Unknown and wrong-but-green ticket.** Fill the field in
+3. **Structure, Trunk and wrong-but-green ticket.** Fill the field in
    `src/core/mlx_engine.py` (a Structure path) for one MLX model, with a
    real-model run on a long clip. Owner decision before merge.
 4. **Leaf ticket.** Add unit tests for the new field mapping within the offline
@@ -433,7 +431,7 @@ on 2026-11-29. Code-owned paths, which include `tests/unit/` and
 | 3 | Structure and verifier paths are checked by a rule the PR cannot change | Holds in configuration | The 2026-11-22 settings showed `require_code_owner_review: true` and stale-review dismissal on push. `.github/` and `docs/agents/` are covered. CODEOWNERS now also covers `scripts/check_doc_links.py`, `src/workers/__init__.py` (via `/src/workers/`) and `.gitignore` |
 | 4 | Engine containment exists | Does not hold | The service awaits the resident job Future with no general deadline. See the Radius section for the code paths |
 | 5 | The acceptance harness is reproducible from the repository | Does not hold | `pr-reviews/` is Git-ignored (`.gitignore`). The A/B scripts and approved clip hashes needed to reproduce the run are outside the tracked repository |
-| 6 | The Unknown paths above are resolved | Does not hold | The MLX paths depend on item 4. The retired paths still lack runtime evidence about external job producers. The other Unknown paths remain listed in the Radius section |
+| 6 | The Unknown paths above are resolved | Does not hold | The MLX paths are classified Trunk until item 4 holds. The retired paths still lack runtime evidence about external job producers. The other Unknown paths remain listed in the Radius section |
 
 What this means for the classes in "Review depth":
 
