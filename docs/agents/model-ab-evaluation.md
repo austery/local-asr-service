@@ -75,7 +75,9 @@ runtime change. For upstream runtime and weight upgrades, use
   tree. Record peak MLX allocation separately where applicable. Record units
   and any warmup included in the peaks.
 - Check output errors, repetition, timestamp bounds, token caps, and coverage.
-  Listen to changed ranges, handoffs, and the tail. Record timestamps and the
+  Listen to changed ranges, handoffs, and the tail. Start each listening
+  clip at least 5 s before the first compared segment, so a clip does not cut
+  a sentence that one model times earlier than the other. Record timestamps and the
   listening decision without copying private transcript text.
 
 ## 5. Save evidence and record the decision
