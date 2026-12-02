@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Restore `moss-transcribe-diarize` for explicit English multi-speaker requests.
+  Use the fixed prompt from the long-form benchmark. Reject uploads over
+  30 minutes with HTTP 422 before worker startup or enqueue. Keep MOSS per
+  request and reject passthrough while it is the current model.
 - Return timed SRT and WebVTT cues. Use source sample boundaries for MLX
   subtitles and structured JSON. Bounded fallback windows no longer overlap.
   The old `CHUNK_OVERLAP_SECONDS` setting has no effect. See the
@@ -11,11 +15,10 @@ This file separates merged runtime changes from work that has not yet landed.
 - Report unknown duration as null. Preserve a measured zero and keep the
   existing JSON envelope for text requests. Paraformer sentence endpoints stay
   in the segments. They do not supply the recording duration.
-- Retire MOSS from the registry and resident worker. Retire the Apple Speech
-  HTTP entry and remove its gateway-side process and queue code. Both aliases
-  and both full IDs return HTTP 400 before submission and fail as startup
-  `MODEL_ID` values. Keep the standalone Swift CLI, its fixture, and the
-  experiment and evaluation records.
+- PR #107 retired MOSS and the Apple Speech HTTP entry. It removed the Apple
+  Speech gateway process and queue code. The Apple Speech alias and full ID
+  still return HTTP 400 before submission and fail as startup `MODEL_ID` values.
+  Keep the standalone Swift CLI, its fixture, and the experiment records.
 
 - Prepare mlx-audio 0.6.8 with MLX and MLX-Metal 0.32.5. Qwen and MOSS passed
   the real-audio comparisons. In the Qwen trial, a fresh process took longer to

@@ -29,6 +29,10 @@ class TranscriptionInputError(ValueError):
     """Input falls outside an engine's supported operating scope."""
 
 
+class TranscriptionDurationError(TranscriptionInputError):
+    """A recording's duration falls outside an engine's supported range."""
+
+
 class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
 

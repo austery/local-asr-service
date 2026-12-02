@@ -33,11 +33,12 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 43 modules, including 34 unit-test modules. The initial inventory
-added the upstream surface canary, two guards, and the graph report test. Four integration
-modules and the concurrency module were manual until the same change moved
-them into CI. They were audited first: each uses fakes or in-process clients,
-loads no model and needs no network. See [Evidence records](#evidence-records).
+The suite has 48 modules, including 39 unit-test modules. The initial
+inventory added the upstream surface canary, two guards, and the graph report
+test. Four integration modules and the concurrency module were manual until
+the same change moved them into CI. The audit confirmed that each uses fakes
+or in-process clients, loads no model and needs no network. See
+[Evidence records](#evidence-records).
 
 | Module | Lane or reason for manual execution |
 | --- | --- |
@@ -65,21 +66,26 @@ loads no model and needs no network. See [Evidence records](#evidence-records).
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_timestamp_patch.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
+| `tests/unit/test_longform_offline_tools.py` | CI unit |
+| `tests/unit/test_longform_word_scoring.py` | CI unit |
 | `tests/unit/test_mlx_engine.py` | CI unit |
 | `tests/unit/test_mlx_output_cleanup.py` | CI unit |
 | `tests/unit/test_mlx_qwen_forced_aligner.py` | CI unit |
 | `tests/unit/test_mlx_sortformer_diarizer.py` | CI unit |
 | `tests/unit/test_model_registry.py` | CI unit |
+| `tests/unit/test_moss_engine.py` | CI unit. Stubs MLX generation and loading. Checks the pinned revision, English prompt, output validation, and worker alarm. |
 | `tests/unit/test_openapi_descriptions.py` | CI unit |
 | `tests/unit/test_phase3_evaluation.py` | CI unit. Exercises the historical benchmark harness with fake responses. |
 | `tests/unit/test_pipeline_chunking.py` | CI unit |
 | `tests/unit/test_pipeline_registry.py` | CI unit |
+| `tests/unit/test_private_longform.py` | CI unit |
 | `tests/unit/test_security.py` | CI unit |
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
 | `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
+| `tests/unit/test_youtube_word_scoring.py` | CI unit |
 | `tests/unit/test_upstream_surface.py` | CI unit by path, with one Mac-only case. It checks installed FunASR and MLX call signatures without inference. `test_mlx_call_signatures_from_source` reads the installed `mlx_audio` source with `ast` and binds the service's arguments, so Linux CI catches renamed symbols, moved re-exports and changed parameters without loading the native MLX library. `test_mlx_call_signatures` imports the real modules in a subprocess and skips unless the host is Darwin arm64. Run it on the owner's Mac for mlx-audio or mlx upgrades (SPEC-010 §5a). |
 | `tests/integration/test_guard_cors.py` | CI integration. Uses in-process ASGI to check preflight on the production app. |
 | `tests/unit/test_guard_model_alias.py` | CI unit. Pins the model ID for the stored `sensevoice-small` alias. |
@@ -102,7 +108,12 @@ separately from guard removal.
 | Complexity, nesting, and suppression limits (`pyproject.toml:61-67,72-106`, `tests/unit/test_architecture_fitness.py:317-374`) | `tests/unit/test_architecture_fitness.py::test_src_functions_max_nesting_depth`, `tests/unit/test_architecture_fitness.py::test_ruff_complexity_suppression_allowlist`, `tests/unit/test_architecture_fitness.py::test_max_block_depth_elif_vs_else_if` | No |
 | Documented aliases, registered defaults, gated experiments, and transcription-only gateway jobs (`tests/unit/test_architecture_fitness.py:137-295,416`, `src/services/transcription.py`) | `tests/unit/test_architecture_fitness.py::test_models_md_documents_all_aliases`, `tests/unit/test_architecture_fitness.py::test_config_defaults_do_not_point_to_pipeline_profiles`, `tests/unit/test_architecture_fitness.py::test_pipeline_profiles_declare_requestable_explicitly`, `tests/unit/test_architecture_fitness.py::test_engine_adapters_and_diarization_are_gated`, `tests/unit/test_architecture_fitness.py::test_gateway_only_submits_transcription_jobs` | Yes for default model membership (Paraformer and Qwen ID changes, [round 2 G4](#round-2)). No for the other rules. |
 | Retired Qwen–Sortformer profile and probe (`src/core/pipeline_registry.py:17-29`, `scripts/probe_qwen3_sortformer_longform.py:8-18`) | `tests/unit/test_pipeline_registry.py::test_should_reject_retired_qwen3_sortformer_profile`, `tests/unit/test_pipeline_registry.py::test_retired_probe_exits_before_reading_media_or_writing_output` | No |
-| Retired MOSS and Apple Speech HTTP entries and startup IDs (`src/core/model_registry.py`, `src/api/routes.py`, `src/main.py`) | `tests/integration/test_request_execution.py::test_retired_models_cannot_interrupt_in_flight_paraformer`, `tests/integration/test_model_api.py::test_retired_model_id_fails_startup_before_constructing_service` | Yes for HTTP rejection. Reinstating the MOSS registry entry made both MOSS identifiers return 200 and terminated the held Paraformer job. Restoring the registry made the test pass. |
+| Retired Apple Speech HTTP entry and startup ID (`src/core/model_registry.py`, `src/api/routes.py`, `src/main.py`) | `tests/integration/test_request_execution.py::test_retired_models_cannot_interrupt_in_flight_paraformer`, `tests/integration/test_model_api.py::test_retired_model_id_fails_startup_before_constructing_service` | No for Apple Speech in isolation. |
+| Explicit MOSS selection and pre-enqueue language, format, and 30-minute limit (`src/main.py`, `src/services/execution.py`, `src/services/transcription.py`) | `tests/integration/test_model_api.py::test_moss_cannot_be_configured_as_startup_model`, `tests/integration/test_model_api.py::test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded`, `tests/integration/test_model_api.py::test_moss_capability_rejection_precedes_worker_start`, `tests/integration/test_request_execution.py::test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer` | Yes. Removing each check caused its startup or HTTP tests to fail. |
+| Passthrough recovery after a MOSS worker exits (`src/services/transcription.py`) | `tests/integration/test_request_execution.py::test_passthrough_starts_configured_model_after_moss_exit` | Yes. Before the fix, all four cases returned HTTP 400. |
+| MOSS duration probe rejection before worker startup or switching (`src/services/execution.py`, `src/adapters/media_probe.py`) | `tests/integration/test_model_api.py::test_moss_probe_failure_returns_400_before_worker_start`, `tests/integration/test_request_execution.py::test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer` | Yes. Before the fix, unreadable audio, `N/A` duration, and probe timeout returned HTTP 500. |
+| Cancelled MOSS requests keep the upload until the probe finishes (`src/services/transcription.py`) | `tests/integration/test_request_execution.py::test_cancelled_moss_probe_finishes_before_upload_cleanup` | Yes. Replacing `finish_cleanup` with a bare await deleted the upload while the probe was blocked. Restoring the wrapper passed. |
+| MOSS prompt, coverage, output completeness, and worker inference alarm (`src/core/mlx_engine.py`, `src/adapters/moss_output.py`, `src/workers/model_worker.py`) | `tests/unit/test_moss_engine.py::test_sends_the_benchmark_english_prompt`, `tests/unit/test_moss_engine.py::test_rejects_large_uncovered_spans`, `tests/unit/test_moss_engine.py::test_rejects_malformed_output_and_recovers_on_next_call`, `tests/unit/test_moss_engine.py::test_moss_deadline_terminates_only_its_subprocess`, `tests/unit/test_moss_engine.py::test_completed_moss_call_cancels_the_alarm` | Yes for prompt forwarding, raw text completeness, coverage, and alarm activation. |
 | Maintained Markdown link validation (`scripts/check_doc_links.py:123-159,179-205`) | `tests/unit/test_check_doc_links.py::test_missing_target_is_reported_with_line`, `tests/unit/test_check_doc_links.py::test_absolute_and_file_links_fail_even_when_target_exists`, `tests/unit/test_check_doc_links.py::test_link_leaving_repository_fails`, `tests/unit/test_check_doc_links.py::test_repository_scan_uses_tracked_files_and_skips_archived_payloads` | No |
 | File type and size preflight before submission (`src/api/routes.py:244-278`) | `tests/unit/test_security.py::TestFileSizeLimit::test_file_size_exceeds_limit`, `tests/unit/test_security.py::TestMIMETypeValidation::test_invalid_mime_type_returns_415`, `tests/integration/test_security_integration.py::TestEndToEndSecurityFlow::test_blocked_by_file_size_limit` | No. Size is checked after multipart parsing. |
 | Browser origin filtering (`src/config.py:59-62`, `src/main.py:93-104`) | `tests/integration/test_security_integration.py::TestCORSConfiguration::test_cors_blocks_external_origin_by_default` uses a test app. `tests/integration/test_guard_cors.py::test_production_app_allows_configured_cors_preflight` covers production middleware registration. | Yes for production registration ([round 2 G3](#round-2)). The original suite passed with the middleware removed. The new CORS guard failed with HTTP 405. |

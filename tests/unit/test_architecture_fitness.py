@@ -246,11 +246,13 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
     allowed_adapters_files = {
         "__init__.py",
         "audio_chunking.py",
+        "media_probe.py",  # Bounded media calls shared by admission and chunking.
         "pipeline_chunking.py",
         "segment_alignment.py",
         "text.py",
         "deepgram_http.py",  # ADR-002: single-submit batch HTTP adapter.
         "deepgram_output.py",  # ADR-002: pure validation, no reconciliation.
+        "moss_output.py",  # ADR-002 bounded MOSS output validation.
     }
 
     current_adapters_files = {

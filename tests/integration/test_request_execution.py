@@ -1,10 +1,12 @@
 """Exercise HTTP and actual admission together with an event-controlled worker."""
 
 import asyncio
+import wave
 from contextlib import suppress
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -13,7 +15,7 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from src.api.routes import router
 from src.core.base_engine import TranscriptionInputError
-from src.core.model_registry import ModelSpec, lookup
+from src.core.model_registry import MOSS_MODEL_ALIAS, MOSS_MODEL_ID, ModelSpec, lookup
 from src.services.execution import ExecutionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerSession
@@ -86,9 +88,7 @@ def _app(service: TranscriptionService) -> FastAPI:
 @pytest.mark.asyncio
 async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
     retired_models = (
-        "moss-transcribe-diarize",
         "apple-speech",
-        "OpenMOSS-Team/MOSS-Transcribe-Diarize",
         "apple-speech:speechTranscriber",
     )
     harness = WorkerHarness()
@@ -142,6 +142,178 @@ async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
             with suppress(asyncio.CancelledError):
                 await held
         await service.stop_worker()
+
+
+def _wav(duration_ms: int) -> bytes:
+    audio = BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 1, 1000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x80" * duration_ms)
+    return audio.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer() -> None:
+    """Regression for the PR #107 audit: a rejected MOSS request must not switch the model."""
+    rejected = {
+        "over 30 minutes": ({"language": "en", "response_format": "verbose_json"}, _wav(1_800_001), 422),
+        "unreadable audio": ({"language": "en", "response_format": "verbose_json"}, b"bad audio", 400),
+        "non-English": ({"language": "auto", "response_format": "verbose_json"}, _wav(1_000), 400),
+        "unsupported format": ({"language": "en", "response_format": "vtt"}, _wav(1_000), 400),
+    }
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        if harness.transports:
+            transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, {"text": "unexpected switch"}))
+
+    harness.configure = configure
+    spec = lookup("paraformer")
+    service = harness.service(spec)
+    await service.start_worker()
+    held: asyncio.Task[Response] | None = None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            held = asyncio.create_task(client.post(
+                "/v1/audio/transcriptions", data={"model": "paraformer", "language": "auto"},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            ))
+            transport = await harness.next_transport()
+            job = await transport.next_job()
+
+            for name, (data, audio, status) in rejected.items():
+                response = await asyncio.wait_for(client.post(
+                    "/v1/audio/transcriptions", data={"model": "moss-transcribe-diarize", **data},
+                    files={"file": ("conversation.wav", audio, "audio/wav")},
+                ), timeout=5)
+                assert response.status_code == status, name
+
+            assert harness.transports == [transport]
+            assert transport.running and not transport.closed
+            assert transport.jobs.empty()
+            assert not held.done()
+
+            transport.messages.put(("RESULT", job.uid, {"text": "held result"}))
+            response = await asyncio.wait_for(held, timeout=1)
+            assert response.status_code == 200
+            assert response.json()["model"] == "paraformer"
+            assert service.current_model_spec == spec
+    finally:
+        if held is not None:
+            held.cancel()
+            with suppress(asyncio.CancelledError):
+                await held
+        await service.stop_worker()
+
+
+@pytest.mark.parametrize(
+    ("model", "idle_exit", "startup_alias"),
+    [
+        (None, True, None),
+        ("", True, "qwen3-asr"),
+        ("whisper-1", True, "qwen3-asr"),
+        ("whisper-1", False, "qwen3-asr"),
+    ],
+)
+async def test_passthrough_starts_configured_model_after_moss_exit(
+    model: str | None, idle_exit: bool, startup_alias: str | None,
+) -> None:
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, {"text": "result"}))
+
+    harness.configure = configure
+    startup_spec = lookup(startup_alias) if startup_alias is not None else None
+    startup_id = startup_spec.model_id if startup_spec is not None else "custom-startup-model"
+    engine_type = startup_spec.engine_type if startup_spec is not None else "funasr"
+    service = TranscriptionService(
+        engine_type, startup_id, initial_model_spec=startup_spec,
+        worker_session=WorkerSession(harness.factory),
+    )
+    await service.start_worker()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            response = await asyncio.wait_for(client.post(
+                "/v1/audio/transcriptions", data={"model": MOSS_MODEL_ALIAS, "language": "en"},
+                files={"file": ("request.wav", _wav(1_000), "audio/wav")},
+            ), timeout=5)
+            assert response.status_code == 200
+            [moss_transport] = harness.transports
+            assert moss_transport.config.model_id == MOSS_MODEL_ID
+            assert service.model_loaded
+
+            if idle_exit:
+                moss_transport.messages.put(("IDLE_EXIT", None))
+            else:
+                moss_transport.running = False
+            async with asyncio.timeout(2):
+                while service.model_loaded:
+                    await asyncio.sleep(0.01)
+            assert service.current_model_spec == lookup(MOSS_MODEL_ALIAS)
+
+            data = {} if model is None else {"model": model}
+            response = await asyncio.wait_for(client.post(
+                "/v1/audio/transcriptions", data=data,
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            ), timeout=2)
+            assert response.status_code == 200
+            assert response.json()["model"] == (startup_alias or startup_id)
+            _, startup_transport = harness.transports
+            assert moss_transport.closed
+            assert startup_transport.config.model_id == startup_id
+            assert startup_transport.config.engine_type == engine_type
+            assert service.current_model_spec == startup_spec
+    finally:
+        await service.stop_worker()
+
+
+async def test_cancelled_moss_probe_finishes_before_upload_cleanup() -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    loop = asyncio.get_running_loop()
+    probe_started: asyncio.Future[Path] = loop.create_future()
+    release_probe = Event()
+    probe_finished = asyncio.Event()
+    audio = b"probe input"
+
+    def probe(audio_path: str) -> float:
+        upload = Path(audio_path)
+        loop.call_soon_threadsafe(probe_started.set_result, upload)
+        try:
+            assert release_probe.wait(timeout=5)
+            assert upload.read_bytes() == audio
+            return 1.0
+        finally:
+            loop.call_soon_threadsafe(probe_finished.set)
+
+    with patch("src.services.execution.probe_audio_duration", side_effect=probe):
+        request = asyncio.create_task(service.submit(
+            UploadFile(file=BytesIO(audio), filename="request.wav"),
+            {"language": "en"}, "cancelled-probe", lookup(MOSS_MODEL_ALIAS),
+        ))
+        try:
+            upload = await asyncio.wait_for(asyncio.shield(probe_started), timeout=2)
+            request.cancel()
+            await asyncio.sleep(0)
+            assert upload.exists()
+            assert not request.done()
+
+            release_probe.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(request, timeout=2)
+            assert probe_finished.is_set()
+            assert not upload.parent.exists()
+            assert service.queue_size == 0
+            assert harness.transports == []
+        finally:
+            release_probe.set()
+            request.cancel()
+            with suppress(asyncio.CancelledError):
+                await request
+            if probe_started.done():
+                await asyncio.wait_for(probe_finished.wait(), timeout=2)
+            await service.stop_worker()
 
 
 async def _switch_and_request(
