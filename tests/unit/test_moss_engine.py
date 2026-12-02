@@ -158,6 +158,24 @@ def test_accepts_interior_silence(runtime: _Runtime, placement: str) -> None:
     assert result["text"] == "Hello. Hi."
 
 
+def test_logs_every_long_interior_gap(caplog: pytest.LogCaptureFixture) -> None:
+    from types import SimpleNamespace
+
+    from src.adapters.moss_output import normalize_moss_output
+
+    raw = "[0.00][S01]A.[1.00] [21.00][S02]B.[22.00] [62.00][S01]C.[63.00]"
+    segments = [
+        {"speaker_id": "S01", "start": 0.0, "end": 1.0, "text": "[S01]A."},
+        {"speaker_id": "S02", "start": 21.0, "end": 22.0, "text": "[S02]B."},
+        {"speaker_id": "S01", "start": 62.0, "end": 63.0, "text": "[S01]C."},
+    ]
+    result = SimpleNamespace(text=raw, segments=segments, generation_tokens=10)
+    with caplog.at_level("INFO", logger="src.adapters.moss_output"):
+        normalize_moss_output(result, 63.0, 32768)
+    assert "2 uncovered interior spans" in caplog.text
+    assert "longest 40.0 s" in caplog.text
+
+
 @pytest.mark.parametrize(("duration", "rejected"), [(22.0, False), (32.0, False), (32.5, True)])
 def test_rejects_only_a_long_uncovered_tail(runtime: _Runtime, duration: float, rejected: bool) -> None:
     engine, generate, chunker = runtime

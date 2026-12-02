@@ -74,19 +74,23 @@ def _validate_raw_text(raw: object, segments: list[_Segment], duration: float) -
 def _validate_coverage(segments: list[_Segment], duration: float) -> None:
     covered_until = 0.0
     previous_start = 0.0
-    longest_gap = 0.0
+    long_gaps: list[float] = []
     for segment in segments:
         if segment.start < previous_start:
             raise ValueError("MOSS produced unordered timestamps.")
-        longest_gap = max(longest_gap, segment.start - covered_until)
+        if segment.start - covered_until > _LOGGED_GAP_SECONDS:
+            long_gaps.append(segment.start - covered_until)
         previous_start = segment.start
         covered_until = max(covered_until, segment.end)
     if duration - covered_until > _MAX_TAIL_SECONDS:
         raise ValueError(
             "MOSS output leaves an uncovered tail over 30 seconds; it may have stopped early."
         )
-    if longest_gap > _LOGGED_GAP_SECONDS:
-        logger.info("MOSS output has an uncovered interior span of %.1f s.", longest_gap)
+    if long_gaps:
+        logger.info(
+            "MOSS output has %d uncovered interior spans over %.0f s (longest %.1f s).",
+            len(long_gaps), _LOGGED_GAP_SECONDS, max(long_gaps),
+        )
 
 
 def normalize_moss_output(result: object, duration: float, max_tokens: int) -> dict[str, object]:
