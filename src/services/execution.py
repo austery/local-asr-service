@@ -3,8 +3,19 @@
 from dataclasses import dataclass
 from typing import TypedDict
 
+from src.adapters.media_probe import (
+    AudioDurationProbeError,
+    AudioToolTimeoutError,
+    probe_audio_duration,
+)
 from src.core.base_engine import EngineCapabilities, TranscriptionInputError
-from src.core.model_registry import ModelSpec
+from src.core.model_registry import (
+    MOSS_MODEL_ALIAS,
+    MOSS_MODEL_ID,
+    ModelSpec,
+    validate_moss_duration,
+    validate_moss_request,
+)
 
 
 class TranscriptionResultDict(TypedDict, total=False):
@@ -41,8 +52,19 @@ class ExecutionPlan:
             capabilities=spec.capabilities if spec is not None else EngineCapabilities(),
         )
 
-    def validate(self, params: dict[str, object]) -> None:
-        output_format = params.get("output_format")
+    @property
+    def is_moss(self) -> bool:
+        model_id = self.spec.model_id if self.spec is not None else self.model
+        return model_id in (MOSS_MODEL_ID, MOSS_MODEL_ALIAS)
+
+    def validate(self, params: dict[str, object], *, explicit: bool = True) -> None:
+        output_format = params.get("output_format", "txt")
+        if self.is_moss:
+            if not explicit:
+                raise TranscriptionInputError(
+                    f"Select model={MOSS_MODEL_ALIAS} explicitly to use MOSS, or select another local model."
+                )
+            validate_moss_request(params.get("language"), output_format)
         if output_format in ("srt", "vtt") and not self.capabilities.timestamp:
             raise TranscriptionInputError(
                 f"{str(output_format).upper()} format requires timestamp support, but '{self.model}' "
@@ -53,3 +75,13 @@ class ExecutionPlan:
                 f"with_timestamp=true requires timestamp support, but '{self.model}' "
                 "does not produce timestamps."
             )
+
+    def validate_audio(self, audio_path: str) -> None:
+        """Check the MOSS upload before worker startup or enqueue."""
+        try:
+            duration = probe_audio_duration(audio_path)
+        except (AudioDurationProbeError, AudioToolTimeoutError) as exc:
+            raise TranscriptionInputError(
+                "Could not determine the MOSS upload duration. Provide readable audio with a known duration."
+            ) from exc
+        validate_moss_duration(duration)

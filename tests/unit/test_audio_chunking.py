@@ -17,19 +17,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.adapters import audio_chunking
-from src.adapters.audio_chunking import (
-    AudioChunkingService,
-    AudioToolTimeoutError,
-    SilenceInterval,
-)
+from src.adapters import media_probe
+from src.adapters.audio_chunking import AudioChunkingService, SilenceInterval
+from src.adapters.media_probe import AudioToolTimeoutError
 from src.adapters.pipeline_chunking import ChunkWindow
 
 
 @pytest.fixture
 def mock_ffmpeg():
     """Mock 所有 subprocess.run 调用"""
-    with patch("src.adapters.audio_chunking.subprocess.run") as mock:
+    with patch("src.adapters.media_probe.subprocess.run") as mock:
         # 默认让 ffmpeg/ffprobe 版本检查通过
         mock.return_value = MagicMock(
             stdout="", stderr="", returncode=0
@@ -507,7 +504,7 @@ class TestMediaTimeouts:
         ffprobe.chmod(0o700)
         monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
         monkeypatch.setenv("TEST_FFMPEG_PID_FILE", str(recorder))
-        monkeypatch.setattr(audio_chunking, "_FFMPEG_BASE_TIMEOUT_SECONDS", 0.5)
+        monkeypatch.setattr(media_probe, "_FFMPEG_BASE_TIMEOUT_SECONDS", 0.5)
 
         service = AudioChunkingService()
         source = tmp_path / "source.wav"

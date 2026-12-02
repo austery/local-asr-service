@@ -12,7 +12,11 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from src.config import MAX_UPLOAD_SIZE_MB
-from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError
+from src.core.base_engine import (
+    TranscriptionDurationError,
+    TranscriptionInputError,
+    TranscriptionOutputError,
+)
 from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
@@ -141,6 +145,8 @@ async def create_transcription(
             "You do not need an OpenAI-compatible client or an installed Whisper model. "
             "You can ignore this compatibility value when using Swagger. "
             "It does not select Whisper, download Whisper, or call OpenAI. "
+            "Select MOSS explicitly on each request, even when it is the current model. "
+            "Passthrough returns 400 while the MOSS worker is loaded and uses the startup model after it exits. "
             "For cloud transcription, explicitly select deepgram-nova-3-diarize, set "
             "language=en or zh and response_format=verbose_json. This does not switch "
             "the resident local model. The operator must enable DEEPGRAM_ENABLED=true "
@@ -152,7 +158,8 @@ async def create_transcription(
     language: str = Form(
         "auto",
         description=(
-            "Language code. Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
+            "Language code. MOSS requires explicit 'en'. "
+            "Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
             "is invalid and returns 400. "
             "'auto' is only supported by engines with language detection."
         ),
@@ -177,6 +184,10 @@ async def create_transcription(
       a listed alias.
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
+    - Pass `model=moss-transcribe-diarize` with `language=en` for English multi-speaker
+      recordings up to 30 minutes. Select MOSS explicitly on each request.
+      Passthrough returns 400 while the MOSS worker is loaded and uses the startup
+      model after it exits. Recordings over 30 minutes return 422.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
@@ -367,14 +378,18 @@ async def create_transcription(
     except RemoteTranscriptionError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from None
 
-    except TranscriptionOutputError as e:
+    except (TranscriptionDurationError, TranscriptionOutputError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
 
     except TranscriptionInputError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
 
     except WorkerRemoteError as e:
-        status = {"TranscriptionInputError": 400, "TranscriptionOutputError": 422}.get(e.exc_type_name)
+        status = {
+            "TranscriptionInputError": 400,
+            "TranscriptionOutputError": 422,
+            "TranscriptionDurationError": 422,
+        }.get(e.exc_type_name)
         if status is not None:
             raise HTTPException(status_code=status, detail=str(e)) from None
         logger.error(f"[{request_id}] Worker error: {e}", exc_info=True)

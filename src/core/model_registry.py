@@ -5,17 +5,27 @@ Maps user-facing aliases to full ModelSpecs (model_id + engine_type + capabiliti
 Single source of truth for all supported models.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
-from src.core.base_engine import EngineCapabilities
+from src.core.base_engine import (
+    EngineCapabilities,
+    TranscriptionDurationError,
+    TranscriptionInputError,
+)
 
 EngineType = Literal["funasr", "mlx", "deepgram"]
 QWEN3_ASR_MODEL_ID = "mlx-community/Qwen3-ASR-1.7B-8bit"
 QWEN3_ASR_MODEL_REVISION = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
+MOSS_MODEL_ALIAS = "moss-transcribe-diarize"
+MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
+MOSS_MODEL_REVISION = "704aa4a9c304e8520be88901e0d1960158ef5b15"
+MOSS_MAX_DURATION_SECONDS = 1800.0
 
 _MODEL_REVISIONS: dict[str, str] = {
     QWEN3_ASR_MODEL_ID: QWEN3_ASR_MODEL_REVISION,
+    MOSS_MODEL_ID: MOSS_MODEL_REVISION,
 }
 
 # OpenAI-compat placeholder values that mean "use the server's current model"
@@ -24,8 +34,6 @@ _OPENAI_PASSTHROUGH_VALUES: frozenset[str] = frozenset({"whisper-1", ""})
 
 
 _RETIRED_MODELS = frozenset({
-    "moss-transcribe-diarize",
-    "OpenMOSS-Team/MOSS-Transcribe-Diarize",
     "apple-speech",
     "apple-speech:speechTranscriber",
 })
@@ -72,6 +80,13 @@ _REGISTRY: dict[str, ModelSpec] = {
             capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=True),
         ),
         ModelSpec(
+            alias=MOSS_MODEL_ALIAS,
+            model_id=MOSS_MODEL_ID,
+            engine_type="mlx",
+            description="Opt-in English multi-speaker transcription via mlx-audio. Requires language=en and one recording of at most 30 minutes. Speaker labels are local to the recording.",
+            capabilities=EngineCapabilities(timestamp=True, diarization=True),
+        ),
+        ModelSpec(
             alias="sensevoice-small",
             model_id="iic/SenseVoiceSmall",
             engine_type="funasr",
@@ -89,6 +104,23 @@ _MODEL_ID_TO_ALIAS: dict[str, str] = {spec.model_id: spec.alias for spec in _REG
 def model_revision_for(model_id: str) -> str | None:
     """Return the pinned revision for an exact model ID, if configured."""
     return _MODEL_REVISIONS.get(model_id)
+
+
+def validate_moss_request(language: object, output_format: object) -> None:
+    if not isinstance(language, str) or language.strip().lower() not in (
+        "en", "en-us", "en_us", "eng", "english",
+    ):
+        raise TranscriptionInputError("MOSS requires explicit English input: language=en.")
+    if output_format not in ("json", "txt", "srt"):
+        raise TranscriptionInputError("MOSS supports json, text, and srt output formats.")
+
+
+def validate_moss_duration(duration: float) -> None:
+    if not math.isfinite(duration) or not 0 < duration <= MOSS_MAX_DURATION_SECONDS:
+        raise TranscriptionDurationError(
+            f"MOSS accepts recordings longer than 0 and at most "
+            f"{MOSS_MAX_DURATION_SECONDS:g} seconds (30 minutes)."
+        )
 
 
 def lookup(model: str) -> ModelSpec:
