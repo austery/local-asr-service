@@ -10,7 +10,7 @@ import math
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 try:
     from mlx_audio.stt.generate import generate_transcription
@@ -41,6 +41,13 @@ _MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
 
 # Conservative default for unknown MLX models
 _MLX_DEFAULT_CAPS = EngineCapabilities()
+
+# Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
+# characters. Every other file had a maximum repeated span of 969 or less.
+_MIN_LOOP_PERIOD = 8
+_MAX_LOOP_PERIOD = 400
+_MIN_LOOP_REPEATS = 10
+_MIN_LOOP_SPAN = 2_000
 
 _QWEN3_LANGUAGE_ALIASES: dict[str, str] = {
     "en": "English",
@@ -89,6 +96,52 @@ _QWEN3_SUPPORTED_LANGUAGES = frozenset({
     "Hungarian",
     "Macedonian",
 })
+
+
+class _RepetitionLoop(NamedTuple):
+    period: int
+    repeats: int
+    span: int
+
+
+def _find_repetition_loop(text: str) -> _RepetitionLoop | None:
+    """Find a contiguous periodic span after removing whitespace."""
+    text = "".join(text.split())
+    if len(text) < _MIN_LOOP_SPAN:
+        return None
+
+    for period in range(_MIN_LOOP_PERIOD, _MAX_LOOP_PERIOD + 1):
+        required_span = max(_MIN_LOOP_SPAN, _MIN_LOOP_REPEATS * period)
+        if len(text) < required_span:
+            break
+
+        # Every qualifying run of matches contains a full aligned probe.
+        # Compare probes as strings, then extend matching probes character by character.
+        probe_size = (required_span - period) // 2
+        limit = len(text) - period
+        for start in range(0, limit - probe_size + 1, probe_size):
+            end = start + probe_size
+            if not text.startswith(text[start:end], start + period):
+                continue
+
+            while start > 0 and text[start - 1] == text[start - 1 + period]:
+                start -= 1
+            while end < limit and text[end] == text[end + period]:
+                end += 1
+            span = end - start + period
+            if span >= required_span:
+                return _RepetitionLoop(period, span // period, span)
+    return None
+
+
+def _reject_repetition_loop(result: object, chunk_index: int) -> None:
+    text: object = getattr(result, "text", None)
+    if isinstance(text, str) and (loop := _find_repetition_loop(text)) is not None:
+        raise TranscriptionOutputError(
+            "Transcript rejected because the model fell into a repetition loop "
+            f"in gateway chunk {chunk_index} "
+            f"(period {loop.period}, {loop.repeats} repeats, span {loop.span} characters)."
+        )
 
 
 def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
@@ -284,6 +337,7 @@ class MlxAudioEngine:
                             verbose=verbose,
                             language=normalized_language,
                         )
+                        _reject_repetition_loop(result, i + 1)
                         results.append(result)
                     finally:
                         # 清理临时切片文件
