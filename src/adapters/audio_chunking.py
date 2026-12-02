@@ -339,7 +339,8 @@ class AudioChunkingService:
             _run_media_tool(
                 cmd,
                 step=f"Pipeline chunk {window.index} extraction",
-                timeout=_ffmpeg_timeout(window.duration),
+                # -ss/-to follow -i, so ffmpeg decodes from the start; cost scales with end.
+                timeout=_ffmpeg_timeout(window.end),
                 audio_path=audio_path,
                 output_path=output_path,
             )

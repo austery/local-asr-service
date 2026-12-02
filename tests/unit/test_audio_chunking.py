@@ -474,7 +474,7 @@ class TestMediaTimeouts:
 
         def run(command: list[str], **options: object) -> MagicMock:
             timeout = options.get("timeout")
-            assert timeout == 60.0 + 0.25 * duration
+            assert timeout == 60.0 + 0.25 * (20 + duration)  # Scales with window end
             assert isinstance(timeout, float)
             if existing_output is None:
                 output.write_bytes(b"partial")
