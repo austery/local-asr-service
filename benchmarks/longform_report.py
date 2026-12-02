@@ -160,8 +160,16 @@ def _row(
     missing = {key: unavailable or "metric not recorded" for key in COLUMNS if row[key] is None}
     if not metrics_path and not unavailable:
         missing = dict.fromkeys(missing, "no metrics sidecar")
+    if metrics.get("diarization_available") is False:
+        for key in ("der_025", "der_0", "speakers", "cpwer", "cpwer_no_fillers"):
+            if key in missing:
+                missing[key] = "text-only model"
+    elif metrics.get("reference_available") is False:
+        for key in ("der_025", "der_0", "speakers"):
+            if key in missing:
+                missing[key] = "no human reference"
     for key in WORD_SCORE_FIELDS:
-        if key not in missing or unavailable:
+        if missing.get(key) not in ("metric not recorded", "no metrics sidecar") or unavailable:
             continue
         score = _object(words.get(key))
         if score.get("reference_words") == 0:
@@ -179,11 +187,15 @@ def _row(
     return row
 
 
-def build_report(results: Path, poc_results: Path) -> dict[str, list[JsonObject]]:
+def build_report(
+    results: Path, poc_results: Path, recordings: Sequence[str] | None = None
+) -> dict[str, list[JsonObject]]:
     metrics = _read_sidecars(results, ".metrics.json")
     words = _read_sidecars(results, ".words.json")
     report: dict[str, list[JsonObject]] = {}
     for recording, candidate in sorted(metrics.keys() | words.keys()):
+        if recordings is not None and recording not in recordings:
+            continue
         key = recording, candidate
         report.setdefault(recording, []).append(
             _row(
@@ -271,8 +283,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--run-root", type=Path, default=RUN_ROOT)
     parser.add_argument("--poc-results", type=Path, default=POC_RESULTS)
+    parser.add_argument("--recordings", nargs="+", help="Include only these recording IDs")
     args = parser.parse_args(argv)
-    report = build_report(args.run_root / "results", args.poc_results)
+    report = build_report(args.run_root / "results", args.poc_results, args.recordings)
     if not report:
         parser.error(f"No benchmark sidecars under {args.run_root / 'results'}")
     payload = json.dumps({"recordings": report}, indent=2, allow_nan=False)

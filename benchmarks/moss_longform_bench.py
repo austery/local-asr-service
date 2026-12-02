@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import sys
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import perf_counter
@@ -83,27 +85,35 @@ def speaker_segment(raw: dict[str, object]) -> MossSegment | None:
 
 
 def main() -> None:
-    args = recording_parser(__doc__ or "").parse_args()
-    run = start_run("moss", args.recording)
+    args = recording_parser(__doc__ or "", custom_audio=True).parse_args()
+    run = start_run("moss", args.recording, args.audio)
 
     import mlx.core as mx
     from mlx_audio.stt import load
 
+    guard: AbstractContextManager[None] = nullcontext()
+    if guard_path := os.environ.get("BENCH_MLX_GUARD_LOG"):
+        from benchmarks.diarization_poc import allocation_guard
+
+        budget = round(float(os.environ["BENCH_MAX_MLX_GIB"]) * 1024**3)
+        mx.set_memory_limit(budget)
+        guard = allocation_guard(mx, Path(guard_path), budget)
     model_path = MOSS.cached_file().parent
-    started = perf_counter()
-    model = cast(MossModel, load(model_path))
-    mx.synchronize()
-    load_s = perf_counter() - started
-    started = perf_counter()
-    result = model.generate(
-        str(run.audio_path),
-        prompt=ENGLISH_PROMPT,
-        max_tokens=MAX_TOKENS,
-        temperature=0.0,
-        prefill_step_size=4096,
-    )
-    mx.synchronize()
-    timing = Timing(load_s, perf_counter() - started, mx.get_peak_memory())
+    with guard:
+        started = perf_counter()
+        model = cast(MossModel, load(model_path))
+        mx.synchronize()
+        load_s = perf_counter() - started
+        started = perf_counter()
+        result = model.generate(
+            str(run.audio_path),
+            prompt=ENGLISH_PROMPT,
+            max_tokens=MAX_TOKENS,
+            temperature=0.0,
+            prefill_step_size=4096,
+        )
+        mx.synchronize()
+        timing = Timing(load_s, perf_counter() - started, mx.get_peak_memory())
 
     segments = [segment for raw in result.segments if (segment := speaker_segment(raw)) is not None]
     native_turns = [segment.turn for segment in segments]

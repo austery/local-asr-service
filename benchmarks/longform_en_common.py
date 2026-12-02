@@ -1,4 +1,4 @@
-"""Shared inputs, resource checks and output format for the offline AMI benchmarks."""
+"""Shared inputs, resource checks and output format for offline long-form benchmarks."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class Timing:
 class Run:
     candidate: str
     recording: str
-    reference_id: str
+    reference_id: str | None
     audio_path: Path
     duration_s: float
     available_bytes: int
@@ -83,6 +83,8 @@ class Run:
         output: dict[str, object],
         timing: Timing,
         details: dict[str, object],
+        *,
+        score_diarization: bool = True,
     ) -> None:
         stem = self.output_stem
         stem.parent.mkdir(parents=True, exist_ok=True)
@@ -104,25 +106,10 @@ class Run:
         with stem.with_suffix(".rttm").open("x", encoding="utf-8") as rttm:
             for turn in turns:
                 rttm.write(
-                    f"SPEAKER {self.reference_id} 1 {turn.start:.9f} "
+                    f"SPEAKER {self.reference_id or self.recording} 1 {turn.start:.9f} "
                     f"{turn.end - turn.start:.9f} <NA> <NA> {turn.speaker} <NA> <NA>\n"
                 )
 
-        reference_path = POC_ROOT / "references" / f"{self.reference_id}.rttm"
-        uem_path = reference_path.with_suffix(".uem")
-        reference = read_rttm(
-            reference_path, self.reference_id, self.duration_s, REFERENCE_OFFSET_S
-        )
-        if self.reference_id == "IS1009a" and not uem_path.is_file():
-            regions = [(0.0, self.duration_s)]
-            uem_source = "full recording (no IS1009a UEM in the PoC corpus)"
-        else:
-            regions = read_uem(uem_path, self.reference_id, self.duration_s, REFERENCE_OFFSET_S)
-            uem_source = str(uem_path)
-        scores = [
-            asdict(score_turns(reference, turns, self.duration_s, collar, regions))
-            for collar in (0.25, 0.0)
-        ]
         peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # Bytes on macOS.
         metrics = {
             **identity,
@@ -131,17 +118,40 @@ class Run:
             "rtf_inference": timing.inference_s / self.duration_s,
             "process_peak_rss_bytes": peak_rss,
             "available_memory_before_run_bytes": self.available_bytes,
+            "hypothesis_speakers": len({turn.speaker for turn in turns})
+            if score_diarization
+            else None,
+            "reference_available": self.reference_id is not None,
+            "diarization_available": score_diarization,
+        }
+        if self.reference_id is not None and score_diarization:
+            metrics.update(self.diarization_scores(turns, self.reference_id))
+        metrics_path = stem.with_suffix(".metrics.json")
+        _write_json(metrics_path, metrics)
+        print(metrics_path)
+
+    def diarization_scores(self, turns: list[Turn], reference_id: str) -> dict[str, object]:
+        reference_path = POC_ROOT / "references" / f"{reference_id}.rttm"
+        uem_path = reference_path.with_suffix(".uem")
+        reference = read_rttm(reference_path, reference_id, self.duration_s, REFERENCE_OFFSET_S)
+        if reference_id == "IS1009a" and not uem_path.is_file():
+            regions = [(0.0, self.duration_s)]
+            uem_source = "full recording (no IS1009a UEM in the PoC corpus)"
+        else:
+            regions = read_uem(uem_path, reference_id, self.duration_s, REFERENCE_OFFSET_S)
+            uem_source = str(uem_path)
+        scores = [
+            asdict(score_turns(reference, turns, self.duration_s, collar, regions))
+            for collar in (0.25, 0.0)
+        ]
+        return {
             "reference": str(reference_path),
             "reference_offset_s": REFERENCE_OFFSET_S,
             "uem_source": uem_source,
             "uem_intervals_s": regions,
             "reference_speakers": len({turn.speaker for turn in reference}),
-            "hypothesis_speakers": len({turn.speaker for turn in turns}),
             "scores": scores,
         }
-        metrics_path = stem.with_suffix(".metrics.json")
-        _write_json(metrics_path, metrics)
-        print(metrics_path)
 
 
 def _write_json(path: Path, data: dict[str, object]) -> None:
@@ -159,19 +169,31 @@ def macos_available_bytes() -> int:
     return int(page_size[1]) * sum(int(count) for count in pages.values())
 
 
-def start_run(candidate: str, recording: str) -> Run:
+def start_run(candidate: str, recording: str, audio_path: Path | None = None) -> Run:
+    if audio_path is None:
+        reference_id = RECORDING_IDS[recording]
+        audio_path = POC_ROOT / "media" / f"{recording}.wav"
+    else:
+        if (
+            recording in RECORDING_IDS
+            or re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", recording) is None
+        ):
+            raise ValueError("Custom audio requires a new recording ID of letters, digits, _ or -")
+        reference_id = None
     os.environ["HF_HUB_OFFLINE"] = "1"
     available = macos_available_bytes()
     if available < MIN_AVAILABLE_BYTES:
-        raise SystemExit(f"Refusing to start: {available / 1024**3:.2f} GiB available; need 20 GiB")
-    audio_path = POC_ROOT / "media" / f"{recording}.wav"
+        raise SystemExit(
+            f"Refusing to start: {available / 1024**3:.2f} GiB available; "
+            f"need {MIN_AVAILABLE_BYTES / 1024**3:g} GiB"
+        )
     info = sf.info(audio_path)
     if info.samplerate != SAMPLE_RATE or info.channels != 1 or info.frames <= 0:
         raise ValueError(f"Expected nonempty mono 16 kHz audio: {audio_path}")
     run = Run(
         candidate,
         recording,
-        RECORDING_IDS[recording],
+        reference_id,
         audio_path,
         info.frames / SAMPLE_RATE,
         available,
@@ -183,9 +205,13 @@ def start_run(candidate: str, recording: str) -> Run:
     return run
 
 
-def recording_parser(description: str) -> ArgumentParser:
+def recording_parser(description: str, *, custom_audio: bool = False) -> ArgumentParser:
     parser = ArgumentParser(description=description)
-    parser.add_argument(
-        "recording", choices=RECORDING_IDS, help="AMI recording or 180 s smoke clip"
-    )
+    if custom_audio:
+        parser.add_argument("recording", help="AMI recording ID, or a new ID with --audio")
+        parser.add_argument("--audio", type=Path, help="Unreferenced mono 16 kHz WAV")
+    else:
+        parser.add_argument(
+            "recording", choices=RECORDING_IDS, help="AMI recording or 180 s smoke clip"
+        )
     return parser

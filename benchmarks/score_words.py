@@ -97,6 +97,8 @@ def score_result(
     ):
         raise ValueError(f"Expected positive recording duration in {path}")
 
+    if recording not in RECORDING_IDS:
+        raise ValueError("Word accuracy scoring requires a referenced AMI recording")
     meeting = RECORDING_IDS[recording]
     rttm_path = references_root / f"{meeting}.rttm"
     start, end = REFERENCE_OFFSET_S, REFERENCE_OFFSET_S + duration
