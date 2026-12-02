@@ -100,6 +100,28 @@ def test_normalization_only_deletes_punctuation_and_lowercases() -> None:
     ]
 
 
+def test_no_fillers_removes_exact_tokens_and_ami_spellings() -> None:
+    assert normalize_words(
+        "UM! Uh, uhm er erm ah eh mm mmm Mm-hmm HMM Uh‑huh "
+        "Hm huh Mm-hm Mmm-hmm Um-hmm Uh-hum "
+        "drum term human mmmaybe Café ah-ha uh-uh mm-mm",
+        "no-fillers",
+    ) == ["drum", "term", "human", "mmmaybe", "café", "ahha", "uhuh", "mmmm"]
+
+
+def test_no_fillers_scores_both_sides_before_alignment() -> None:
+    reference = {
+        "A": [ReferenceWord("um hello", 0, 1)],
+        "B": [ReferenceWord("Mm-hmm", 1, 2)],
+    }
+    assert word_error_rate(reference, "hello Uhm", "no-fillers") == WordScore(
+        0.0, 0, 0, 0, 1, 1, 1, None
+    )
+    assert concatenated_minimum_permutation_wer(
+        reference, {"x": ["hello", "uh-huh"], None: ["hmm"]}, "no-fillers"
+    ) == WordScore(0.0, 0, 0, 0, 1, 1, 1, 1)
+
+
 def test_wer_uses_global_word_onsets_and_counts_edits() -> None:
     reference = {
         "A": [
@@ -193,17 +215,26 @@ def test_score_cli_writes_only_the_applicable_metrics(
     assert scores["reference_window_s"] == [0, 180]
     assert scores["wer"]["reference_words"] == 4
     assert scores["wer"]["rate"] == (0.25 if candidate == "moss" else 0.0)
+    assert scores["wer_no_fillers"]["reference_words"] == 3
+    assert scores["wer_no_fillers"]["rate"] == (1 / 3 if candidate == "moss" else 0.0)
     if candidate.startswith("plain"):
         assert "cpwer" not in scores
+        assert "cpwer_no_fillers" not in scores
     else:
         assert scores["cpwer"]["rate"] == 0
         assert scores["cpwer"]["reference_speakers"] == 2
         assert scores["cpwer"]["hypothesis_speakers"] == 2
+        assert scores["cpwer_no_fillers"]["rate"] == 0
+        assert scores["cpwer_no_fillers"]["reference_speakers"] == 1
+        assert scores["cpwer_no_fillers"]["hypothesis_speakers"] == 1
 
     main(args)
     assert output_path.read_text(encoding="utf-8") == initial
     with pytest.raises(FileExistsError):
         score_result(input_path, annotations, references)
+    output_path.write_text('{"old_score": true}', encoding="utf-8")
+    main([*args, "--rescore"])
+    assert output_path.read_text(encoding="utf-8") == initial
     assert input_path.read_text(encoding="utf-8") == payload
 
 

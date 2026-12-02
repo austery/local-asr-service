@@ -43,6 +43,8 @@ TURN_METRICS = (
     "uem_source",
     "uem_intervals_s",
     "num_clusters",
+    "threshold",
+    "tuning_recording",
 )
 
 

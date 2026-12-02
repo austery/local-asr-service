@@ -24,15 +24,18 @@ COLUMNS = {
     "der_025": "DER@0.25",
     "der_0": "DER@0",
     "speakers": "Ref/hyp speakers",
-    "wer": "WER",
-    "cpwer": "cpWER",
+    "wer": "WER (verbatim)",
+    "wer_no_fillers": "WER (no-fillers)",
+    "cpwer": "cpWER (verbatim)",
+    "cpwer_no_fillers": "cpWER (no-fillers)",
     "load_s": "Load s",
     "inference_s": "Inference s",
     "rtf": "RTF",
     "peak_rss_gb": "Peak RSS GB",
     "peak_mlx_gb": "Peak MLX GB",
 }
-PERCENT_FIELDS = {"der_025", "der_0", "wer", "cpwer"}
+WORD_SCORE_FIELDS = ("wer", "wer_no_fillers", "cpwer", "cpwer_no_fillers")
+PERCENT_FIELDS = {"der_025", "der_0", *WORD_SCORE_FIELDS}
 
 
 def _read_json(path: Path) -> JsonObject:
@@ -74,6 +77,8 @@ def _oracle_count(candidate: str, metrics: JsonObject) -> int | None:
 
 def _notes(metrics: JsonObject, row: JsonObject) -> list[str]:
     notes = []
+    if row["is_tuning_recording"]:
+        notes.append("**tuning recording**")
     if (count := row["oracle_speaker_count"]) is not None:
         ref = _object(row["speakers"]).get("reference")
         if ref is None:
@@ -112,19 +117,19 @@ def _notes(metrics: JsonObject, row: JsonObject) -> list[str]:
 
 
 def _row(
-    candidate: str,
+    identity: tuple[str, str],
     metrics_path: Path | None,
     words_path: Path | None,
     historical: bool,
     unavailable: str | None,
 ) -> JsonObject:
+    recording, candidate = identity
     metrics = _read_json(metrics_path) if metrics_path else {}
     words = _read_json(words_path) if words_path else {}
     scores = {
         score["collar_s"]: score for score in cast(list[JsonObject], metrics.get("scores", []))
     }
     counts = scores.get(0.0, scores.get(0.25, {}))
-    cpwer = _object(words.get("cpwer"))
     reference = metrics.get("reference_speakers", counts.get("reference_speakers"))
     hypothesis = metrics.get("hypothesis_speakers", counts.get("hypothesis_speakers"))
     row: JsonObject = {
@@ -134,14 +139,15 @@ def _row(
         "speakers": {"reference": reference, "hypothesis": hypothesis}
         if reference is not None and hypothesis is not None
         else None,
-        "wer": _number(_object(words.get("wer")).get("rate")),
-        "cpwer": _number(cpwer.get("rate")),
+        **{key: _number(_object(words.get(key)).get("rate")) for key in WORD_SCORE_FIELDS},
         "load_s": _number(metrics.get("load_s")),
         "inference_s": _number(metrics.get("inference_s")),
         "rtf": _number(metrics.get("rtf_inference")),
         "peak_rss_gb": _gigabytes(metrics.get("process_peak_rss_bytes")),
         "peak_mlx_gb": _gigabytes(metrics.get("peak_mlx_bytes")),
         "oracle_speaker_count": _oracle_count(candidate, metrics),
+        "threshold": _number(metrics.get("threshold")),
+        "is_tuning_recording": recording == metrics.get("tuning_recording"),
         "uem_source": metrics.get("uem_source", metrics.get("uem")),
         "metrics_source": str(metrics_path) if metrics_path else None,
         "word_score_source": str(words_path) if words_path else None,
@@ -154,7 +160,7 @@ def _row(
     missing = {key: unavailable or "metric not recorded" for key in COLUMNS if row[key] is None}
     if not metrics_path and not unavailable:
         missing = dict.fromkeys(missing, "no metrics sidecar")
-    for key in ("wer", "cpwer"):
+    for key in WORD_SCORE_FIELDS:
         if key not in missing or unavailable:
             continue
         score = _object(words.get(key))
@@ -180,7 +186,13 @@ def build_report(results: Path, poc_results: Path) -> dict[str, list[JsonObject]
     for recording, candidate in sorted(metrics.keys() | words.keys()):
         key = recording, candidate
         report.setdefault(recording, []).append(
-            _row(candidate, metrics.get(key), words.get(key), historical=False, unavailable=None)
+            _row(
+                key,
+                metrics.get(key),
+                words.get(key),
+                historical=False,
+                unavailable=None,
+            )
         )
 
     stop_path = poc_results.parent / "resource-stop.json"
@@ -193,12 +205,14 @@ def build_report(results: Path, poc_results: Path) -> dict[str, list[JsonObject]
                 if whole.is_file():
                     path = whole
             if path.is_file():
-                rows.append(_row(candidate, path, None, historical=True, unavailable=None))
+                rows.append(
+                    _row((recording, candidate), path, None, historical=True, unavailable=None)
+                )
                 continue
             reason = "no stored PoC result for this recording"
             if (stop.get("model"), stop.get("case")) == (candidate, recording):
                 reason = f"resource stop ({stop.get('cause', 'see stop receipt')})"
-            row = _row(candidate, None, None, historical=True, unavailable=reason)
+            row = _row((recording, candidate), None, None, historical=True, unavailable=reason)
             if reason.startswith("resource stop"):
                 row["stop_source"] = str(stop_path)
             rows.append(row)
@@ -228,6 +242,9 @@ def render_markdown(report: dict[str, list[JsonObject]]) -> str:
         "Rates in the tables use percentages for DER, WER and cpWER. "
         "RTF divides inference time by audio duration. Memory uses decimal GB. "
         "The speaker counts come from diarization.",
+        "",
+        "The no-fillers normalization removes the fixed filler list in `benchmarks/word_metrics.py` "
+        "from both transcripts before scoring. Verbatim scores keep these words.",
         "",
         "Each table shows the sidecars available when the report was generated. "
         "See `report.json` for source paths, unrounded metrics and missing-value reasons.",

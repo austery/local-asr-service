@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sys
+import tempfile
 from argparse import ArgumentParser
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -23,6 +25,7 @@ from benchmarks.longform_en_common import (  # noqa: E402
     RESULTS_ROOT,
 )
 from benchmarks.word_metrics import (  # noqa: E402
+    NORMALIZATIONS,
     concatenated_minimum_permutation_wer,
     word_error_rate,
 )
@@ -66,9 +69,13 @@ def _attributed_rows(data: dict[str, object], candidate: str) -> list[dict[str, 
 
 
 def score_result(
-    path: Path, annotations_root: Path = ANNOTATIONS_ROOT, references_root: Path = REFERENCES_ROOT
+    path: Path,
+    annotations_root: Path = ANNOTATIONS_ROOT,
+    references_root: Path = REFERENCES_ROOT,
+    *,
+    rescore: bool = False,
 ) -> Path | None:
-    """Score an ASR result. Skip diarization-only JSON and preserve existing sidecars."""
+    """Score an ASR result and replace existing sidecars only when requested."""
     data = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
     if "text" not in data:
         return None
@@ -102,19 +109,32 @@ def score_result(
         "recording": recording,
         "reference_meeting": meeting,
         "reference_window_s": [start, end],
-        "wer": asdict(word_error_rate(reference, text)),
     }
     rows = _attributed_rows(data, candidate)
-    if rows is not None:
+    streams = _speaker_streams(rows) if rows is not None else None
+    for normalization in NORMALIZATIONS:
+        suffix = "" if normalization == "verbatim" else "_no_fillers"
+        scores[f"wer{suffix}"] = asdict(word_error_rate(reference, text, normalization))
         # cpWER uses the attributed output, which may differ from the full transcript.
-        scores["cpwer"] = asdict(
-            concatenated_minimum_permutation_wer(reference, _speaker_streams(rows))
-        )
+        if streams is not None:
+            scores[f"cpwer{suffix}"] = asdict(
+                concatenated_minimum_permutation_wer(reference, streams, normalization)
+            )
 
     output = path.with_suffix(".words.json")
-    payload = json.dumps(scores, indent=2, allow_nan=False)
-    with output.open("x", encoding="utf-8") as file:
-        file.write(payload + "\n")
+    payload = json.dumps(scores, indent=2, allow_nan=False) + "\n"
+    if rescore:
+        fd, name = tempfile.mkstemp(dir=output.parent)
+        temporary = Path(name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(payload)
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+    else:
+        with output.open("x", encoding="utf-8") as file:
+            file.write(payload)
     return output
 
 
@@ -123,12 +143,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("results", nargs="+", type=Path, help="Candidate result JSON paths")
     parser.add_argument("--annotations-root", type=Path, default=ANNOTATIONS_ROOT)
     parser.add_argument("--references-root", type=Path, default=REFERENCES_ROOT)
+    parser.add_argument("--rescore", action="store_true", help="Replace existing word scores")
     args = parser.parse_args(argv)
     for path in args.results:
-        if path.with_suffix(".words.json").exists():
+        if not args.rescore and path.with_suffix(".words.json").exists():
             print(f"Skipped {path}: word score already exists")
             continue
-        result = score_result(path, args.annotations_root, args.references_root)
+        result = score_result(
+            path, args.annotations_root, args.references_root, rescore=args.rescore
+        )
         print(result or f"Skipped {path}: no transcript text")
 
 
