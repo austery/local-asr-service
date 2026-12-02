@@ -205,6 +205,8 @@ IDs, and results.
 
 ### Upstream A/B
 
+- Use the [model and runtime A/B procedure](model-ab-evaluation.md) to plan,
+  score, and record model comparisons.
 - `local-asr-upstream-ab-2026-11-30/CODEX-NOTES.md`, “Fault injection,”
   lists each guard mutation, test failure and restored result.
 
