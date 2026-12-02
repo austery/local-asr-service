@@ -211,8 +211,9 @@ English recordings up to 30 minutes. `src/adapters/moss_output.py` owns only
 pure output validation and formatting; inference stays in `MlxAudioEngine`
 through upstream mlx-audio. The worker applies a 900-second OS alarm to this
 model's inference. No new engine, model internals, silence/VAD model, or speaker
-reconciliation is introduced. Uncovered spans over 10 seconds are rejected
-conservatively, including legitimate long silence. See the
+reconciliation is introduced. As amended on 2026-12-02, interior silence is
+accepted; an uncovered tail over 30 seconds or an exhausted token budget is
+rejected as possible truncation. See the
 [adapter contract](plans/2026-09-07-moss-adapter-contract.md) and the local duration
 validation evidence for the limits of this operating policy.
 
