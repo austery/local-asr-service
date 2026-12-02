@@ -1,7 +1,8 @@
 # Next step: reconcile the candidate list and propose a sherpa-onnx PoC
 
-Status: proposal, 2026-12-02. No model was downloaded or run for this plan.
-The owner's answers to the open questions below decide what runs next.
+Status: executed on 2026-12-02. The owner approved all three questions
+below and asked to test every candidate on long English conversations. See the
+[results](2026-12-02-longform-english-benchmark-results.md).
 
 ## Decision summary
 

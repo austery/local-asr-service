@@ -63,7 +63,9 @@ runtime change. For upstream runtime and weight upgrades, use
   against human references with [word metrics](../../benchmarks/word_metrics.py).
   Freeze normalization and the scoring window. Use
   [`score_words.py`](../../benchmarks/score_words.py) to score saved AMI
-  transcripts. Record a reason for each unavailable score. Label edit rates
+  transcripts. Report both the verbatim and the no-fillers normalization.
+  Some models drop filler words such as "um" by design, and verbatim scoring
+  counts each one as a deletion. Record a reason for each unavailable score. Label edit rates
   between two machine transcripts as baseline-relative deltas.
 - Time cold model load in a fresh process. Time warmed inference separately
   with the same warmup on both sides. Report any HTTP elapsed time separately.
