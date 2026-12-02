@@ -1,4 +1,5 @@
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
@@ -6,8 +7,71 @@ import pytest
 
 from src.adapters.audio_chunking import AudioChunk
 from src.core.base_engine import EngineCapabilities, TranscriptionOutputError
-from src.core.mlx_engine import _resolve_mlx_capabilities
+from src.core.mlx_engine import _find_repetition_loop, _resolve_mlx_capabilities
 from src.core.model_registry import QWEN3_ASR_MODEL_ID, QWEN3_ASR_MODEL_REVISION
+
+
+class TestRepetitionLoop:
+    def test_detects_chinese_loop_inside_transcript(self) -> None:
+        passage = (
+            "清晨的雨停了，街道上只剩下几处浅浅的积水。路边的面包店刚打开门，"
+            "老板把一扇木窗推开，让烤炉里的香气飘到街上。两位邻居从桥那头走过来，"
+            "一边聊着周末的计划，一边等公交车进站。远处的路灯刚好熄灭，"
+            "天色慢慢亮起来，第一班车沿着河岸拐了一个弯，从树影里驶出来。"
+            "有人提着纸袋走向车门，也有人停下脚步看河面上的鸟。"
+        )[:147]
+        assert len(passage) == 147
+        loop = _find_repetition_loop("我们先聊聊早上的见闻。" + passage * 90 + "接下来是提问时间。")
+        assert loop is not None
+        assert (loop.period, loop.repeats, loop.span) == (147, 90, 13_230)
+
+    def test_accepts_a_short_repeated_phrase(self) -> None:
+        assert _find_repetition_loop("repeat the phrase " * 15) is None
+
+    @pytest.mark.parametrize(
+        ("period", "repeats", "tail", "expected_span"),
+        [
+            (223, 9, 0, None),
+            (223, 10, 0, 2_230),
+            (199, 10, 9, None),
+            (199, 10, 10, 2_000),
+            (8, 250, 0, 2_000),
+            (400, 10, 0, 4_000),
+            (401, 10, 0, None),
+        ],
+    )
+    def test_thresholds(self, period: int, repeats: int, tail: int, expected_span: int | None) -> None:
+        passage = "".join(chr(0x4E00 + i) for i in range(period))
+        loop = _find_repetition_loop("before" * 201 + passage * repeats + passage[:tail] + "after")
+        if expected_span is None:
+            assert loop is None
+        else:
+            assert loop is not None
+            assert (loop.period, loop.repeats, loop.span) == (period, repeats, expected_span)
+
+    def test_accepts_long_varied_english_text(self) -> None:
+        sentences = [
+            "The bakery opened early to prepare several trays of bread for the festival.",
+            "At the station, a traveler asked which platform served the northbound train.",
+            "A sudden gust sent the empty bicycle rack rolling across the courtyard.",
+            "The engineer moved the sensor away from the vent and checked the readings again.",
+            "We took the footpath along the river and stopped to watch a rowing crew.",
+            "The first speaker explained how the council would divide the repair budget.",
+            "Two students carried their clay pots out of the studio to dry in the sun.",
+            "Before closing the library, the clerk found a green umbrella under the stairs.",
+            "Oranges and pears filled the wooden crates at the back of the market stall.",
+            "By the time the guests arrived, the cook had put the soup on the table.",
+        ]
+        text = " ".join(Random(99).choices(sentences, k=450))
+        assert _find_repetition_loop(text) is None
+
+    def test_detects_english_loop_with_varied_whitespace(self) -> None:
+        first = "We walked home through the rain."
+        second = "We\twalked home\nthrough\u00a0the rain."
+        period = len("".join(first.split()))
+        loop = _find_repetition_loop(f"{first}\n{second}\t" * 40)
+        assert loop is not None
+        assert (loop.period, loop.repeats, loop.span) == (period, 80, period * 80)
 
 
 class TestMlxCapabilities:
@@ -257,6 +321,51 @@ class TestMlxAudioEngine:
         # Verify
         assert result == "First part Second part Third part"
         assert mock_generate_transcription.call_count == 3
+
+    @pytest.mark.parametrize("output_format", ["txt", "json", "srt", "vtt"])
+    @pytest.mark.parametrize("model_id", [QWEN3_ASR_MODEL_ID, "mlx-community/whisper-large-v3"])
+    def test_transcribe_rejects_chunk_with_repetition_loop(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        output_format: str,
+        model_id: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        upload = tmp_path / "audio.wav"
+        upload.touch()
+        first = tmp_path / "audio.chunk_0.wav"
+        second = tmp_path / "audio.chunk_1.wav"
+        first.touch()
+        second.touch()
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(str(first), 0.0),
+            AudioChunk(str(second), 30.0),
+        ]
+
+        loop_text = "abcdefghij" * 210
+        mock_generate_transcription.side_effect = [
+            SimpleNamespace(text="first", segments=[{"start": 0.0, "end": 1.0, "text": "first"}]),
+            SimpleNamespace(
+                text=loop_text, segments=[{"start": 0.0, "end": 1.0, "text": loop_text}]
+            ),
+        ]
+        engine = MlxAudioEngine(model_id=model_id)
+        engine.model = object()
+
+        with pytest.raises(
+            TranscriptionOutputError,
+            match=(
+                r"Transcript rejected because the model fell into a repetition loop "
+                r"in gateway chunk 2 \(period 10, 210 repeats, span 2100 characters\)"
+            ),
+        ):
+            engine.transcribe_file(str(upload), output_format=output_format)
+
+        assert mock_generate_transcription.call_count == 2
+        assert list(tmp_path.iterdir()) == [upload]
 
     def test_transcribe_should_request_detection_for_qwen3_asr_auto(
         self,
