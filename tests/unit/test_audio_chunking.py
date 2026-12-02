@@ -9,14 +9,18 @@ Most tests stub FFmpeg. The PCM boundary regression uses the installed binary.
 - 切分点对齐算法
 - Contiguous fallback windows
 """
+import os
+import subprocess
 import wave
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.adapters import audio_chunking
 from src.adapters.audio_chunking import (
     AudioChunkingService,
+    AudioToolTimeoutError,
     SilenceInterval,
 )
 from src.adapters.pipeline_chunking import ChunkWindow
@@ -200,7 +204,7 @@ class TestSilenceDetection:
             returncode=0,
         )
 
-        silences = service._detect_silence("test.wav", "-30dB")
+        silences = service._detect_silence("test.wav", "-30dB", 30.0)
 
         assert len(silences) == 2
         assert silences[0].start == 10.5
@@ -217,7 +221,7 @@ class TestSilenceDetection:
             returncode=0,
         )
 
-        silences = service._detect_silence("test.wav", "-30dB")
+        silences = service._detect_silence("test.wav", "-30dB", 30.0)
 
         assert silences == []
 
@@ -234,7 +238,7 @@ class TestSilenceDetection:
             returncode=0,
         )
 
-        silences = service._detect_silence("test.wav", "-30dB")
+        silences = service._detect_silence("test.wav", "-30dB", 30.0)
 
         assert silences == []
 
@@ -330,3 +334,188 @@ def test_pcm_windows_preserve_every_sample_at_fractional_cuts(tmp_path):
             assert wav.readframes(count) == frames[2 * position:2 * (position + count)]
         position += count
     assert position == frame_count
+
+
+class TestMediaTimeouts:
+    @pytest.mark.parametrize("tool", ["ffmpeg", "ffprobe"])
+    def test_version_timeout(self, mock_ffmpeg: MagicMock, tool: str) -> None:
+        def run(command: list[str], **options: object) -> MagicMock:
+            assert options.get("timeout") == 30.0
+            if command[0] == tool:
+                raise subprocess.TimeoutExpired(command, 30.0)
+            return MagicMock()
+
+        mock_ffmpeg.side_effect = run
+        with pytest.raises(AudioToolTimeoutError, match=rf"^{tool} version check .*30 s for {tool}$"):
+            AudioChunkingService()
+
+    @pytest.mark.parametrize(
+        ("probe_result", "expected_timeout"),
+        [("120", 90.0), ("480", 180.0), ("timeout", 1800.0), ("failed", 1800.0), ("nan", 1800.0)],
+    )
+    def test_normalization_uses_input_duration_or_fallback(
+        self,
+        service: AudioChunkingService,
+        mock_ffmpeg: MagicMock,
+        tmp_path: Path,
+        probe_result: str,
+        expected_timeout: float,
+    ) -> None:
+        source = tmp_path / "source.mp3"
+        output = tmp_path / "source.normalized.wav"
+
+        def run(command: list[str], **options: object) -> MagicMock:
+            if command[0] == "ffprobe":
+                assert options.get("timeout") == 30.0
+                if command[-1] == str(output):
+                    assert output.is_file()
+                    return MagicMock(stdout="30")
+                assert command[-1] == str(source)
+                assert not output.exists()
+                if probe_result == "timeout":
+                    raise subprocess.TimeoutExpired(command, 30.0)
+                if probe_result == "failed":
+                    raise subprocess.CalledProcessError(1, command)
+                return MagicMock(stdout=probe_result)
+
+            assert options.get("timeout") == expected_timeout
+            assert command[-1] == str(output)
+            output.write_bytes(b"audio")
+            return MagicMock()
+
+        mock_ffmpeg.side_effect = run
+        assert service.process_audio(str(source)) == [str(output)]
+
+    @pytest.mark.parametrize(
+        ("phase", "expected_message"),
+        [
+            ("normalization", "Audio normalization timed out after 121 s for source.mp3"),
+            ("output probe", "Audio duration probe timed out after 30 s for source.normalized.wav"),
+            ("silence", "Silence detection timed out after 91 s for source.normalized.wav"),
+            ("split", "Chunk 2 extraction timed out after 91 s for source.normalized.wav"),
+        ],
+    )
+    def test_request_timeout_stops_processing(
+        self,
+        mock_ffmpeg: MagicMock,
+        tmp_path: Path,
+        phase: str,
+        expected_message: str,
+    ) -> None:
+        service = AudioChunkingService(max_duration_minutes=1)
+        source = tmp_path / "source.mp3"
+        output = tmp_path / "source.normalized.wav"
+        partial: Path | None = None
+        failed_command: list[str] | None = None
+
+        def run(command: list[str], **options: object) -> MagicMock:
+            nonlocal partial, failed_command
+            timeout = options.get("timeout")
+            assert failed_command is None, "A timeout must end the request"
+            if command[0] == "ffprobe":
+                assert timeout == 30.0
+                if command[-1] == str(source):
+                    return MagicMock(stdout="244")
+                assert command[-1] == str(output)
+                if phase != "output probe":
+                    return MagicMock(stdout="124")
+            elif "-af" not in command:
+                assert timeout == 121.0
+                output.write_bytes(b"audio")
+                if phase != "normalization":
+                    return MagicMock()
+                partial = output
+            elif "silencedetect" in command[command.index("-af") + 1]:
+                assert timeout == 91.0
+                if phase != "silence":
+                    return MagicMock(
+                        stdout="", stderr="silence_start: 39\nsilence_end: 41\n"
+                        "silence_start: 83\nsilence_end: 85\n",
+                    )
+            else:
+                chunk = Path(command[-1])
+                chunk.write_bytes(b"audio")
+                if chunk.name == "source.normalized.chunk_0.wav":
+                    assert timeout == 70.0  # Ends at 40 seconds
+                    return MagicMock()
+                if chunk.name == "source.normalized.chunk_1.wav":
+                    assert timeout == 81.0  # Ends at 84 seconds; atrim decodes from the start
+                    return MagicMock()
+                assert chunk.name == "source.normalized.chunk_2.wav"
+                assert timeout == 91.0  # Ends at 124 seconds
+                partial = chunk
+
+            failed_command = command
+            assert isinstance(timeout, float)
+            raise subprocess.TimeoutExpired(command, timeout)
+
+        mock_ffmpeg.side_effect = run
+        with pytest.raises(AudioToolTimeoutError) as error:
+            service.process_audio(str(source))
+        assert str(error.value) == expected_message
+        assert mock_ffmpeg.call_args.args[0] == failed_command
+        if partial is not None:
+            assert not partial.exists()
+
+    @pytest.mark.parametrize(("duration", "existing_output"), [(10.0, None), (100.0, b"existing")])
+    def test_pipeline_chunk_timeout(
+        self,
+        service: AudioChunkingService,
+        mock_ffmpeg: MagicMock,
+        tmp_path: Path,
+        duration: float,
+        existing_output: bytes | None,
+    ) -> None:
+        source = tmp_path / "source.wav"
+        output = tmp_path / "chunk.wav"
+        window = ChunkWindow(index=1, start=20, end=20 + duration, emit_start=20, emit_end=20 + duration)
+        if existing_output is not None:
+            output.write_bytes(existing_output)
+
+        def run(command: list[str], **options: object) -> MagicMock:
+            timeout = options.get("timeout")
+            assert timeout == 60.0 + 0.25 * duration
+            assert isinstance(timeout, float)
+            if existing_output is None:
+                output.write_bytes(b"partial")
+            raise subprocess.TimeoutExpired(command, timeout)
+
+        mock_ffmpeg.side_effect = run
+        with pytest.raises(AudioToolTimeoutError, match=r"^Pipeline chunk 1 extraction .* for source\.wav$"):
+            service.extract_pipeline_chunk(str(source), str(output), window)
+        if existing_output is None:
+            assert not output.exists()
+        else:
+            assert output.read_bytes() == existing_output
+
+    def test_pipeline_timeout_kills_and_reaps_real_child(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        recorder = tmp_path / "child.pid"
+        ffmpeg = tmp_path / "ffmpeg"
+        ffmpeg.write_text(
+            '#!/bin/sh\n'
+            '[ "$1" = "-version" ] && exit 0\n'
+            'printf "%s" "$$" > "$TEST_FFMPEG_PID_FILE"\n'
+            'for output do :; done\n'
+            'printf "partial" > "$output"\n'
+            'exec /bin/sleep 2\n'
+        )
+        ffmpeg.chmod(0o700)
+        ffprobe = tmp_path / "ffprobe"
+        ffprobe.write_text('#!/bin/sh\nexit 0\n')
+        ffprobe.chmod(0o700)
+        monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+        monkeypatch.setenv("TEST_FFMPEG_PID_FILE", str(recorder))
+        monkeypatch.setattr(audio_chunking, "_FFMPEG_BASE_TIMEOUT_SECONDS", 0.5)
+
+        service = AudioChunkingService()
+        source = tmp_path / "source.wav"
+        output = tmp_path / "chunk.wav"
+        window = ChunkWindow(index=0, start=0.0, end=1.0, emit_start=0.0, emit_end=1.0)
+        with pytest.raises(AudioToolTimeoutError, match=r"timed out after 0\.75 s"):
+            service.extract_pipeline_chunk(str(source), str(output), window)
+
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(recorder.read_text()), 0)
+        assert not output.exists()
