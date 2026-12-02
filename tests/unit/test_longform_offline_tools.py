@@ -40,7 +40,7 @@ def test_sherpa_uses_a_distinct_candidate_for_an_explicit_threshold(
         pytest.raises(SystemExit, match="99"),
     ):
         sherpa_main(["IS1009a", *settings])
-    start.assert_called_once_with(candidate, "IS1009a")
+    start.assert_called_once_with(candidate, "IS1009a", None)
 
 
 @pytest.mark.parametrize(
