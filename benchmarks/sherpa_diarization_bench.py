@@ -34,7 +34,7 @@ TUNING_RECORDING = "IS1009a"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = recording_parser(__doc__ or "")
+    parser = recording_parser(__doc__ or "", custom_audio=True)
     parser.add_argument("--embedding", choices=EMBEDDINGS, default="en")
     parser.add_argument("--num-threads", type=int, default=1)
     parser.add_argument("--num-clusters", type=int, default=-1, help="-1 estimates the count")
@@ -59,7 +59,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         candidate += f"-t{tag if float(tag) == threshold else threshold}"
         details = {"threshold": threshold, "tuning_recording": TUNING_RECORDING}
     # Keep the legacy candidate name for ASR benchmark callers that use the default turns.
-    run = start_run(candidate, args.recording)
+    run = start_run(candidate, args.recording, args.audio)
 
     import sherpa_onnx as sherpa
 

@@ -95,15 +95,18 @@ def _loader_path(snapshot: Path, processor: Path) -> Iterator[Path]:
 
 
 def main() -> None:
-    parser = recording_parser(__doc__ or "")
+    parser = recording_parser(__doc__ or "", custom_audio=True)
+    parser.add_argument(
+        "--turn-candidate", default="sherpa-en", help="Sherpa result folder to attribute from"
+    )
     parser.add_argument(
         "--processor-dir",
         type=Path,
         help="Local Whisper large-v3-turbo processor files (defaults to the cached MLX snapshot)",
     )
     args = parser.parse_args()
-    run = start_run("whisper-sherpa-attribution", args.recording)
-    turn_path, turns = sherpa_turns(run)
+    run = start_run("whisper-sherpa-attribution", args.recording, args.audio)
+    turn_path, turns = sherpa_turns(run, args.turn_candidate)
     snapshot = ASR.cached_file().parent
     processor: Path = args.processor_dir or snapshot
 

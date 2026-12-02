@@ -104,11 +104,11 @@ def word_scoring_inputs(
     }, hypothesis
 
 
-def sherpa_turns(run: Run) -> tuple[Path, list[Turn]]:
-    path = RESULTS_ROOT / TURN_CANDIDATE / f"{run.recording}.json"
+def sherpa_turns(run: Run, turn_candidate: str = TURN_CANDIDATE) -> tuple[Path, list[Turn]]:
+    path = RESULTS_ROOT / turn_candidate / f"{run.recording}.json"
     data = cast(SherpaResult, json.loads(path.read_text(encoding="utf-8")))
     if (
-        data["candidate"] != TURN_CANDIDATE
+        data["candidate"] != turn_candidate
         or data["recording"] != run.recording
         or data["audio"] != str(run.audio_path)
         or data["duration_s"] != run.duration_s
@@ -137,9 +137,13 @@ def align_window(
 
 
 def main() -> None:
-    args = recording_parser(__doc__ or "").parse_args()
-    run = start_run("qwen-sherpa-attribution", args.recording)
-    turn_path, turns = sherpa_turns(run)
+    parser = recording_parser(__doc__ or "", custom_audio=True)
+    parser.add_argument(
+        "--turn-candidate", default=TURN_CANDIDATE, help="Sherpa result folder to attribute from"
+    )
+    args = parser.parse_args()
+    run = start_run("qwen-sherpa-attribution", args.recording, args.audio)
+    turn_path, turns = sherpa_turns(run, args.turn_candidate)
 
     import mlx.core as mx
     from mlx_audio.stt import load
