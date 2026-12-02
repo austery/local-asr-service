@@ -43,7 +43,8 @@ for the product boundary.
   enqueue through `src/services/execution.py`. Capability failures raise
   `TranscriptionInputError`. Build an immutable `ExecutionPlan` and validate
   explicit requests immediately. Resolve passthrough (`None`, `""`, `"whisper-1"`)
-  under `_spawn_lock` without initiating a model switch. Return
+  under `_spawn_lock` without switching a running worker. If MOSS is current
+  but its worker has exited, passthrough starts the startup model. Return
   `ExecutionResult(payload, model)` and render HTTP metadata from that model identity.
 - [TranscriptionService](src/services/transcription.py) owns selection, admission,
   and on-disk upload cleanup in `finally`. Hold `_spawn_lock` across resident model
