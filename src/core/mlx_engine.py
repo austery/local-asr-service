@@ -42,7 +42,7 @@ _MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
 # Conservative default for unknown MLX models
 _MLX_DEFAULT_CAPS = EngineCapabilities()
 
-# Among 11,517 stored transcripts, 9 real loops spanned 6,539–33,610
+# Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
 # characters. Every other file had a maximum repeated span of 969 or less.
 _MIN_LOOP_PERIOD = 8
 _MAX_LOOP_PERIOD = 400
