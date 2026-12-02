@@ -29,7 +29,8 @@ RECORDING_IDS = {
 }
 SAMPLE_RATE = 16000
 REFERENCE_OFFSET_S = 0.0
-MIN_AVAILABLE_BYTES = 20 * 1024**3
+# Override with BENCH_MIN_AVAILABLE_GIB for light CPU-only candidates such as sherpa-onnx.
+MIN_AVAILABLE_BYTES = int(float(os.environ.get("BENCH_MIN_AVAILABLE_GIB", "20")) * 1024**3)
 FloatAudio = NDArray[np.float32]
 
 
