@@ -22,6 +22,7 @@ conftest.py @austery
 /src/services/transcription.py @austery
 /src/core/funasr_engine.py @austery
 /src/core/mlx_engine.py @austery
+/src/adapters/moss_output.py @austery
 /src/adapters/deepgram_output.py @austery
 /src/services/remote_session.py @austery
 /src/adapters/text.py @austery

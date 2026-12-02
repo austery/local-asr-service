@@ -6,7 +6,9 @@ The API layer (routes.py) is tested in isolation; subprocess worker logic is cov
 by unit tests.
 """
 
+import wave
 from io import BytesIO
+from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
@@ -15,12 +17,14 @@ from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
 from src.core.base_engine import EngineCapabilities
-from src.core.model_registry import ModelSpec
+from src.core.model_registry import MOSS_MODEL_ID, ModelSpec
 from src.core.model_registry import lookup as real_lookup
 from src.main import app
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerRemoteError
+from src.workers.model_worker import WorkerJob
+from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 
 def _make_mock_service(
@@ -40,7 +44,7 @@ def _make_mock_service(
         if not isinstance(selected, ModelSpec):
             selected = ModelSpec("test-model", "test-model", "funasr", "Test runtime", capabilities)
         plan = ExecutionPlan.select(selected, "test-model")
-        plan.validate(params)
+        plan.validate(params, explicit=model_spec is not None)
         return ExecutionResult(cast(TranscriptionResult, submit_result), plan.model)
 
     service.submit = AsyncMock(side_effect=submit)
@@ -100,14 +104,17 @@ def test_openapi_transcription_docs_should_use_current_model_aliases() -> None:
     ]
 
     assert "model=qwen3-asr" in description
+    assert "model=moss-transcribe-diarize" in description
     assert "qwen3-asr-mini" not in description
     assert "qwen3-asr-mini" not in model_description
     assert "'qwen3-asr'" in model_description
-    for retired in ("moss-transcribe-diarize", "apple-speech", "qwen3-sortformer", "apple-dictation"):
+    assert "'moss-transcribe-diarize'" in model_description
+    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation"):
         assert retired not in description
         assert retired not in model_description
     language_description = schema["components"]["schemas"][body_schema_name]["properties"]["language"]["description"]
     assert "Deepgram requires explicit 'en' or 'zh'" in language_description
+    assert "MOSS requires explicit 'en'" in language_description
     assert "GET /v1/models" in description
     assert "GET /v1/models" in model_description
     assert "whisper-1" in description
@@ -136,9 +143,13 @@ def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None
 
     assert response.status_code == 200
     models = {item["alias"]: item for item in response.json()["models"]}
-    for retired in ("moss-transcribe-diarize", "apple-speech", "qwen3-sortformer", "apple-dictation"):
+    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation"):
         assert retired not in models
     assert models["qwen3-asr"]["requestable"] is True
+    moss = models["moss-transcribe-diarize"]
+    assert moss["requestable"] is True
+    assert moss["capabilities"]["diarization"] is True
+    assert moss["capabilities"]["language_detect"] is False
 
 
 # MA-2
@@ -204,8 +215,6 @@ def test_should_reject_retired_qwen3_sortformer_before_queuing() -> None:
 
 
 @pytest.mark.parametrize("model", [
-    "moss-transcribe-diarize",
-    "OpenMOSS-Team/MOSS-Transcribe-Diarize",
     "apple-speech",
     "apple-speech:speechTranscriber",
 ])
@@ -219,6 +228,18 @@ def test_retired_model_id_fails_startup_before_constructing_service(model: str) 
         pytest.fail("Startup accepted a retired model")
     assert model in str(error.value)
     assert "was retired" in str(error.value)
+    service.assert_not_called()
+
+
+@pytest.mark.parametrize("model", ["moss-transcribe-diarize", MOSS_MODEL_ID])
+def test_moss_cannot_be_configured_as_startup_model(model: str) -> None:
+    with (
+        patch("src.config.MODEL_ID", model),
+        patch("src.main.TranscriptionService", return_value=_make_mock_service(EngineCapabilities(), None)) as service,
+        pytest.raises(ValueError, match="Invalid startup MODEL_ID: select MOSS explicitly per request"),
+        TestClient(app),
+    ):
+        pytest.fail("Startup accepted MOSS")
     service.assert_not_called()
 
 
@@ -368,8 +389,93 @@ def test_paraformer_api_preserves_speaker_segments(model: str) -> None:
         assert models["paraformer"]["capabilities"]["diarization"] is True
 
 
+def _moss_audio(duration_ms: int) -> tuple[str, bytes, str]:
+    audio = BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 1, 1000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x80" * duration_ms)
+    return ("conversation.wav", audio.getvalue(), "audio/wav")
+
+
+@pytest.mark.parametrize("model", ["moss-transcribe-diarize", MOSS_MODEL_ID])
+def test_moss_api_preserves_speakers_and_requires_explicit_selection(model: str) -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    jobs: list[WorkerJob] = []
+    payload = {"text": "Hello.", "duration": 1800.0, "language": "en", "segments": [
+        {"start": 0.0, "end": 1.0, "text": "Hello.", "speaker": "S01"},
+    ]}
+
+    def configure(transport: FakeTransport) -> None:
+        def send(job: WorkerJob) -> None:
+            jobs.append(job)
+            transport.messages.put(("RESULT", job.uid, payload))
+
+        transport.on_send = send
+
+    harness.configure = configure
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions",
+            files={"file": _moss_audio(1_800_000)},
+            data={"model": model, "language": "en", "response_format": "verbose_json"},
+        )
+        assert response.status_code == 200
+        result = response.json()
+        assert result["segments"][0]["speaker"] == "S01"
+        assert result["model"] == "moss-transcribe-diarize"
+        assert result["duration"] == 1800.0
+
+        for model_field in ({}, {"model": ""}, {"model": "whisper-1"}):
+            response = client.post(
+                "/v1/audio/transcriptions", files={"file": _audio_file()},
+                data={"language": "en", **model_field},
+            )
+            assert response.status_code == 400
+            assert "explicitly" in response.json()["detail"]
+
+    assert len(jobs) == 1
+    assert not Path(jobs[0].temp_file_path).parent.exists()
+    [transport] = harness.transports
+    assert transport.config.model_id == MOSS_MODEL_ID
+
+
+@pytest.mark.parametrize(
+    ("language", "response_format", "status", "detail"),
+    [
+        ("en", "verbose_json", 422, "1800 seconds"),
+        ("auto", "verbose_json", 400, "language=en"),
+        ("zh", "verbose_json", 400, "language=en"),
+        ("en", "vtt", 400, "supports json, text, and srt"),
+    ],
+)
+def test_moss_capability_rejection_precedes_worker_start(
+    language: str, response_format: str, status: int, detail: str,
+) -> None:
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, "unexpected job"))
+
+    harness.configure = configure
+    service = harness.service()
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": _moss_audio(1_800_001)},
+            data={"model": "moss-transcribe-diarize", "language": language,
+                  "response_format": response_format},
+        )
+
+    assert response.status_code == status
+    assert detail in response.json()["detail"]
+    assert harness.transports == []
+    assert service.queue_size == 0
+    assert service.current_model_spec == real_lookup("paraformer")
+
+
 @pytest.mark.parametrize(("error_type", "status"), [
-    ("TranscriptionInputError", 400), ("TranscriptionOutputError", 422), ("ValueError", 500),
+    ("TranscriptionInputError", 400), ("TranscriptionOutputError", 422),
+    ("TranscriptionDurationError", 422), ("ValueError", 500),
 ])
 def test_worker_errors_have_bounded_http_responses(error_type: str, status: int) -> None:
     spec = real_lookup("paraformer")

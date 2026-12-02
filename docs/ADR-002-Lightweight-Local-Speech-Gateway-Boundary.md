@@ -216,6 +216,13 @@ conservatively, including legitimate long silence. See the
 [adapter contract](plans/2026-09-07-moss-adapter-contract.md) and the local duration
 validation evidence for the limits of this operating policy.
 
+**Reintroduction (2026-12-02).** PR #107 retired MOSS. The owner chose to
+restore it after the [long-form English benchmark](plans/2026-12-02-longform-english-benchmark-results.md)
+for explicit opt-in on PureSubs English channels. The gateway limits each
+recording to 30 minutes. A fixed English prompt preserves the input language
+and addresses the translation failure in
+[issue #42](https://github.com/austery/local-asr-service/issues/42).
+
 ## Review History
 
 | Date | Reviewer | Note | Status |
@@ -223,6 +230,7 @@ validation evidence for the limits of this operating policy.
 | 2026-05-19 | User (AI-Assisted) | Initial boundary draft after qwen3-sortformer long-form probe and Paraformer comparison | 📝 Draft |
 | 2026-05-19 | User (AI-Assisted) | Added scope audit findings, opt-in production reachability for `qwen3-sortformer`, upstream watch policy, and fitness-function follow-up | ✅ Accepted |
 | 2026-05-21 | User (AI-Assisted) | Real English manager 1:1 probe downgraded `qwen3-sortformer` from production-adjacent batch path to experimental reachable deletion candidate | ✅ Accepted |
+| 2026-12-02 | Owner | Restore bounded, explicit MOSS selection after the long-form English benchmark | 📝 Draft — awaiting owner approval |
 
 ## Explicit cloud extension (2026-10-29, issue #62)
 

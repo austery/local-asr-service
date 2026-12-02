@@ -127,6 +127,7 @@ First launch downloads the model automatically (~1-2GB, may take a few minutes).
 | Local dictation | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Chinese/English quality-first single-speaker transcription | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Mandarin multi-speaker podcast / meeting today | `paraformer` (default) | `uv run python -m src.main` |
+| English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Per request, set `model=moss-transcribe-diarize` and `language=en` |
 | Bulk speed-first tags / language detection | `sensevoice-small` | `FUNASR_MODEL_ID=iic/SenseVoiceSmall uv run python -m src.main` |
 
 ## API & Web UI
@@ -136,13 +137,14 @@ The easiest way to test the service without using the command line:
 1. Open **[http://localhost:50700/docs](http://localhost:50700/docs)** in your browser.
 2. Find the `POST /v1/audio/transcriptions` endpoint.
 3. Click **"Try it out"** and upload your audio file.
-4. Enter an alias from `GET /v1/models`, or leave `model` empty to use the current model.
+4. Enter an alias from `GET /v1/models`. An empty `model` uses the current model if it supports passthrough.
 5. Set `response_format` to `verbose_json` to inspect `segments[].speaker`,
    timestamps, and text, then click **"Execute"**.
 6. Inspect the response or download it.
 
 Optional compatibility note: `whisper-1` is accepted as a
-passthrough value, which uses the current local model just like omitting `model`.
+passthrough value, which acts like omitting `model`. If the current model is
+MOSS, select the model explicitly.
 You do not need an OpenAI-compatible client or an installed Whisper model.
 You can ignore this compatibility value when using Swagger.
 It does not select Whisper, download Whisper, or call OpenAI. A running server
@@ -185,8 +187,8 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `output_format` | `json` | Output: `json`, `txt`, `srt` |
 | `response_format` | — | `verbose_json` returns structured JSON. `text` keeps the JSON envelope. `srt` and `vtt` return subtitle documents. |
 | `with_timestamp` | `false` | Prepend `[MM:SS]` to each line in txt mode |
-| `language` | `auto` | Language code such as `zh` or `en`. Deepgram requires explicit `en` or `zh`. |
-| `model` | — | Alias or full model path. Omit to keep current model. |
+| `language` | `auto` | Language code such as `zh` or `en`. MOSS requires explicit `en`. Deepgram requires explicit `en` or `zh`. |
+| `model` | — | Alias or full model path. MOSS requires explicit selection on each request. |
 
 **Supported Models (`model` parameter):**
 
@@ -194,6 +196,7 @@ curl http://localhost:50700/v1/audio/transcriptions \
 |-------|--------|-------------|
 | `paraformer` | FunASR | FunASR/PyTorch MPS path; Mandarin-focused with CAM++ diarization |
 | `qwen3-asr` | MLX | mlx-audio/MLX Metal path; Chinese/English quality-first ASR |
+| `moss-transcribe-diarize` | MLX | English multi-speaker transcription with recording-local speaker labels |
 | `sensevoice-small` | FunASR | FunASR/PyTorch MPS path; speed-first language/emotion tags |
 
 `qwen3-sortformer` has been retired from the public API. It is absent from
@@ -201,8 +204,13 @@ curl http://localhost:50700/v1/audio/transcriptions \
 model remains supported. Historical evaluation records and internal pipeline
 infrastructure remain for traceability and a separate reference-audited cleanup.
 
-The gateway rejects `moss-transcribe-diarize`, `apple-speech`, and their former
-full model IDs with HTTP 400. A retired startup `MODEL_ID` fails at startup.
+MOSS accepts one recording per request. It rejects recordings over 30 minutes
+with HTTP 422 before enqueue. Use `verbose_json` to inspect speaker segments.
+Select MOSS per request and keep a different startup `MODEL_ID`. See the
+[MOSS model reference](MODELS.md#bounded-moss-opt-in).
+
+The gateway rejects `apple-speech` and `apple-speech:speechTranscriber` with
+HTTP 400. Both values fail as startup `MODEL_ID`.
 The [standalone Apple Speech Swift CLI](apple-speech-worker/) and its
 [fixture](docs/fixtures/apple-speech-transcribe-en-US.json) remain available.
 The repository retains the experiment and evaluation records.

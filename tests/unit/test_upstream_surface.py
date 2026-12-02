@@ -159,6 +159,7 @@ def _check_mlx_call_signatures(
     load_stt = lookup("mlx_audio.stt", "load")
     generate_transcription = lookup("mlx_audio.stt.generate", "generate_transcription")
     aligner_generate = lookup("mlx_audio.stt.models.qwen3_forced_aligner", "Model.generate")
+    moss_generate = lookup("mlx_audio.stt.models.moss_transcribe_diarize", "Model.generate")
     load_model = lookup("mlx_audio.stt.utils", "load_model")
     load_vad = lookup("mlx_audio.vad", "load")
     sortformer_generate = lookup("mlx_audio.vad.models.sortformer", "Model.generate")
@@ -181,6 +182,15 @@ def _check_mlx_call_signatures(
         verbose=False,
         language="English",
     )
+    moss_options = {"prompt": "English prompt", "max_tokens": 32768,
+                    "temperature": 0.0, "prefill_step_size": 4096}
+    generation_signature.bind(
+        model=None, audio="audio.wav", output_path="transcript", format="json",
+        verbose=False, **moss_options,
+    )
+    # The wrapper filters kwargs against the model signature before forwarding.
+    assert moss_options.keys() <= moss_generate.parameters.keys()
+    moss_generate.bind(None, "audio.wav", verbose=False, **moss_options)
 
     # src/core/mlx_qwen_forced_aligner.py:23-25 passes the model ID positionally.
     load_stt.bind("model-id")

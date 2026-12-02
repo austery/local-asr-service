@@ -143,6 +143,10 @@ class TranscriptionService:
                 remote_result = await self._remote.submit(Path(temp_path), language, request_id, deadline)
                 return ExecutionResult(render_remote(remote_result, params.get("output_format", "json"), params.get("with_timestamp") is True), explicit_plan.model)
 
+            if explicit_plan is not None and explicit_plan.is_moss:
+                # Let the bounded probe exit before deleting the upload on cancellation.
+                await finish_cleanup(asyncio.to_thread(explicit_plan.validate_audio, temp_path))
+
             return await self._submit_resident_job(
                 temp_file_path=temp_path,
                 params=params,
@@ -172,7 +176,8 @@ class TranscriptionService:
             if self._stopping:
                 raise RuntimeError("Service is stopping")
             selected = plan or ExecutionPlan.select(self._current_model_spec, self._model_id)
-            selected.validate(params)
+            if plan is None:
+                selected.validate(params, explicit=False)
             future = await self._enqueue_worker_job(
                 temp_file_path=temp_file_path,
                 params=params,

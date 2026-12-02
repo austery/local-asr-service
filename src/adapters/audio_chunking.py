@@ -69,6 +69,35 @@ def _run_media_tool(
         raise AudioToolTimeoutError(f"{step} timed out after {timeout:g} s for {name}") from None
 
 
+def probe_audio_duration(audio_path: str) -> float:
+    """Read the uploaded file duration with the bounded ffprobe call."""
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        audio_path,
+    ]
+
+    try:
+        result = _run_media_tool(
+            cmd,
+            step="Audio duration probe",
+            timeout=_PROBE_TIMEOUT_SECONDS,
+            audio_path=audio_path,
+            stdout=subprocess.PIPE,
+        )
+        duration = float(result.stdout.strip())
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError("Audio duration must be finite and non-negative.")
+        return duration
+    except (subprocess.CalledProcessError, ValueError) as e:
+        raise RuntimeError(f"Failed to get audio duration: {e}") from e
+
+
 class AudioNormalizationResult(NamedTuple):
     """音频归一化结果"""
 
@@ -279,32 +308,7 @@ class AudioChunkingService:
             raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
 
     def _get_audio_duration(self, audio_path: str) -> float:
-        """使用 ffprobe 获取音频时长"""
-        cmd = [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            audio_path,
-        ]
-
-        try:
-            result = _run_media_tool(
-                cmd,
-                step="Audio duration probe",
-                timeout=_PROBE_TIMEOUT_SECONDS,
-                audio_path=audio_path,
-                stdout=subprocess.PIPE,
-            )
-            duration = float(result.stdout.strip())
-            if not math.isfinite(duration) or duration < 0:
-                raise ValueError("Audio duration must be finite and non-negative.")
-            return duration
-        except (subprocess.CalledProcessError, ValueError) as e:
-            raise RuntimeError(f"Failed to get audio duration: {e}") from e
+        return probe_audio_duration(audio_path)
 
     def get_audio_duration(self, audio_path: str) -> float:
         return self._get_audio_duration(audio_path)

@@ -251,6 +251,7 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
         "text.py",
         "deepgram_http.py",  # ADR-002: single-submit batch HTTP adapter.
         "deepgram_output.py",  # ADR-002: pure validation, no reconciliation.
+        "moss_output.py",  # ADR-002 bounded MOSS output validation.
     }
 
     current_adapters_files = {

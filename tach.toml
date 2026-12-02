@@ -29,6 +29,7 @@ depends_on = [
 [[modules]]
 path = "src.services"
 depends_on = [
+  "src.adapters.audio_chunking",
   "src.adapters.deepgram_http",
   "src.core",
   "src.core.remote_port",
@@ -44,6 +45,10 @@ depends_on = []
 path = "src.adapters.deepgram_http"
 depends_on = ["src.core.remote_port", "src.adapters"]
 
+[[modules]]
+path = "src.adapters.audio_chunking"
+depends_on = ["src.adapters", "src.config"]
+
 # ── Workers: Subprocess model runner ──
 [[modules]]
 path = "src.workers"
@@ -56,6 +61,7 @@ depends_on = [
 [[modules]]
 path = "src.core"
 depends_on = [
+  "src.adapters.audio_chunking",
   "src.core.alignment_port",
   "src.core.diarization_port",
   "src.core.remote_port",

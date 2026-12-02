@@ -12,6 +12,7 @@
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `sensevoice-small` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/SenseVoiceSmall` | ❌ | Fast language/emotion tags, no timestamps |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
+| `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit English multi-speaker transcription up to 30 minutes |
 
 ## Checkpoint revisions
 
@@ -75,20 +76,37 @@ closes local work before deleting uploads; remote execution/billing may continue
 See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
 [acceptance plan](docs/plans/2026-10-29-cloud-diarized-transcription.md).
 
+## Bounded MOSS (Opt-in)
+
+Select `moss-transcribe-diarize` or its full model ID on each request and set
+`language=en`. A passthrough request returns HTTP 400 while MOSS is the
+current model. Startup configuration rejects both MOSS identifiers.
+
+- Send one continuous-speech recording. Audio over 30 minutes returns HTTP
+  422 before worker startup or enqueue. The service sends the whole recording
+  with the fixed English prompt from the
+  [long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md).
+- The checkpoint is pinned to `704aa4a9c304e8520be88901e0d1960158ef5b15`.
+  Inference uses a 32,768-token budget and a 900-second OS alarm in the worker.
+  If the alarm fires, the worker exits and its pending jobs fail.
+- JSON returns timestamped `segments` with recording-local `speaker` labels.
+  Text and SRT also carry the speaker labels. Detectable incomplete output,
+  invalid timestamps or speaker data, and uncovered spans over 10 seconds
+  return HTTP 422. Long silence can trigger the same coverage check.
+
+See the [original adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md)
+and the [duration evaluation](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md).
+
 ## Retired Profiles
 
 `qwen3-sortformer` is no longer registered or requestable. It is omitted from
 `GET /v1/models`, and POST requests using this alias return 400. Standalone
 `qwen3-asr` remains supported.
 
-The gateway rejects `moss-transcribe-diarize`, `OpenMOSS-Team/MOSS-Transcribe-Diarize`,
-`apple-speech`, and `apple-speech:speechTranscriber` with HTTP 400 before
-submission. Using any of these values as startup `MODEL_ID` fails at startup.
+The gateway rejects `apple-speech` and `apple-speech:speechTranscriber` with HTTP
+400 before submission. Both values fail as startup `MODEL_ID`.
 The [Apple Speech Swift CLI](apple-speech-worker/) stays available as a standalone
-tool. Its [fixture](docs/fixtures/apple-speech-transcribe-en-US.json), the
-[MOSS adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md), and the
-[MOSS evaluation results](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md)
-remain as experiment records.
+tool with its [fixture](docs/fixtures/apple-speech-transcribe-en-US.json).
 
 Historical pipeline evidence and independent alignment/diarization/worker code are
 retained. The gateway no longer contains three-stage pipeline orchestration or
@@ -180,6 +198,7 @@ Early interpretation:
 | Local dictation | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
 | English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
 | Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++ |
+| English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
 | Emotion / event tagging | `sensevoice-small` | Unique emotion/BGM tags |
 
 The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger
