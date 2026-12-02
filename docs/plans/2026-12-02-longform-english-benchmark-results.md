@@ -191,3 +191,32 @@ words are wrong, and its output mixes in Chinese characters.
 - Splitting by time at about 30 minutes and linking speakers works for MOSS
   on both 53- and 57-minute files. The linking threshold (0.65) is not
   calibrated.
+
+## Round 6: community INT8 MOSS build
+
+Candidate: `efficient-speech/MOSS-Transcribe-Diarize-MLX-INT8` @ `5f576b1`
+(Apache-2.0, 1.27 GB), run with `moss_longform_bench.py --variant int8`, the
+same prompt and the same nine inputs as BF16 MOSS.
+
+| Input | Measure | BF16 | INT8 |
+| --- | --- | ---: | ---: |
+| AMI IS1009a | cpWER no fillers | 16.3% | 16.2% |
+| AMI ES2004a | cpWER no fillers | 9.3% | 19.4% |
+| AMI ES2004b | cpWER no fillers | 9.0% | 8.9% |
+| AMI ES2004a | DER, 0.25 s collar | 16.3% | 21.7% |
+| Hoover first 30 min | WER | 10.6% | 10.3% |
+
+- Words: equal on three of four referenced inputs.
+- Speakers: on ES2004a, INT8 split one reference speaker (76 s) into two
+  labels and reported 5 speakers. The other inputs kept the BF16 speaker count.
+- Plain WER on AMI is higher for INT8 (for example 18.9% against 27.1% on
+  IS1009a) while cpWER is equal. Plain WER joins all speakers in time order, so
+  it is sensitive to segment order in overlapping speech; cpWER is the better
+  word measure here.
+- Cost: inference RTF is 10–30% lower and peak MLX memory is about 0.55 GB lower
+  (for example 8.5 against 7.9 GB on ES2004b). Activations, not weights, set
+  the peak.
+
+Decision (owner, 2026-12-02): keep the BF16 checkpoint. The speed and memory
+gains are small, and a speaker split matters more than a small word gain for
+the multi-speaker channels MOSS serves.

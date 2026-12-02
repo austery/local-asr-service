@@ -1,9 +1,58 @@
 # PureSubs MOSS Integration Roadmap
 
-Status: Planned; caller implementation has not started.
+Status: Planned; caller implementation has not started. Updated 2026-12-02 for
+the MOSS restore (PR #115); the update below wins where it differs.
 Date: 2026-09-07
 Owner: PureSubs, `packages/automation-engine-ytdlp`.
 Parent: [Runtime roadmap](2026-09-07-runtime-upgrades-and-moss-evaluation.md).
+
+## 2026-12-02 update: requirements for the PureSubs PR
+
+PR #107 retired MOSS on 2026-12-01; PR #115 restores it after the
+[long-form English benchmark](2026-12-02-longform-english-benchmark-results.md).
+The owner set these requirements. They replace "This task does not change
+automatic routing" and the 400 status for long input below.
+
+1. **Routing.** Send `model=moss-transcribe-diarize` only when the audio
+   language is English and the channel has two or more speakers. Send
+   `qwen3-asr` for every other English channel. Keep the current rules for
+   other languages. Explicit user and channel selections keep priority.
+   - Speaker evidence: the owner wants a dashboard setting on the channel that
+     says it has two or more speakers. Without that setting, the existing
+     metadata pre-scout may select MOSS when it returns `2` or `3+` and the
+     language is resolved as English (owner decision, 2026-12-02). Unresolved
+     language never selects MOSS.
+   - Today `selectLocalAsrModel` sends English multi-speaker audio to
+     `qwen3-asr` ("no local diarizing model for these yet"). This rule changes.
+2. **Always send `model`.** Every request names its model. Do not rely on the
+   gateway default: the gateway will move its fallback default from
+   `paraformer` to `qwen3-asr`. PureSubs already sends `model` on every
+   request (`LocalWhisperService.ts`).
+3. **Request.** `model=moss-transcribe-diarize`, `language=en`,
+   `response_format=verbose_json`. Other formats: `json`, `text` and `srt`
+   work; `vtt` returns 400.
+4. **Duration split.** At most 1,800 seconds per request. Split MOSS audio by
+   time (items 1 and 2 of the proposed PR below), not by the 24 MiB rule.
+5. **Status codes.** Do not retry these unchanged:
+   - 422: audio over 1,800 seconds, or MOSS output that fails the coverage
+     check.
+   - 400: language is not English, unsupported format, or audio whose duration
+     ffprobe cannot read.
+   A MOSS job can take about 0.2 x the audio length (about 6 minutes for
+   30 minutes). The gateway stops a MOSS call after 900 seconds and returns an
+   error; the worker restarts on the next request.
+6. **Speakers across parts.** Keep labels scoped to each part, as in item 3
+   below. ERes2Net speaker linking across parts worked on two benchmark files,
+   but its threshold is not calibrated; it is a later, separate step.
+7. **Memory and switching.** MOSS uses up to about 8.5 GB of MLX memory. Each
+   switch between MOSS and another local model reloads the worker and fails
+   jobs still queued on the old model. Group MOSS jobs, or send local jobs one
+   at a time.
+
+Acceptance adds: an English two-speaker channel routes to MOSS; an English
+one-speaker channel routes to `qwen3-asr`; a Chinese multi-speaker channel
+keeps `paraformer`; and one real English multi-speaker run through the deployed
+gateway with listening review.
 
 ## Problem and verified baseline
 
