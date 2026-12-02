@@ -27,6 +27,12 @@ MOSS = Checkpoint(
     "OpenMOSS-Team/MOSS-Transcribe-Diarize",
     "704aa4a9c304e8520be88901e0d1960158ef5b15",
 )
+# Community MLX INT8 conversion of the same model (Apache-2.0).
+MOSS_INT8 = Checkpoint(
+    "efficient-speech/MOSS-Transcribe-Diarize-MLX-INT8",
+    "5f576b1c17e0ef2fcf99ec54da669853f675f0c0",
+)
+VARIANTS = {"bf16": ("moss", MOSS), "int8": ("moss-int8", MOSS_INT8)}
 MAX_TOKENS = 32768
 HISTORICAL_EARLY_EOS_TOKENS = 16376
 # English prompt from PR #43, with the timed format required by the upstream parser.
@@ -85,8 +91,11 @@ def speaker_segment(raw: dict[str, object]) -> MossSegment | None:
 
 
 def main() -> None:
-    args = recording_parser(__doc__ or "", custom_audio=True).parse_args()
-    run = start_run("moss", args.recording, args.audio)
+    parser = recording_parser(__doc__ or "", custom_audio=True)
+    parser.add_argument("--variant", choices=VARIANTS, default="bf16")
+    args = parser.parse_args()
+    candidate, checkpoint = VARIANTS[args.variant]
+    run = start_run(candidate, args.recording, args.audio)
 
     import mlx.core as mx
     from mlx_audio.stt import load
@@ -98,7 +107,7 @@ def main() -> None:
         budget = round(float(os.environ["BENCH_MAX_MLX_GIB"]) * 1024**3)
         mx.set_memory_limit(budget)
         guard = allocation_guard(mx, Path(guard_path), budget)
-    model_path = MOSS.cached_file().parent
+    model_path = checkpoint.cached_file().parent
     with guard:
         started = perf_counter()
         model = cast(MossModel, load(model_path))
@@ -131,7 +140,7 @@ def main() -> None:
         },
         timing,
         {
-            "checkpoint": asdict(MOSS),
+            "checkpoint": asdict(checkpoint),
             "prompt": ENGLISH_PROMPT,
             "output_tokens": result.generation_tokens,
             "max_tokens": MAX_TOKENS,
