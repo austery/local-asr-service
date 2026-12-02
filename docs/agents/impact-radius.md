@@ -191,9 +191,12 @@ a remote session. `WorkerSession.enqueue` sends the job and returns an
 memory-exhausting job can affect other aliases that share the worker, including
 the PureSubs default `paraformer`. This leaves containment unproven for shared
 worker engines. MOSS has a 900-second inference alarm. If it fires, the
-worker exits and its queued jobs fail.
+worker exits and its queued jobs fail. The parent imports
+`src/adapters/media_probe.py` to check the MOSS upload duration before startup
+or enqueue.
 
-PureSubs stores `moss-transcribe-diarize` for explicit requests from English channels with two or more speakers.
+PureSubs does not store `moss-transcribe-diarize` today. Its planned routing
+sends this alias only for English channels with two or more speakers.
 The restored alias uses the same model ID and speaker field. The gateway limits
 each request to 30 minutes. A client that sends longer audio must split it
 before upload or select another model. The
@@ -206,7 +209,7 @@ experiment records remain. See the [historical Apple Speech containment draft](c
 | Radius | In this repository |
 | --- | --- |
 | **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default, and the home of the FunASR CIF timestamp patch. |
-| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. The shared MLX engine imports `src/adapters/moss_output.py`. A hang or memory spike can affect queued jobs on the resident worker. The MOSS alarm bounds MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
+| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR jobs run on the shared resident worker, which has no per-job deadline for Qwen3-ASR. A hang, a repetition loop, or a memory spike in one job can block queued jobs for every alias, including the default `paraformer`. The shared MLX engine imports `src/adapters/moss_output.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` runs there too (SenseVoice only) and is a Structure path |
 | **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures, helpers, configuration and baselines unchanged (see the offline test-only lane in `AGENTS.md`). `.env.example`, which no code reads. `docs/_archive/` and the `docs/plans/` files that no other document cites as a contract, design, scope, roadmap, decision or acceptance record (check with `rg <file name>` before relying on this). Documentation that states no rule: typo or link fixes in `README.md`, and `MODELS.md` prose that names no alias (`tests/unit/test_architecture_fitness.py` reads `MODELS.md`) |
@@ -273,10 +276,10 @@ Other paths still marked **Unknown**:
   - The Swift contract tests:
     `apple-speech-worker/Sources/AppleSpeechWorkerContractTests/` and their target
     in `apple-speech-worker/Package.swift`.
-  - `benchmarks/`: the model-comparison harness named in `MODELS.md`
-    (`benchmarks/phase3_evaluation.py`), imported by CI unit tests
+  - `benchmarks/`: CI unit tests import `benchmarks/phase3_evaluation.py`
     (`test_diarization_metrics.py`, `test_diarization_poc.py`,
-    `test_phase3_evaluation.py`).
+    `test_phase3_evaluation.py`) and `benchmarks/moss_longform_bench.py`
+    (`test_moss_engine.py`).
 
   Adding coverage for an approved behavior change is not a verifier change;
   weakening or removing a check is.
@@ -326,7 +329,7 @@ Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect 
   deliberate change.
 - Pinning a previously unpinned model revision touches Structure because the
   revision selects the model snapshot. The MLX loader uses the registry's
-  commit pin for Qwen3-ASR. The production FunASR models still
+  commit pins for Qwen3-ASR and MOSS. The production FunASR models still
   resolve through ModelScope `master`.
 - A patch that depends on a private upstream symbol is an Always stop item.
 - Locked runtime versions on 2026-11-29 ([`uv.lock`](../../uv.lock)): `funasr`

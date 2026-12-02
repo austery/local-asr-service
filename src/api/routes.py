@@ -146,6 +146,7 @@ async def create_transcription(
             "You can ignore this compatibility value when using Swagger. "
             "It does not select Whisper, download Whisper, or call OpenAI. "
             "Select MOSS explicitly on each request, even when it is the current model. "
+            "Passthrough returns 400 while the MOSS worker is loaded and uses the startup model after it exits. "
             "For cloud transcription, explicitly select deepgram-nova-3-diarize, set "
             "language=en or zh and response_format=verbose_json. This does not switch "
             "the resident local model. The operator must enable DEEPGRAM_ENABLED=true "
@@ -184,8 +185,9 @@ async def create_transcription(
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
     - Pass `model=moss-transcribe-diarize` with `language=en` for English multi-speaker
-      recordings up to 30 minutes. Select MOSS explicitly on each request. If MOSS is
-      current, select a model explicitly. Recordings over 30 minutes return 422.
+      recordings up to 30 minutes. Select MOSS explicitly on each request.
+      Passthrough returns 400 while the MOSS worker is loaded and uses the startup
+      model after it exits. Recordings over 30 minutes return 422.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.

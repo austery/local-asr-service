@@ -16,9 +16,11 @@
 
 ## Checkpoint revisions
 
-The [model registry](src/core/model_registry.py) pins Qwen3-ASR to Hugging Face
-commit `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches the cached
-snapshot.
+The [model registry](src/core/model_registry.py) pins these Hugging Face commits:
+
+- Qwen3-ASR uses `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches
+  the cached snapshot.
+- MOSS uses `704aa4a9c304e8520be88901e0d1960158ef5b15`.
 
 SEACO Paraformer, SenseVoiceSmall, FSMN VAD, CT-Punc, and CAM++ still use the
 ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
@@ -79,15 +81,16 @@ See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
 ## Bounded MOSS (Opt-in)
 
 Select `moss-transcribe-diarize` or its full model ID on each request and set
-`language=en`. A passthrough request returns HTTP 400 while MOSS is the
-current model. Startup configuration rejects both MOSS identifiers.
+`language=en`. Passthrough returns HTTP 400 while the MOSS worker is loaded.
+After the worker exits, passthrough starts the configured startup model.
+Startup configuration rejects both MOSS identifiers.
 
 - Send one continuous-speech recording. Audio over 30 minutes returns HTTP
-  422 before worker startup or enqueue. The service sends the whole recording
+  422. If the duration probe fails, the request returns HTTP 400. Both checks
+  run before worker startup or enqueue. The service sends the whole recording
   with the fixed English prompt from the
   [long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md).
-- The checkpoint is pinned to `704aa4a9c304e8520be88901e0d1960158ef5b15`.
-  Inference uses a 32,768-token budget and a 900-second OS alarm in the worker.
+- Inference uses a 32,768-token budget and a 900-second OS alarm in the worker.
   If the alarm fires, the worker exits and its pending jobs fail.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text and SRT also carry the speaker labels. Detectable incomplete output,

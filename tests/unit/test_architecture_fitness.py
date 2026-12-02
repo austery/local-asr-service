@@ -246,6 +246,7 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
     allowed_adapters_files = {
         "__init__.py",
         "audio_chunking.py",
+        "media_probe.py",  # Bounded media calls shared by admission and chunking.
         "pipeline_chunking.py",
         "segment_alignment.py",
         "text.py",

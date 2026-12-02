@@ -42,6 +42,7 @@ class TranscriptionService:
     ) -> None:
         self._engine_type = engine_type
         self._model_id = model_id
+        self._startup_model_spec = initial_model_spec
         self._current_model_spec = initial_model_spec
         self._idle_timeout = idle_timeout
         self._max_queue_size = max_queue_size
@@ -177,12 +178,15 @@ class TranscriptionService:
                 raise RuntimeError("Service is stopping")
             selected = plan or ExecutionPlan.select(self._current_model_spec, self._model_id)
             if plan is None:
+                if selected.is_moss and not self.model_loaded:
+                    selected = ExecutionPlan.select(self._startup_model_spec, self._model_id)
                 selected.validate(params, explicit=False)
             future = await self._enqueue_worker_job(
                 temp_file_path=temp_file_path,
                 params=params,
                 request_id=request_id,
-                model_spec=plan.spec if plan is not None else None,
+                plan=selected,
+                explicit=plan is not None,
             )
         result = await future
         return ExecutionResult(self._coerce_transcription_result(result), selected.model)
@@ -196,13 +200,16 @@ class TranscriptionService:
         temp_file_path: str,
         params: dict[str, object],
         request_id: str,
-        model_spec: ModelSpec | None,
+        plan: ExecutionPlan,
+        *,
+        explicit: bool,
     ) -> asyncio.Future[object]:
         """Enqueue a transcription while the caller holds _spawn_lock."""
-        if model_spec is not None and model_spec != self._current_model_spec:
+        model_spec = plan.spec
+        if model_spec != self._current_model_spec:
             await self._switch_worker(model_spec)
         elif not self.model_loaded:
-            await self._spawn_worker()
+            await self._spawn_worker(model_spec)
 
         # Registration belongs to the ready session, after any old worker exits.
         return self._session.enqueue(WorkerJob(
@@ -210,7 +217,7 @@ class TranscriptionService:
             temp_file_path=temp_file_path,
             params=params,
             job_kind="transcribe",
-            requested_model_spec_alias=model_spec.alias if model_spec is not None else None,
+            requested_model_spec_alias=model_spec.alias if explicit and model_spec is not None else None,
         ))
 
     @staticmethod
@@ -241,20 +248,18 @@ class TranscriptionService:
         return coerced
 
 
-    async def _spawn_worker(self, model_spec: ModelSpec | None = None) -> None:
+    async def _spawn_worker(self, model_spec: ModelSpec | None) -> None:
         if self._stopping:
             raise RuntimeError("Service is stopping")
-        effective_spec = model_spec or self._current_model_spec
         config = WorkerConfig(
-            effective_spec.engine_type if effective_spec else self._engine_type,
-            effective_spec.model_id if effective_spec else self._model_id,
+            model_spec.engine_type if model_spec else self._engine_type,
+            model_spec.model_id if model_spec else self._model_id,
             self._idle_timeout,
         )
         await self._session.start(config)
-        if model_spec is not None:
-            self._current_model_spec = model_spec
+        self._current_model_spec = model_spec
 
-    async def _switch_worker(self, new_spec: ModelSpec) -> None:
+    async def _switch_worker(self, new_spec: ModelSpec | None) -> None:
         # Preserve explicit ModelSpec switching even when aliases share a model ID.
         await self._session.close()
         await self._spawn_worker(new_spec)

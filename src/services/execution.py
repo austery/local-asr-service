@@ -3,7 +3,11 @@
 from dataclasses import dataclass
 from typing import TypedDict
 
-from src.adapters.audio_chunking import probe_audio_duration
+from src.adapters.media_probe import (
+    AudioDurationProbeError,
+    AudioToolTimeoutError,
+    probe_audio_duration,
+)
 from src.core.base_engine import EngineCapabilities, TranscriptionInputError
 from src.core.model_registry import (
     MOSS_MODEL_ALIAS,
@@ -74,4 +78,10 @@ class ExecutionPlan:
 
     def validate_audio(self, audio_path: str) -> None:
         """Check the MOSS upload before worker startup or enqueue."""
-        validate_moss_duration(probe_audio_duration(audio_path))
+        try:
+            duration = probe_audio_duration(audio_path)
+        except (AudioDurationProbeError, AudioToolTimeoutError) as exc:
+            raise TranscriptionInputError(
+                "Could not determine the MOSS upload duration. Provide readable audio with a known duration."
+            ) from exc
+        validate_moss_duration(duration)

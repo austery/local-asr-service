@@ -137,14 +137,14 @@ The easiest way to test the service without using the command line:
 1. Open **[http://localhost:50700/docs](http://localhost:50700/docs)** in your browser.
 2. Find the `POST /v1/audio/transcriptions` endpoint.
 3. Click **"Try it out"** and upload your audio file.
-4. Enter an alias from `GET /v1/models`. An empty `model` uses the current model if it supports passthrough.
+4. Enter an alias from `GET /v1/models` or leave `model` empty for passthrough.
 5. Set `response_format` to `verbose_json` to inspect `segments[].speaker`,
    timestamps, and text, then click **"Execute"**.
 6. Inspect the response or download it.
 
-Optional compatibility note: `whisper-1` is accepted as a
-passthrough value, which acts like omitting `model`. If the current model is
-MOSS, select the model explicitly.
+Omitting `model`, leaving it empty, or passing `whisper-1` uses passthrough.
+Passthrough returns HTTP 400 while the MOSS worker is loaded. After that
+worker exits, the next passthrough request starts the configured startup model.
 You do not need an OpenAI-compatible client or an installed Whisper model.
 You can ignore this compatibility value when using Swagger.
 It does not select Whisper, download Whisper, or call OpenAI. A running server
@@ -205,7 +205,8 @@ model remains supported. Historical evaluation records and internal pipeline
 infrastructure remain for traceability and a separate reference-audited cleanup.
 
 MOSS accepts one recording per request. It rejects recordings over 30 minutes
-with HTTP 422 before enqueue. Use `verbose_json` to inspect speaker segments.
+with HTTP 422 and unreadable audio duration with HTTP 400 before enqueue.
+Use `verbose_json` to inspect speaker segments.
 Select MOSS per request and keep a different startup `MODEL_ID`. See the
 [MOSS model reference](MODELS.md#bounded-moss-opt-in).
 

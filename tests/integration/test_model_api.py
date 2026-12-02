@@ -6,6 +6,7 @@ The API layer (routes.py) is tested in isolation; subprocess worker logic is cov
 by unit tests.
 """
 
+import subprocess
 import wave
 from io import BytesIO
 from pathlib import Path
@@ -398,7 +399,7 @@ def _moss_audio(duration_ms: int) -> tuple[str, bytes, str]:
 
 
 @pytest.mark.parametrize("model", ["moss-transcribe-diarize", MOSS_MODEL_ID])
-def test_moss_api_preserves_speakers_and_requires_explicit_selection(model: str) -> None:
+def test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded(model: str) -> None:
     harness = WorkerHarness()
     service = harness.service()
     jobs: list[WorkerJob] = []
@@ -426,6 +427,7 @@ def test_moss_api_preserves_speakers_and_requires_explicit_selection(model: str)
         assert result["model"] == "moss-transcribe-diarize"
         assert result["duration"] == 1800.0
 
+        [transport] = harness.transports
         for model_field in ({}, {"model": ""}, {"model": "whisper-1"}):
             response = client.post(
                 "/v1/audio/transcriptions", files={"file": _audio_file()},
@@ -433,11 +435,44 @@ def test_moss_api_preserves_speakers_and_requires_explicit_selection(model: str)
             )
             assert response.status_code == 400
             assert "explicitly" in response.json()["detail"]
+        assert harness.transports == [transport]
+        assert transport.running and not transport.closed
 
     assert len(jobs) == 1
     assert not Path(jobs[0].temp_file_path).parent.exists()
-    [transport] = harness.transports
     assert transport.config.model_id == MOSS_MODEL_ID
+
+
+@pytest.mark.parametrize(
+    "probe_result",
+    [
+        pytest.param(subprocess.CalledProcessError(1, "ffprobe"), id="unreadable"),
+        pytest.param(subprocess.CompletedProcess(["ffprobe"], 0, stdout="N/A\n"), id="missing-duration"),
+        pytest.param(subprocess.TimeoutExpired("ffprobe", 30), id="timeout"),
+    ],
+)
+def test_moss_probe_failure_returns_400_before_worker_start(
+    probe_result: subprocess.CompletedProcess[str] | subprocess.SubprocessError,
+) -> None:
+    harness = WorkerHarness()
+    def configure(transport: FakeTransport) -> None:
+        transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, "unexpected job"))
+
+    harness.configure = configure
+    service = harness.service()
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        with patch("src.adapters.media_probe.subprocess.run", side_effect=[probe_result]) as probe:
+            response = client.post(
+                "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
+                data={"model": "moss-transcribe-diarize", "language": "en"},
+            )
+
+    assert response.status_code == 400
+    assert "Could not determine the MOSS upload duration" in response.json()["detail"]
+    probe.assert_called_once()
+    assert harness.transports == []
+    assert service.queue_size == 0
+    assert service.current_model_spec == real_lookup("paraformer")
 
 
 @pytest.mark.parametrize(
