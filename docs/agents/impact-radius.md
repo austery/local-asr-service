@@ -193,7 +193,7 @@ the PureSubs default `paraformer`. This leaves containment unproven for shared
 worker engines. MOSS has a 900-second inference alarm. If it fires, the
 worker exits and its queued jobs fail.
 
-PureSubs stores `moss-transcribe-diarize` for explicit English channel requests.
+PureSubs stores `moss-transcribe-diarize` for explicit requests from English channels with two or more speakers.
 The restored alias uses the same model ID and speaker field. The gateway limits
 each request to 30 minutes. A client that sends longer audio must split it
 before upload or select another model. The

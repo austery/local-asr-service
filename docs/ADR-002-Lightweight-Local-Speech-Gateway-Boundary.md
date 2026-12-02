@@ -218,7 +218,9 @@ validation evidence for the limits of this operating policy.
 
 **Reintroduction (2026-12-02).** PR #107 retired MOSS. The owner chose to
 restore it after the [long-form English benchmark](plans/2026-12-02-longform-english-benchmark-results.md)
-for explicit opt-in on PureSubs English channels. The gateway limits each
+for explicit opt-in on PureSubs English channels with two or more speakers.
+PureSubs owns that routing rule and sends other English channels to
+`qwen3-asr`. The gateway does not infer speaker count. The gateway limits each
 recording to 30 minutes. A fixed English prompt preserves the input language
 and addresses the translation failure in
 [issue #42](https://github.com/austery/local-asr-service/issues/42).
