@@ -26,6 +26,48 @@ from src.config import (
     SILENCE_THRESHOLD_SEC,
 )
 
+_PROBE_TIMEOUT_SECONDS = 30.0
+_FFMPEG_BASE_TIMEOUT_SECONDS = 60.0
+_FFMPEG_TIMEOUT_PER_AUDIO_SECOND = 0.25
+_NORMALIZATION_FALLBACK_TIMEOUT_SECONDS = 1800.0
+
+
+class AudioToolTimeoutError(RuntimeError):
+    """A media tool exceeded its time limit."""
+
+
+def _ffmpeg_timeout(duration_seconds: float) -> float:
+    if not math.isfinite(duration_seconds) or duration_seconds < 0:
+        raise ValueError("Audio duration must be finite and non-negative.")
+    return _FFMPEG_BASE_TIMEOUT_SECONDS + _FFMPEG_TIMEOUT_PER_AUDIO_SECOND * duration_seconds
+
+
+def _run_media_tool(
+    command: list[str],
+    *,
+    step: str,
+    timeout: float,
+    audio_path: str | None = None,
+    output_path: str | None = None,
+    stdout: int = subprocess.DEVNULL,
+    stderr: int = subprocess.PIPE,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    output = Path(output_path) if output_path is not None else None
+    original = output.stat() if output is not None and output.exists() else None
+    try:
+        return subprocess.run(
+            command, stdout=stdout, stderr=stderr, check=check, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run kills and reaps the child before raising.
+        if output is not None and output.exists():
+            current = output.stat()
+            if original is None or current != original or current.st_mtime_ns != original.st_mtime_ns:
+                output.unlink()
+        name = Path(audio_path or command[0]).name
+        raise AudioToolTimeoutError(f"{step} timed out after {timeout:g} s for {name}") from None
+
 
 class AudioNormalizationResult(NamedTuple):
     """音频归一化结果"""
@@ -65,7 +107,7 @@ class AudioChunkingService:
         silence_noise_db: str = SILENCE_NOISE_DB,
         sample_rate: int = AUDIO_SAMPLE_RATE,
         bitrate: str = AUDIO_BITRATE,
-    ):
+    ) -> None:
         if max_duration_minutes <= 0:
             raise ValueError("Maximum audio chunk duration must be positive.")
         self.max_duration_seconds = max_duration_minutes * 60
@@ -85,17 +127,17 @@ class AudioChunkingService:
     def _check_ffmpeg_availability(self) -> None:
         """检查 ffmpeg 和 ffprobe 是否可用"""
         try:
-            subprocess.run(
+            _run_media_tool(
                 ["ffmpeg", "-version"],
-                stdout=subprocess.DEVNULL,
+                step="ffmpeg version check",
+                timeout=_PROBE_TIMEOUT_SECONDS,
                 stderr=subprocess.DEVNULL,
-                check=True,
             )
-            subprocess.run(
+            _run_media_tool(
                 ["ffprobe", "-version"],
-                stdout=subprocess.DEVNULL,
+                step="ffprobe version check",
+                timeout=_PROBE_TIMEOUT_SECONDS,
                 stderr=subprocess.DEVNULL,
-                check=True,
             )
         except (subprocess.CalledProcessError, FileNotFoundError) as e:
             raise RuntimeError(
@@ -153,6 +195,8 @@ class AudioChunkingService:
                 if chunks:
                     print(f"   ✅ Success with silence splitting at {threshold}")
                     return chunks
+            except AudioToolTimeoutError:
+                raise
             except Exception as e:
                 print(f"   ⚠️  Failed at {threshold}: {e}")
                 continue
@@ -160,7 +204,9 @@ class AudioChunkingService:
         # Each sample must belong to exactly one window.
         count = math.ceil(normalized.duration_seconds / self.max_duration_seconds)
         cuts = [normalized.duration_seconds * i / count for i in range(1, count)]
-        return self._split_audio_at_points(normalized.normalized_path, cuts)
+        return self._split_audio_at_points(
+            normalized.normalized_path, cuts, normalized.duration_seconds
+        )
 
     def _normalize_audio(self, input_path: str) -> AudioNormalizationResult:
         """
@@ -190,6 +236,11 @@ class AudioChunkingService:
                 pass  # Not a valid WAV — fall through to ffmpeg normalization
 
         output_path = str(input_p.with_suffix(".normalized.wav"))
+        try:
+            timeout = _ffmpeg_timeout(self._get_audio_duration(input_path))
+        except (RuntimeError, OSError):
+            # Some inputs can be decoded even when ffprobe cannot determine their duration.
+            timeout = _NORMALIZATION_FALLBACK_TIMEOUT_SECONDS
 
         print("   🔧 Normalizing audio to 16k WAV...")
 
@@ -208,12 +259,12 @@ class AudioChunkingService:
         ]
 
         try:
-            subprocess.run(
+            _run_media_tool(
                 cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                check=True,
-                text=True,
+                step="Audio normalization",
+                timeout=timeout,
+                audio_path=input_path,
+                output_path=output_path,
             )
 
             file_size = Path(output_path).stat().st_size
@@ -241,13 +292,17 @@ class AudioChunkingService:
         ]
 
         try:
-            result = subprocess.run(
+            result = _run_media_tool(
                 cmd,
-                capture_output=True,
-                check=True,
-                text=True,
+                step="Audio duration probe",
+                timeout=_PROBE_TIMEOUT_SECONDS,
+                audio_path=audio_path,
+                stdout=subprocess.PIPE,
             )
-            return float(result.stdout.strip())
+            duration = float(result.stdout.strip())
+            if not math.isfinite(duration) or duration < 0:
+                raise ValueError("Audio duration must be finite and non-negative.")
+            return duration
         except (subprocess.CalledProcessError, ValueError) as e:
             raise RuntimeError(f"Failed to get audio duration: {e}") from e
 
@@ -281,12 +336,13 @@ class AudioChunkingService:
             output_path,
         ]
         try:
-            subprocess.run(
+            _run_media_tool(
                 cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                check=True,
-                text=True,
+                step=f"Pipeline chunk {window.index} extraction",
+                # -ss/-to follow -i, so ffmpeg decodes from the start; cost scales with end.
+                timeout=_ffmpeg_timeout(window.end),
+                audio_path=audio_path,
+                output_path=output_path,
             )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(
@@ -298,6 +354,7 @@ class AudioChunkingService:
         self,
         audio_path: str,
         threshold: str,
+        duration_seconds: float,
     ) -> list[SilenceInterval]:
         """
         使用 ffmpeg silencedetect 检测静音区间
@@ -321,10 +378,13 @@ class AudioChunkingService:
         ]
 
         try:
-            result = subprocess.run(
+            result = _run_media_tool(
                 cmd,
-                capture_output=True,
-                text=True,
+                step="Silence detection",
+                timeout=_ffmpeg_timeout(duration_seconds),
+                audio_path=audio_path,
+                stdout=subprocess.PIPE,
+                check=False,
             )
             output = result.stdout + result.stderr
 
@@ -352,6 +412,8 @@ class AudioChunkingService:
                     current_start = None
 
             return silences
+        except AudioToolTimeoutError:
+            raise
         except Exception as e:
             print(f"   ❌ Silence detection failed: {e}")
             return []
@@ -368,7 +430,7 @@ class AudioChunkingService:
         如果切分点不足或切片仍过大，返回空列表
         """
         # 1. 检测静音
-        silences = self._detect_silence(audio_path, threshold)
+        silences = self._detect_silence(audio_path, threshold, duration_seconds)
         if not silences:
             return []
 
@@ -394,7 +456,7 @@ class AudioChunkingService:
             return []
 
         # 6. 执行切分
-        chunks = self._split_audio_at_points(audio_path, unique_splits)
+        chunks = self._split_audio_at_points(audio_path, unique_splits, duration_seconds)
 
         # 7. 验证所有切片都在时长限制内
         all_valid = all(
@@ -428,6 +490,7 @@ class AudioChunkingService:
         self,
         audio_path: str,
         split_times: list[float],
+        duration_seconds: float,
     ) -> list[AudioChunk]:
         """在指定时间点切分音频"""
         audio_p = Path(audio_path)
@@ -438,8 +501,10 @@ class AudioChunkingService:
 
         for i, first_frame in enumerate(starts):
             trim = f"atrim=start_sample={first_frame}"
+            end = duration_seconds
             if i + 1 < len(starts):
                 trim += f":end_sample={starts[i + 1]}"
+                end = starts[i + 1] / self.sample_rate
             start = first_frame / self.sample_rate
             chunk_path = str(audio_p.with_suffix(f".chunk_{i}{audio_p.suffix}"))
 
@@ -458,12 +523,13 @@ class AudioChunkingService:
             ]
 
             try:
-                subprocess.run(
+                _run_media_tool(
                     cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE,
-                    check=True,
-                    text=True,
+                    step=f"Chunk {i} extraction",
+                    # atrim decodes from the start of the input, so the cost scales with end.
+                    timeout=_ffmpeg_timeout(end),
+                    audio_path=audio_path,
+                    output_path=chunk_path,
                 )
                 chunks.append(AudioChunk(chunk_path, start))
 
