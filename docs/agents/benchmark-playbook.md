@@ -39,6 +39,10 @@ keep completed measurements, and record which attempts did not run.
 
 - Run each smoke or standard sample three times per side. Report all results,
   the median, and the spread. Three repeats help show whether a result is stable.
+- Report `pass@1` (share of attempts that pass) and `pass^k` (all k attempts of
+  a sample pass) per sample and side. Greedy MLX decoding is close to
+  deterministic, so repeats mainly expose warm-up, thermal and memory effects;
+  a single failing repeat still counts against `pass^k`.
 - Run each extended sample once per side to bound elapsed time. A sample of
   50 minutes or more also gets one repeat if selected for a shorter suite.
   State the reason in the plan and label single-run timings as observations.
@@ -111,7 +115,7 @@ recording remains held-out even when it appears in a different suite.
 | Suite | Use |
 | --- | --- |
 | Smoke | Short controls for the selected execution surface, from Mandarin single-speaker audio and the English AMI excerpt. |
-| Standard | English multi-speaker AMI meeting for MOSS, Mandarin single-speaker speech, the [silence false reject](https://github.com/austery/local-asr-service/pull/118), and YouTube [SOU7LLWCvd8](https://www.youtube.com/watch?v=SOU7LLWCvd8), the [Qwen loop case](https://github.com/austery/local-asr-service/issues/99). |
+| Standard | English multi-speaker AMI meeting for MOSS, Mandarin single-speaker speech, Mandarin speaker handoffs, the [silence false reject](https://github.com/austery/local-asr-service/pull/118), and YouTube [SOU7LLWCvd8](https://www.youtube.com/watch?v=SOU7LLWCvd8), the [Qwen loop case](https://github.com/austery/local-asr-service/issues/99). |
 | Extended | Standard cases plus stride controls, a longer AMI meeting and a private recording over 50 minutes. Use it when long inputs, boundaries, or resource ceilings are part of the decision. |
 
 Respect the selected model's supported language and duration. Record inapplicable
@@ -153,6 +157,9 @@ any 50-minute repeat exception in the run manifest.
 2. Put run outputs and intermediate transcripts in a private directory outside
    the worktree. Use `~/asr-bench-runs` or set `ASR_BENCH_ROOT` to a private
    root. The affected writers create new directories with mode `0700`.
+   Evidence from runs before 2026-12-06 lives in
+   `~/asr-bench-runs/legacy-runtime-validation`. To rebuild an old report,
+   set `ASR_BENCH_ROOT` to that directory.
 3. Use run-owned scratch directories for raw outputs and intermediate
    transcripts. Set up automatic cleanup when grading finishes or the run
    exits early, including on a handled failure or cancellation. Export the
