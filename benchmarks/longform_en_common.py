@@ -17,8 +17,9 @@ import soundfile as sf
 from numpy.typing import NDArray
 
 from benchmarks.diarization_metrics import Turn, read_rttm, read_uem, score_turns
+from benchmarks.evidence import evidence_root, prepare_evidence_directory
 
-_RUNTIME_ROOT = Path.home() / "Documents/Projects/local-asr-service/.runtime-validation"
+_RUNTIME_ROOT = evidence_root()
 POC_ROOT = _RUNTIME_ROOT / "nemotron-diarization-poc"
 RESULTS_ROOT = _RUNTIME_ROOT / "longform-en-bench/results"
 RECORDING_IDS = {
@@ -87,7 +88,7 @@ class Run:
         score_diarization: bool = True,
     ) -> None:
         stem = self.output_stem
-        stem.parent.mkdir(parents=True, exist_ok=True)
+        prepare_evidence_directory(stem.parent)
         identity = {
             "candidate": self.candidate,
             "recording": self.recording,
