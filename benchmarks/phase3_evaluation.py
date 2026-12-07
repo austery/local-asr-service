@@ -18,10 +18,15 @@ from typing import Literal
 import requests
 from requests import Response
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from benchmarks.evidence import evidence_root, prepare_evidence_directory  # noqa: E402
+
 JsonObject = dict[str, object]
 SegmentFieldState = Literal["missing", "null", "empty", "non_empty", "invalid"]
 DEFAULT_BASE_URL = "http://localhost:50700"
-RESULTS_DIR = Path(__file__).parent / "results"
+RESULTS_DIR = evidence_root() / "results"
 
 
 @dataclass(frozen=True)
@@ -491,8 +496,8 @@ def run_srt_probe(
 
 
 def save_report(results: list[ProbeResult], output_dir: Path = RESULTS_DIR) -> Path:
-    """Persist a Phase 3 report under benchmarks/results."""
-    output_dir.mkdir(parents=True, exist_ok=True)
+    """Persist a Phase 3 report in the evidence directory."""
+    prepare_evidence_directory(output_dir)
     timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
     output_path = output_dir / f"phase3_{timestamp}.json"
     payload = {

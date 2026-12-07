@@ -54,6 +54,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_apple_speech_worker_source_contracts.py` | CI unit. Reads Swift source for the standalone CLI. |
 | `tests/unit/test_architecture_fitness.py` | CI unit |
 | `tests/unit/test_audio_chunking.py` | CI unit |
+| `tests/unit/test_benchmark_plans.py` | CI unit. Validates the benchmark plan templates and suite registry. Exercises deliberately broken plans and sample entries without models. |
 | `tests/unit/test_check_doc_links.py` | CI unit |
 | `tests/unit/test_config_factory.py` | CI unit |
 | `tests/unit/test_deepgram.py` | CI unit |

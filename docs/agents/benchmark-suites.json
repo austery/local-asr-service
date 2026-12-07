@@ -1,0 +1,160 @@
+{
+  "samples": [
+    {
+      "id": "zh-single-0914-60s.wav",
+      "sha256": "e49fb87a4c679bec845657ce1d926747524004cc4c83f7076db780f43a80e482",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 60.0,
+      "speaker_mode": "single",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "chinese_single_speaker"
+      ]
+    },
+    {
+      "id": "zh-handoff-0927-300s.wav",
+      "sha256": "86fe66e67dad7aeb99e39904c379b70743e9caecc6d3eb706664962fca930ac1",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 300.0,
+      "speaker_mode": "multi",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "speaker_handoffs"
+      ]
+    },
+    {
+      "id": "zh-single-0914-59.5s.wav",
+      "sha256": "c6705f6c82a3d4b3a0ed4c02e6ee0413366be37f0f355ab43eb1cfc07d7fc8c6",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 59.5,
+      "speaker_mode": "single",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "below_stride_boundary"
+      ]
+    },
+    {
+      "id": "zh-handoff-0927-299.5s.wav",
+      "sha256": "ecc193bff74daf003219f5b38583796b07fd79934cb789a927285f9879b3464e",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 299.5,
+      "speaker_mode": "multi",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "below_stride_boundary"
+      ]
+    },
+    {
+      "id": "zh-single-0914-lead3s.wav",
+      "sha256": "890349a32fd0736d13c2109deec1080ecce3a6ecd204c4883936d26708c8e5e0",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 63.0,
+      "speaker_mode": "single",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "leading_silence"
+      ]
+    },
+    {
+      "id": "ES2004a",
+      "sha256": null,
+      "sha256_reason": "The benchmark record does not give a digest for the prepared AMI WAV.",
+      "language": "en",
+      "duration_seconds": 1050,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "english_moss_meeting"
+      ]
+    },
+    {
+      "id": "ami-a-180",
+      "sha256": null,
+      "sha256_reason": "PR #118 identifies ES2004a seconds 0–180 without a hash of the prepared WAV.",
+      "language": "en",
+      "duration_seconds": 180,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "silence_false_reject"
+      ]
+    },
+    {
+      "id": "SOU7LLWCvd8",
+      "sha256": null,
+      "sha256_reason": "Issue #99 identifies the public 34-minute recording without a hash of the decoded audio.",
+      "language": "zh",
+      "duration_seconds": 2040,
+      "speaker_mode": "single",
+      "visibility": "public",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "qwen_long_audio_loop",
+        "youtube_regression"
+      ]
+    },
+    {
+      "id": "ES2004b",
+      "sha256": null,
+      "sha256_reason": "The benchmark record does not give a digest for the prepared AMI WAV.",
+      "language": "en",
+      "duration_seconds": 2346,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "long_english_meeting"
+      ]
+    },
+    {
+      "id": "phase3-zh-long",
+      "sha256": null,
+      "sha256_reason": "The Qwen evaluation gives the private recording duration without its audio digest.",
+      "language": "zh",
+      "duration_seconds": 3206.752,
+      "speaker_mode": "unknown",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "over_50_minutes"
+      ]
+    }
+  ],
+  "suites": {
+    "smoke": [
+      "zh-single-0914-60s.wav",
+      "ami-a-180"
+    ],
+    "standard": [
+      "zh-single-0914-60s.wav",
+      "zh-handoff-0927-300s.wav",
+      "ES2004a",
+      "ami-a-180",
+      "SOU7LLWCvd8"
+    ],
+    "extended": [
+      "zh-single-0914-60s.wav",
+      "ES2004a",
+      "ami-a-180",
+      "SOU7LLWCvd8",
+      "zh-handoff-0927-300s.wav",
+      "zh-single-0914-59.5s.wav",
+      "zh-handoff-0927-299.5s.wav",
+      "zh-single-0914-lead3s.wav",
+      "ES2004b",
+      "phase3-zh-long"
+    ]
+  }
+}

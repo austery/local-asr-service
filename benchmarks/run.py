@@ -39,10 +39,15 @@ from typing import Any
 
 import requests
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from benchmarks.evidence import evidence_root, prepare_evidence_directory  # noqa: E402
+
 DEFAULT_BASE_URL = "http://localhost:50700"
 FIXTURE_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 SAMPLES_DIR = Path(__file__).parent / "samples"
-RESULTS_DIR = Path(__file__).parent / "results"
+RESULTS_DIR = evidence_root() / "results"
 
 
 def get_audio_duration(file_path: Path) -> float:
@@ -315,7 +320,7 @@ def save_results(
     mode: str = "single",
 ) -> Path:
     """Save benchmark results to JSON file."""
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    prepare_evidence_directory(RESULTS_DIR)
 
     timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
     engine = server_info.get("engine_type", "unknown")
