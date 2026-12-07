@@ -135,7 +135,7 @@ The compatibility table records the 2026-03-16 baseline. See `uv.lock` for curre
 |-----------|-----------|---|
 | `torch <3.0` | PyTorch 3.0 has unverified Metal/MPS compatibility. | Apply §5a to a candidate release. |
 | `torchaudio <3.0` | The version must track `torch`. | Assess with `torch`. |
-| `funasr` (all versions) | Ignore Dependabot version updates. The 1.4.19 upgrade turned silent missing timestamps into a 500 on a 52-minute request. | Apply §5a to each candidate release. The hold on 1.4.19 and its CIF patch stays open until listening acceptance of the 1.4.29 changes or a release that passes the held clips (issue #88). |
+| `funasr` (all versions) | Ignore Dependabot version updates. Runtime changes can affect token timestamps, text, and speaker attribution. FunASR 1.4.29 fixes the missing timestamps behind the 1.4.19 HTTP 500. | Apply §5a to each candidate release. See the [1.4.29 upgrade record](2026-12-06-funasr-1429-upgrade.md) for the owner decision and patch retirement. |
 | `mlx-audio` (all versions) | Ignore Dependabot version updates. Transcription code changes can affect output on the same audio. | Apply §5a to each candidate release. |
 | `mlx` (all versions) | Ignore Dependabot version updates. `mlx-audio` uses this framework for inference. | Apply §5a to each candidate release. |
 | `mlx-metal` (all versions) | Ignore Dependabot version updates. `mlx` depends on this Metal package on macOS. | Apply §5a to each candidate release. |
@@ -153,7 +153,8 @@ model weights and the inference runtimes in `uv.lock` (`funasr`, `torch`,
    the service. Restart the service after the run, even if the run fails.
 3. Proceed on PASS. Hold an update only on FAIL or an unresolved REVIEW.
    Fix an invalid baseline and rerun the comparison to get a valid verdict.
-   Record holds and what would resolve them in the status history.
+   Record holds, and any owner decision that resolves a REVIEW, in the status
+   history.
 
 Use these inputs when reviewing the A/B evidence:
 
@@ -168,6 +169,10 @@ Use these inputs when reviewing the A/B evidence:
   300-second clip. Later releases include that change. Listen to the affected
   ranges when the A/B flags a speaker-count change.
   [Impact radius map](agents/impact-radius.md#dependencies)
+- For [issue #88](https://github.com/austery/local-asr-service/issues/88),
+  the 1.4.29 comparison validated the upstream CIF fix separately from the VAD
+  changes. The local patch is retired, so its hardening items no longer apply.
+  See the [1.4.29 upgrade record](2026-12-06-funasr-1429-upgrade.md).
 
 Security fixes follow the Dependabot path. Runtime updates on that path
 also require the A/B.
@@ -233,6 +238,7 @@ dependencies = [
 | 2026-11-22 | Status corrected; FunASR held | `.github/dependabot.yml` exists and Dependabot has opened PRs, so the 2026-03-16 "not implemented" status was stale. Section 7 now points at the live file. `funasr` minor and patch version updates are now ignored, in addition to major. FunASR#3935 (the upstream fix for our #3934) merged on 2026-11-22 but is unreleased; PyPI 1.4.28 does not contain it. Re-evaluate when a release contains it (issue #88). |
 | 2026-11-29 | MLX A/B passed, startup latency pending owner decision; FunASR held | For this trial the owner requested an upgrade on A/B PASS. mlx-audio 0.6.8 with mlx and mlx-metal 0.32.5 passed on five Mandarin Qwen inputs and the existing 60 s English two-speaker fixture on both Qwen and MOSS. Qwen loaded in 29.1 s versus 0.58 s in the A/B. Fresh-process repeats took 2.18–13.32 s versus 0.24–0.28 s. At the time, the verdict had no load threshold. Merge and activation await the owner’s decision on this latency. The A/B cache inventories matched. FunASR 1.4.29 ships #3935, but Paraformer changed 6.70% of the normalized text and reported four speakers instead of three on both the 300 s clip and its 299.5 s trim. SenseVoice text also exceeded the 2% threshold. Keep 1.4.19 and its CIF patch pending listening acceptance or a release that passes these clips. The MOSS revision changed only its README. |
 | 2026-11-29 | Owner adopted an upstream-first update policy | Follow upstream by default. Run a read-only check automatically each month. Require every runtime and model-weight update to pass the isolated real-audio A/B. Hold on FAIL or unresolved REVIEW. Get explicit approval for each A/B that stops the service. Restart the service when it ends. |
+| 2026-12-06 | Owner accepted FunASR 1.4.29 and resolved the runtime A/B REVIEW | Median Paraformer inference time was 1.10× on the 60 s clip and 1.02× on the 300 s clip. Peak RSS rose about 1%. The owner accepted the text and speaker-count changes, including 3 → 4 speakers on the 300 s clip and 2 → 3 on the 52-minute chunk. The upgrade retired the CIF patch. See the [upgrade evidence](2026-12-06-funasr-1429-upgrade.md). |
 
 ## 10. Related
 

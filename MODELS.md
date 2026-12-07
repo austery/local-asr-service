@@ -215,6 +215,11 @@ records; it does not justify advertising that pipeline as a supported model.
 
 ## FunASR Model Details: Paraformer vs SenseVoice
 
+SEACO Paraformer uses the upstream CIF token timestamp fix in FunASR 1.4.29.
+The upgrade retired the local patch and changed voice activity detection (VAD)
+and speaker counts on some recordings. See the
+[FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
+
 | Dimension | SEACO-Paraformer (default) | SenseVoiceSmall |
 |-----------|--------------------------|-----------------|
 | Architecture | Non-autoregressive encoder-decoder + CIF | Non-autoregressive encoder-only |

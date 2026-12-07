@@ -59,6 +59,5 @@ without a recording duration. A trailing silence can extend past the last word.
 PR #107 retired the MOSS and Apple Speech HTTP entries. PR #108 restored timed SRT for Qwen.
 
 The upload copy can block the event loop under a slow reader. Measure latency
-on a real batch before changing that path. The [FunASR patch retirement
-conditions](SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing)
-remain open.
+on a real batch before changing that path. FunASR 1.4.29 retired the local CIF
+patch. See the [upgrade evidence](2026-12-06-funasr-1429-upgrade.md).

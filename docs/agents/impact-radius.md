@@ -37,8 +37,7 @@ decision for the owner, not an implementation detail, whatever its radius. The
 source of each is in brackets.
 
 - port or reimplement a model architecture, or vendor a fork of upstream model
-  code beyond the existing narrow FunASR CIF timestamp patch [Current core;
-  ADR-002 Decision];
+  code [Current core; ADR-002 Decision];
 - add inference kernels or model conversion pipelines [Current core; ADR-002
   Decision];
 - add speaker embedding fallback, clustering, cross-chunk speaker
@@ -208,7 +207,7 @@ experiment records remain. See the [historical Apple Speech containment draft](c
 
 | Radius | In this repository |
 | --- | --- |
-| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default, and the home of the FunASR CIF timestamp patch. |
+| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default. |
 | **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR and MOSS jobs both run on the shared resident worker. Qwen3-ASR has no per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike, and when it fires the worker exits, so queued jobs for every alias fail. The shared MLX engine imports `src/adapters/moss_output.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` runs there too (SenseVoice only) and is a Structure path |
@@ -305,10 +304,9 @@ Other paths still marked **Unknown**:
 - **Paid-call gate and secrets.** `deepgram_unavailable_reason()` and
   `deepgram_configured()` in `src/services/remote_session.py`, `DEEPGRAM_*`
   settings in `src/config.py`, and key handling in `src/adapters/deepgram_http.py`.
-- **FunASR monkey patches.** Any change to the CIF timestamp patch in
-  `src/core/funasr_engine.py`, and any new replacement of upstream
-  `distribute_spk`. A skipped patch only logs a warning, so tests can stay
-  green while transcript timing or speaker attribution changes.
+- **FunASR monkey patches.** A new replacement of SEACO's upstream CIF
+  timestamp function or `distribute_spk` can change transcript timing or
+  speaker attribution while model-free checks pass.
 - **Private upstream symbols.** Any patch that depends on a private upstream
   symbol.
 
@@ -344,8 +342,10 @@ missing loader (`src/core/mlx_engine.py:170–178`,
 `src/workers/model_worker.py:174–179`).
 
 The canary `tests/unit/test_upstream_surface.py` checks the FunASR and
-mlx-audio call signatures the service uses, and the SEACO timestamp patch
-binding, without loading models. The MLX check has two forms. The source form
+mlx-audio call signatures without loading models. The
+[CIF regression test](../../tests/unit/test_funasr_cif_timestamps.py) checks
+the six-frame replay and SEACO's upstream binding after engine import.
+The MLX check has two forms. The source form
 parses the installed `mlx_audio` files with `ast`, follows re-exports, and binds
 the service's arguments, so it runs on Linux CI where the native MLX library
 cannot load. Renaming `output_path`, renaming `mlx_audio.stt.utils.load`, and
@@ -422,8 +422,8 @@ no engine is a controlled Branch yet. The work splits like this:
 4. **Leaf ticket.** Add unit tests for the new field mapping within the offline
    test-only lane in `AGENTS.md`. Merge after review.
 5. **Stops.** Filling the field in the FunASR engine touches the Trunk production
-   engine and its patch file. Renaming `segments` would break how PureSubs reads stored and new responses; renaming
-   it is One-way for rows already written.
+   engine. Renaming `segments` would break how PureSubs reads stored and new
+   responses. It is One-way for rows already written.
 
 ## Prerequisites before automatic merge
 
