@@ -4,6 +4,11 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Upgrade FunASR to 1.4.29 and retire the SEACO Paraformer CIF timestamp patch.
+  The upstream fix preserves timestamps for very short speech segments.
+  The owner accepted the text and speaker changes measured in the
+  [real-audio comparison](docs/2026-12-06-funasr-1429-upgrade.md).
+
 - Restore `moss-transcribe-diarize` for explicit English multi-speaker requests.
   Use the fixed prompt from the long-form benchmark. Reject uploads over
   30 minutes with HTTP 422 before worker startup or enqueue. Keep MOSS per
@@ -37,12 +42,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Fix SEACO Paraformer (`paraformer` alias) requests failing with HTTP 500 and "time_stamp is
   missing a retained token timestamp" when a very short VAD segment needs two
-  CIF fires in one frame. A local patch places each missing token in the last
-  frames of that segment instead of failing the request. Only the last
-  upstream timestamp can change, and output that already succeeded stays
-  unchanged. FunASR 1.4.28 still contains the defect reported as
-  modelscope/FunASR#3934. The upstream fix
-  merged to main in FunASR#3935. See [FunASR maintenance](AGENTS.md#funasr-maintenance).
+  CIF fires in one frame. The local patch placed each missing token in the last
+  frames of that segment so the request could succeed. It could change only
+  the last upstream timestamp for an affected segment.
+  FunASR 1.4.28 still contains the defect reported as
+  modelscope/FunASR#3934. FunASR 1.4.29 ships the fix from FunASR#3935
+  and retires the patch. See the [upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
 
 - Prepare mlx-audio 0.6.6 and its required requests 2.33.0 dependency for an
   owner-authorized branch trial. Qwen now budgets tokens per internal chunk.
@@ -56,8 +61,8 @@ This file separates merged runtime changes from work that has not yet landed.
   counted toward `MAX_QUEUE_SIZE`. The first Apple Speech `load()` ran off the
   event loop (Issue #72).
 
-- Prepare FunASR 1.4.19 with unchanged model weights and the existing speaker
-  timestamp patch. Isolated Mandarin samples retain full text and timestamps,
+- Prepare FunASR 1.4.19 with unchanged model weights and the speaker
+  attribution patch in use at the time. Isolated Mandarin samples retain full text and timestamps,
   improve segment text allocation, and take longer to process. Runtime activation
   remains separate. See [upgrade evidence](docs/2026-11-01-funasr-1419-upgrade.md).
 

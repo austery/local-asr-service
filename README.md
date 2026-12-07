@@ -331,4 +331,6 @@ src/
 - Queue depth 50 — returns 503 when full
 - Model switch order: `release()` → `load()` (memory-safe, no double-peak)
 
-→ See `docs/` for full specs and ADRs.
+→ See `docs/` for full specs and ADRs. The
+[FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md)
+covers the SEACO Paraformer timestamp fix and the real-audio checks.

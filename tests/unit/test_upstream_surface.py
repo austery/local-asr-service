@@ -17,7 +17,7 @@ _MLX_RUNTIME_AVAILABLE = sys.platform == "darwin" and platform.machine() == "arm
 def test_funasr_automodel_call_signatures() -> None:
     from funasr import AutoModel
 
-    # src/core/funasr_engine.py:254-266 passes these options to AutoModel.
+    # FunASREngine.load passes these options to AutoModel.
     signature(AutoModel).bind(
         model="model-id",
         vad_model="fsmn-vad",
@@ -28,7 +28,7 @@ def test_funasr_automodel_call_signatures() -> None:
         log_level="ERROR",
         spk_model="cam++",
     )
-    # src/core/funasr_engine.py:310-317 calls generate on the loaded instance.
+    # FunASREngine.transcribe_file calls generate on the loaded instance.
     signature(AutoModel.generate).bind(
         None,
         input="audio.wav",
@@ -40,25 +40,11 @@ def test_funasr_automodel_call_signatures() -> None:
     )
 
 
-def test_seaco_timestamp_signature_and_patch_binding() -> None:
+def test_seaco_timestamp_call_signature() -> None:
     from funasr.models.seaco_paraformer import model as seaco_model
-    from funasr.utils import timestamp_tools
 
-    from src.core import funasr_engine
-
-    upstream = timestamp_tools.ts_prediction_lfr6_standard
-    patched = seaco_model.ts_prediction_lfr6_standard
-    assert patched is funasr_engine._patched_ts_prediction_lfr6_standard
-    assert patched is not upstream
-
-    # src/core/funasr_engine.py:73-99 reads these names from the upstream signature.
-    upstream_signature = signature(upstream)
-    assert {"us_alphas", "char_list", "vad_offset", "upsample_rate"} <= (
-        upstream_signature.parameters.keys()
-    )
-    # funasr/models/seaco_paraformer/model.py:558-563 passes three values and vad_offset.
-    upstream_signature.bind(None, None, [], vad_offset=0)
-    signature(patched).bind(None, None, [], vad_offset=0)
+    # SEACO passes three positional arguments and a VAD offset.
+    signature(seaco_model.ts_prediction_lfr6_standard).bind(None, None, [], vad_offset=0)
 
 
 def _module_file(module: str) -> Path:

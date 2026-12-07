@@ -471,7 +471,7 @@ wheels = [
 
 [[package]]
 name = "funasr"
-version = "1.4.19"
+version = "1.4.29"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
@@ -502,9 +502,9 @@ dependencies = [
     { name = "umap-learn" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/11/17/02a872745169f10c8a2505cc0e8e968eb1c0540e00f16b53534e18138eb3/funasr-1.4.19.tar.gz", hash = "sha256:87140542bc1e2e8bd5194ce71a9bff9fe9ae5152188adfa2e52c1fd00fdbd75f", size = 1049723, upload-time = "2026-11-01T02:18:49.747Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/69/01/aab164449d02ec2911b711963d97088c0eea4274a4636f30b8d38550fae0/funasr-1.4.29.tar.gz", hash = "sha256:c609d32e99cde2389c249fc11492057bfccf63a8c745b1c84f4af85259ea4edc", size = 1096580, upload-time = "2026-11-23T12:01:55.064Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/94/b52e5a55a94c704c5337d8b667b52084c4edf7041fe40f1daca3bf77c015/funasr-1.4.19-py3-none-any.whl", hash = "sha256:31760d1d9bee645f0257e80c00f6872f50d8e398cb41d7a827356121a6bd40f9", size = 1014074, upload-time = "2026-11-01T02:18:47.363Z" },
+    { url = "https://files.pythonhosted.org/packages/97/fc/80048d657335f8d049504186d9834fd08b5310c7ce2f6a03161d0a9d1889/funasr-1.4.29-py3-none-any.whl", hash = "sha256:3a9c233218c12fce95fb15717cc881c30a223877f5c6809e33256b1aa57c56e7", size = 1016596, upload-time = "2026-11-23T12:01:52.478Z" },
 ]
 
 [package.optional-dependencies]
@@ -871,7 +871,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.121.3" },
-    { name = "funasr", extras = ["llm"], specifier = ">=1.4.19" },
+    { name = "funasr", extras = ["llm"], specifier = ">=1.4.29" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "huggingface-hub", specifier = ">=0.26.0" },
     { name = "mlx-audio", specifier = ">=0.6.8" },
