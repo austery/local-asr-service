@@ -110,7 +110,7 @@ def test_openapi_transcription_docs_should_use_current_model_aliases() -> None:
     assert "qwen3-asr-mini" not in model_description
     assert "'qwen3-asr'" in model_description
     assert "'moss-transcribe-diarize'" in model_description
-    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation"):
+    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small"):
         assert retired not in description
         assert retired not in model_description
     language_description = schema["components"]["schemas"][body_schema_name]["properties"]["language"]["description"]
@@ -136,7 +136,6 @@ def test_should_return_model_list_on_get_models(client) -> None:
     aliases = [m["alias"] for m in body["models"]]
     assert "paraformer" in aliases
     assert "qwen3-asr" in aliases
-    assert "sensevoice-small" in aliases
 
 
 def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None:
@@ -144,8 +143,9 @@ def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None
 
     assert response.status_code == 200
     models = {item["alias"]: item for item in response.json()["models"]}
-    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation"):
+    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small"):
         assert retired not in models
+    assert all(model["capabilities"]["emotion_tags"] is False for model in models.values())
     assert models["qwen3-asr"]["requestable"] is True
     moss = models["moss-transcribe-diarize"]
     assert moss["requestable"] is True
@@ -215,14 +215,19 @@ def test_should_reject_retired_qwen3_sortformer_before_queuing() -> None:
     mock_service.submit.assert_not_called()
 
 
-@pytest.mark.parametrize("model", [
-    "apple-speech",
-    "apple-speech:speechTranscriber",
+@pytest.mark.parametrize(("setting", "model"), [
+    ("MODEL_ID", "apple-speech"),
+    ("MODEL_ID", "apple-speech:speechTranscriber"),
+    ("MODEL_ID", "sensevoice-small"),
+    ("MODEL_ID", "iic/SenseVoiceSmall"),
+    ("FUNASR_MODEL_ID", "sensevoice-small"),
+    ("FUNASR_MODEL_ID", "iic/SenseVoiceSmall"),
 ])
-def test_retired_model_id_fails_startup_before_constructing_service(model: str) -> None:
+def test_retired_model_id_fails_startup_before_constructing_service(setting: str, model: str) -> None:
     with (
-        patch("src.config.MODEL_ID", model),
-        patch("src.main.TranscriptionService") as service,
+        patch.multiple("src.config", ENGINE_TYPE="funasr", MODEL_ID=None),
+        patch(f"src.config.{setting}", model),
+        patch("src.main.TranscriptionService", autospec=True) as service,
         pytest.raises(ValueError, match="Invalid startup MODEL_ID") as error,
         TestClient(app),
     ):

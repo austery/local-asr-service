@@ -4,6 +4,11 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Retire `sensevoice-small` and `iic/SenseVoiceSmall`. Both values return HTTP
+  400 before submission and fail when selected as the startup model. Use
+  `qwen3-asr` or `paraformer` for transcription. Track re-adding SenseVoice
+  with tag passthrough in [#127](https://github.com/austery/local-asr-service/issues/127).
+
 - Add the experimental `cohere-transcribe-2b` alias for explicit verbatim
   transcription with word timestamps and word-based SRT and WebVTT cues.
 

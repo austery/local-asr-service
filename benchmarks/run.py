@@ -12,7 +12,7 @@ Usage:
     uv run python benchmarks/run.py --compare
 
     # Compare specific models
-    uv run python benchmarks/run.py --models paraformer qwen3-asr-mini sensevoice-small
+    uv run python benchmarks/run.py --models paraformer qwen3-asr
 
     # Benchmark a specific file
     uv run python benchmarks/run.py --file path/to/audio.wav

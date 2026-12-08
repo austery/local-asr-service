@@ -45,6 +45,8 @@ _OPENAI_PASSTHROUGH_VALUES: frozenset[str] = frozenset({"whisper-1", ""})
 _RETIRED_MODELS = frozenset({
     "apple-speech",
     "apple-speech:speechTranscriber",
+    "sensevoice-small",
+    "iic/SenseVoiceSmall",
 })
 
 
@@ -101,13 +103,6 @@ _REGISTRY: dict[str, ModelSpec] = {
             engine_type="mlx",
             description="Opt-in verbatim transcription with word timestamps. Select explicitly per request. Unavailable as a startup model.",
             capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=False),
-        ),
-        ModelSpec(
-            alias="sensevoice-small",
-            model_id="iic/SenseVoiceSmall",
-            engine_type="funasr",
-            description="SenseVoice Small via FunASR runtime on PyTorch MPS/CPU. Fast language/emotion-tag model; no timestamps or diarization.",
-            capabilities=EngineCapabilities(timestamp=False, diarization=False, emotion_tags=True, language_detect=True),
         ),
     ]
 }

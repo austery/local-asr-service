@@ -220,7 +220,6 @@ async def create_transcription(
       Deepgram is disabled by default pending acceptance. Disabled requests return 503
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
-    - Pass `model=sensevoice-small` for language/emotion tags without timestamps.
     - By default, a fresh server starts with `paraformer` unless `ENGINE_TYPE`,
       `MODEL_ID`, or engine-specific model environment variables override it
       (for example `ENGINE_TYPE=mlx` starts with `qwen3-asr`).
@@ -265,7 +264,7 @@ async def create_transcription(
       where the model provides them; no segments.
     - **srt**: SRT subtitles as plain text.
     - **vtt**: WebVTT subtitles.
-    SRT and VTT need a model with timestamps; `sensevoice-small` returns 400 for them.
+    SRT and VTT need a model with timestamps; models without them return 400.
     """
     request_id = getattr(request.state, "request_id", "unknown")
 
