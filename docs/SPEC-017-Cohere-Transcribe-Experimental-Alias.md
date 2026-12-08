@@ -1,7 +1,7 @@
 ---
 specId: SPEC-017
 title: Experimental Cohere Transcribe 2.0 alias
-status: Approved for implementation (owner, 2026-12-08: "put 2B into system now")
+status: Implemented (awaiting merge)
 priority: P2
 creationDate: 2026-12-08
 relatedSpecs:
@@ -77,7 +77,9 @@ In scope:
   (upstream `auto` does not report the detected language).
 - An engine path in `MlxAudioEngine` for this model, parallel to `_transcribe_moss`.
 - Request validation in `src/services/execution.py`.
-- `MODELS.md` entry, `docs/agents/model-manifest.json` row, tests.
+- `MODELS.md` entry and model-free tests. The Hugging Face pin lives in the
+  registry and model reference. The upstream A/B manifest tracks ModelScope
+  FunASR checkpoints.
 
 Loop retry is caller-side (recommended): PureSubs resubmits the same audio
 with `model=cohere-transcribe-2b` after a 422 whose error names a repetition
@@ -93,9 +95,10 @@ project instead).
 
 - Explicit only. Passthrough (`None`, `""`, `whisper-1`) never selects it.
   Reuse the MOSS pattern in `ExecutionPlan.validate(explicit=...)`.
+  Reject both Cohere identifiers as startup models.
 - `language`: one of the 14 Cohere codes (`ar de el en es fr it ja ko nl pl pt
-  vi zh`) or `auto`. Map `zh-cn`, `cn`, `chinese` to `zh`, and `en-us`,
-  `english` to `en`. Reject anything else with `TranscriptionInputError`
+  vi zh`) or `auto`. Map `zh-cn`, `zh_cn`, `cn`, `chinese` to `zh`, and
+  `en-us`, `en_us`, `eng`, `english` to `en`. Reject anything else with `TranscriptionInputError`
   before startup or enqueue.
 - `auto` is allowed but documented as weaker on short clips. Callers that know
   the language must pass it.
@@ -117,11 +120,13 @@ project instead).
      (CJK) / 84 characters (Latin);
    - never start a cue before the previous cue ends;
    - offset by `chunk.start_seconds`, as Qwen does today.
-   Thresholds are starting values to tune on the tuning clip only.
+   Keep each aligned word intact. Give a cue a one-millisecond display
+   interval if rounding or overlap would leave it with no duration.
+   Tune the grouping thresholds on the tuning clip only.
 4. JSON keeps the upstream `segments` and adds per-segment `words`
    (`word`, `start`, `end`, in seconds from the start of the recording).
-5. Join chunk texts with no separator for `zh`/`ja`, a space otherwise
-   (upstream joins windows this way; the gateway currently always uses a space).
+5. Join chunk texts with no separator for `zh`/`ja` or for `auto` when most
+   letters in the transcript are CJK. Use a space otherwise.
 6. Output contract checks, raising `TranscriptionOutputError`: word times
    finite, `0 <= start <= end <= duration + 0.05`, non-decreasing; text present
    but no words when subtitles are requested.
