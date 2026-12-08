@@ -20,15 +20,18 @@ except ImportError:
     load_model = None  # type: ignore
 
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
+from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
 from src.adapters.moss_output import format_moss_output, normalize_moss_output
 from src.adapters.text import seconds_to_srt_time
 from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
 from src.core.model_registry import (
+    COHERE_2B_MODEL_ID,
     MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     QWEN3_ASR_MODEL_ID,
     lookup,
     model_revision_for,
+    normalize_cohere_language,
     validate_moss_duration,
     validate_moss_request,
 )
@@ -157,7 +160,7 @@ def _find_repetition_loop(text: str) -> _RepetitionLoop | None:
 
 
 def _reject_repetition_loop(result: object, chunk_index: int) -> None:
-    text: object = getattr(result, "text", None)
+    text: object = result.get("text") if isinstance(result, dict) else getattr(result, "text", None)
     if isinstance(text, str) and (loop := _find_repetition_loop(text)) is not None:
         raise TranscriptionOutputError(
             "Transcript rejected because the model fell into a repetition loop "
@@ -170,6 +173,8 @@ def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
     """Resolve capabilities via longest-prefix match against model_id."""
     if model_id == MOSS_MODEL_ID:
         return lookup(MOSS_MODEL_ALIAS).capabilities
+    if model_id == COHERE_2B_MODEL_ID:
+        return lookup(model_id).capabilities
     best_match = ""
     best_caps = _MLX_DEFAULT_CAPS
     for prefix, caps in _MLX_MODEL_CAPABILITIES.items():
@@ -198,6 +203,15 @@ def _normalize_mlx_language(model_id: str, language: str) -> str | None:
             f"Expected one of: {', '.join(sorted(_QWEN3_SUPPORTED_LANGUAGES))}"
         )
     return normalized
+
+
+def _normalize_mlx_output_format(options: dict[str, object]) -> str:
+    output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
+    if output_format in ("json", "verbose_json"):
+        return "json"
+    if isinstance(output_format, str) and output_format in ("srt", "vtt"):
+        return output_format
+    return "txt"
 
 
 def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[float, float, str] | None:
@@ -300,7 +314,45 @@ class MlxAudioEngine:
             raise RuntimeError("Model not loaded! Call engine.load() first.")
         if self.model_id == MOSS_MODEL_ID:
             return self._transcribe_moss(file_path, language, kwargs)
+        if self.model_id == COHERE_2B_MODEL_ID:
+            return self._transcribe_cohere(file_path, language, kwargs)
         return self._transcribe_chunked(file_path, language, **kwargs)
+
+    def _transcribe_cohere(
+        self, file_path: str, language: str, options: dict[str, object]
+    ) -> str | dict[str, object]:
+        output_format = _normalize_mlx_output_format(options)
+        code = normalize_cohere_language(language)
+        chunks = self.chunking_service.process_audio_with_offsets(file_path)
+        results: list[object] = []
+        try:
+            last_chunk = chunks[-1]
+            duration = last_chunk.start_seconds + self.chunking_service.get_audio_duration(last_chunk.path)
+            with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
+                for index, chunk in enumerate(chunks):
+                    result = generate_transcription(
+                        model=self.model,
+                        audio=chunk.path,
+                        output_path=str(Path(output_dir) / f"transcript_{index}"),
+                        format="txt",
+                        verbose=bool(options.get("verbose", False)),
+                        language=code,
+                        transcript_mode="verbatim",
+                        word_timestamps=True,
+                    )
+                    _reject_repetition_loop(result, index + 1)
+                    results.append(result)
+        finally:
+            for chunk in chunks:
+                if chunk.path != file_path:
+                    Path(chunk.path).unlink(missing_ok=True)
+
+        normalized = normalize_cohere_chunks(
+            results, [chunk.start_seconds for chunk in chunks], duration, code
+        )
+        if output_format == "json":
+            return dict(normalized)
+        return format_cohere_output(normalized, output_format)
 
     def _transcribe_chunked(
         self, file_path: str, language: str = "auto", **kwargs: Any
@@ -324,18 +376,7 @@ class MlxAudioEngine:
             json 格式: 包含 text 和 segments 的字典（说话人信息）
         """
         verbose = kwargs.get("verbose", False)
-        # 支持三种参数名：output_format (service), format (mlx-audio), response_format (OpenAI)
-        output_format = (
-            kwargs.get("output_format")
-            or kwargs.get("format")
-            or kwargs.get("response_format", "txt")
-        )
-
-        # 标准化格式名称
-        if output_format in ["json", "verbose_json"]:
-            output_format = "json"
-        elif output_format not in ["txt", "srt", "vtt"]:
-            output_format = "txt"  # 默认文本格式
+        output_format = _normalize_mlx_output_format(kwargs)
 
         subtitle_output = output_format in ("srt", "vtt")
         # The upstream subtitle exporter raises on untimed text before returning
