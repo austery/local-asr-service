@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Add the experimental `cohere-transcribe-2b` alias for explicit verbatim
+  transcription with word timestamps and word-based SRT and WebVTT cues.
+
 - Upgrade mlx-audio to 0.6.10. Qwen output and speed matched 0.6.8 in the
   real-audio comparison, and MOSS output was identical. A new environment's
   first model load takes about 28 s on either version; send one warm-up

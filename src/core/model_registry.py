@@ -22,12 +22,21 @@ MOSS_MODEL_ALIAS = "moss-transcribe-diarize"
 MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
 MOSS_MODEL_REVISION = "704aa4a9c304e8520be88901e0d1960158ef5b15"
 MOSS_MAX_DURATION_SECONDS = 1800.0
+COHERE_2B_MODEL_ALIAS = "cohere-transcribe-2b"
+COHERE_2B_MODEL_ID = "CohereLabs/cohere-transcribe-2.0"
+COHERE_2B_MODEL_REVISION = "48365bd792a8542f8a833ee468c261106a9dc80d"
 
 _MODEL_REVISIONS: dict[str, str] = {
     QWEN3_ASR_MODEL_ID: QWEN3_ASR_MODEL_REVISION,
     MOSS_MODEL_ID: MOSS_MODEL_REVISION,
+    COHERE_2B_MODEL_ID: COHERE_2B_MODEL_REVISION,
 }
 
+_COHERE_LANGUAGES = ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh", "auto"]
+_COHERE_LANGUAGE_ALIASES = {
+    "zh-cn": "zh", "zh_cn": "zh", "cn": "zh", "chinese": "zh",
+    "en-us": "en", "en_us": "en", "eng": "en", "english": "en",
+}
 # OpenAI-compat placeholder values that mean "use the server's current model"
 # Empty string is also passthrough: form data serialises None as "" in some clients
 _OPENAI_PASSTHROUGH_VALUES: frozenset[str] = frozenset({"whisper-1", ""})
@@ -87,6 +96,13 @@ _REGISTRY: dict[str, ModelSpec] = {
             capabilities=EngineCapabilities(timestamp=True, diarization=True),
         ),
         ModelSpec(
+            alias=COHERE_2B_MODEL_ALIAS,
+            model_id=COHERE_2B_MODEL_ID,
+            engine_type="mlx",
+            description="Opt-in verbatim transcription with word timestamps. Select explicitly per request. Unavailable as a startup model.",
+            capabilities=EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=False),
+        ),
+        ModelSpec(
             alias="sensevoice-small",
             model_id="iic/SenseVoiceSmall",
             engine_type="funasr",
@@ -104,6 +120,17 @@ _MODEL_ID_TO_ALIAS: dict[str, str] = {spec.model_id: spec.alias for spec in _REG
 def model_revision_for(model_id: str) -> str | None:
     """Return the pinned revision for an exact model ID, if configured."""
     return _MODEL_REVISIONS.get(model_id)
+
+
+def normalize_cohere_language(language: object) -> str:
+    if isinstance(language, str):
+        code = language.strip().lower()
+        code = _COHERE_LANGUAGE_ALIASES.get(code, code)
+        if code in _COHERE_LANGUAGES:
+            return code
+    raise TranscriptionInputError(
+        f"{COHERE_2B_MODEL_ALIAS} requires language to be one of: {', '.join(_COHERE_LANGUAGES)}."
+    )
 
 
 def validate_moss_request(language: object, output_format: object) -> None:

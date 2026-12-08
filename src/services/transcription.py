@@ -178,7 +178,7 @@ class TranscriptionService:
                 raise RuntimeError("Service is stopping")
             selected = plan or ExecutionPlan.select(self._current_model_spec, self._model_id)
             if plan is None:
-                if selected.is_moss and not self.model_loaded:
+                if selected.is_explicit_only and not self.model_loaded:
                     selected = ExecutionPlan.select(self._startup_model_spec, self._model_id)
                 selected.validate(params, explicit=False)
             future = await self._enqueue_worker_job(

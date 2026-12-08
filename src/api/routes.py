@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from src.config import MAX_UPLOAD_SIZE_MB
 from src.core.base_engine import (
@@ -17,7 +17,13 @@ from src.core.base_engine import (
     TranscriptionInputError,
     TranscriptionOutputError,
 )
-from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
+from src.core.model_registry import (
+    COHERE_2B_MODEL_ALIAS,
+    ModelSpec,
+    is_passthrough,
+    list_all,
+    lookup,
+)
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
 from src.services.worker_session import WorkerRemoteError
@@ -56,6 +62,12 @@ _RESPONSE_FORMAT_MAP = {
 
 
 # API Request/Response Models
+class WordTimestamp(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
 class Segment(BaseModel):
     """Segment with timestamp and optional speaker info"""
 
@@ -64,6 +76,14 @@ class Segment(BaseModel):
     start: float = 0.0
     end: float = 0.0
     text: str
+    words: list[WordTimestamp] | None = Field(default=None, exclude_if=lambda words: words is None)
+
+    @model_serializer(mode="wrap")
+    def serialize_segment(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        segment: dict[str, object] = handler(self)
+        if self.words is not None:
+            segment.pop("speaker", None)
+        return segment
 
 
 class TranscriptionResponse(BaseModel):
@@ -161,7 +181,7 @@ async def create_transcription(
             "Language code. MOSS requires explicit 'en'. "
             "Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
             "is invalid and returns 400. "
-            "'auto' is only supported by engines with language detection."
+            "Use 'auto' with language-detecting engines or with cohere-transcribe-2b."
         ),
     ),
     response_format: str | None = Form(
@@ -188,6 +208,7 @@ async def create_transcription(
       recordings up to 30 minutes. Select MOSS explicitly on each request.
       Passthrough returns 400 while the MOSS worker is loaded and uses the startup
       model after it exits. Recordings over 30 minutes return 422.
+    - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with word timestamps.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
@@ -342,6 +363,12 @@ async def create_transcription(
                     start = seg.get("start", 0.0)
                     end = seg.get("end", 0.0)
                     segment_text = seg.get("text", "")
+                    raw_words = seg.get("words")
+                    words = (
+                        [WordTimestamp.model_validate(word) for word in raw_words]
+                        if response_model == COHERE_2B_MODEL_ALIAS and isinstance(raw_words, list)
+                        else None
+                    )
                     segments.append(
                         Segment(
                             id=i,
@@ -357,6 +384,7 @@ async def create_transcription(
                                 else 0.0
                             ),
                             text=segment_text if isinstance(segment_text, str) else "",
+                            words=words,
                         )
                     )
 

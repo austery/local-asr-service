@@ -10,9 +10,12 @@ from src.adapters.media_probe import (
 )
 from src.core.base_engine import EngineCapabilities, TranscriptionInputError
 from src.core.model_registry import (
+    COHERE_2B_MODEL_ALIAS,
+    COHERE_2B_MODEL_ID,
     MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     ModelSpec,
+    normalize_cohere_language,
     validate_moss_duration,
     validate_moss_request,
 )
@@ -57,6 +60,15 @@ class ExecutionPlan:
         model_id = self.spec.model_id if self.spec is not None else self.model
         return model_id in (MOSS_MODEL_ID, MOSS_MODEL_ALIAS)
 
+    @property
+    def is_cohere(self) -> bool:
+        model_id = self.spec.model_id if self.spec is not None else self.model
+        return model_id in (COHERE_2B_MODEL_ID, COHERE_2B_MODEL_ALIAS)
+
+    @property
+    def is_explicit_only(self) -> bool:
+        return self.is_moss or self.is_cohere
+
     def validate(self, params: dict[str, object], *, explicit: bool = True) -> None:
         output_format = params.get("output_format", "txt")
         if self.is_moss:
@@ -65,6 +77,12 @@ class ExecutionPlan:
                     f"Select model={MOSS_MODEL_ALIAS} explicitly to use MOSS, or select another local model."
                 )
             validate_moss_request(params.get("language"), output_format)
+        if self.is_cohere:
+            if not explicit:
+                raise TranscriptionInputError(
+                    f"Select model={COHERE_2B_MODEL_ALIAS} explicitly to use Cohere, or select another local model."
+                )
+            normalize_cohere_language(params.get("language"))
         if output_format in ("srt", "vtt") and not self.capabilities.timestamp:
             raise TranscriptionInputError(
                 f"{str(output_format).upper()} format requires timestamp support, but '{self.model}' "
