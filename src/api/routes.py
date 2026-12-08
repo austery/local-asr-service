@@ -191,7 +191,7 @@ async def create_transcription(
             "For Deepgram in Swagger, select verbose_json to inspect speaker segments."
         ),
     ),
-    output_format: str = Form("json", description="Output format: json (default), txt, srt"),
+    output_format: str = Form("json", description="Older name for response_format: json (default), verbose_json, txt, text, srt, vtt"),
     with_timestamp: bool = Form(
         False, description="Include timestamps in txt output (e.g., [02:15] [Speaker 0]: ...)"
     ),
@@ -208,7 +208,12 @@ async def create_transcription(
       recordings up to 30 minutes. Select MOSS explicitly on each request.
       Passthrough returns 400 while the MOSS worker is loaded and uses the startup
       model after it exits. Recordings over 30 minutes return 422.
-    - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with word timestamps.
+    - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with
+      word timestamps (`verbose_json` segments carry a `words` list; SRT/VTT cues are
+      built from words, at most 7 s each). Set `language` to one of
+      `ar de el en es fr it ja ko nl pl pt vi zh`, or `auto`; other values return 400.
+      No speaker labels. Select it explicitly on each request; passthrough returns 400
+      while it is loaded and uses the startup model after it exits.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
@@ -216,7 +221,8 @@ async def create_transcription(
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
     - By default, a fresh server starts with `paraformer` unless `ENGINE_TYPE`,
-      `MODEL_ID`, or engine-specific model environment variables override it.
+      `MODEL_ID`, or engine-specific model environment variables override it
+      (for example `ENGINE_TYPE=mlx` starts with `qwen3-asr`).
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.
 
     Optional compatibility note:
@@ -251,10 +257,14 @@ async def create_transcription(
     not downmix audio or preserve separate stereo channels. See `MODELS.md` for the
     full limits table and acceptance status.
 
-    Output Formats:
-    - **json** (default): Full structured data with segments and timestamps
-    - **txt**: Clean text with speaker labels, suitable for RAG/LLM
-    - **srt**: Standard SRT subtitle format
+    Output formats (`response_format`; the older `output_format` field accepts the same values):
+    - **json** / **verbose_json** (default): JSON with text and timed segments
+      (speaker labels where the model provides them).
+    - **text** / **txt**: JSON whose `text` holds the transcript, with speaker labels
+      where the model provides them; no segments.
+    - **srt**: SRT subtitles as plain text.
+    - **vtt**: WebVTT subtitles.
+    SRT and VTT need a model with timestamps; models without them return 400.
     """
     request_id = getattr(request.state, "request_id", "unknown")
 
