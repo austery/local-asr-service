@@ -4,6 +4,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Upgrade mlx-audio to 0.6.10. Qwen output and speed matched 0.6.8 in the
+  real-audio comparison, and MOSS output was identical. A new environment's
+  first model load takes about 28 s on either version; send one warm-up
+  request after deploying. See the
+  [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history).
+
 - Upgrade FunASR to 1.4.29 and retire the SEACO Paraformer CIF timestamp patch.
   The upstream fix preserves timestamps for very short speech segments.
   The owner accepted the text and speaker changes measured in the
