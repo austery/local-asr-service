@@ -128,7 +128,10 @@ First launch downloads the model automatically (~1-2GB, may take a few minutes).
 | Chinese/English quality-first single-speaker transcription | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Mandarin multi-speaker podcast / meeting today | `paraformer` (default) | `uv run python -m src.main` |
 | English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Per request, set `model=moss-transcribe-diarize` and `language=en` |
-| Bulk speed-first tags / language detection | `sensevoice-small` | `FUNASR_MODEL_ID=iic/SenseVoiceSmall uv run python -m src.main` |
+
+`sensevoice-small` is retired. Use `qwen3-asr` or `paraformer` for transcription.
+Re-adding SenseVoice with tag passthrough is tracked in
+[#127](https://github.com/austery/local-asr-service/issues/127).
 
 ## API & Web UI
 
@@ -197,7 +200,6 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `paraformer` | FunASR | FunASR/PyTorch MPS path; Mandarin-focused with CAM++ diarization |
 | `qwen3-asr` | MLX | mlx-audio/MLX Metal path; Chinese/English quality-first ASR |
 | `moss-transcribe-diarize` | MLX | English multi-speaker transcription with recording-local speaker labels |
-| `sensevoice-small` | FunASR | FunASR/PyTorch MPS path; speed-first language/emotion tags |
 
 `qwen3-sortformer` has been retired from the public API. It is absent from
 `GET /v1/models`, and explicit requests return 400. The standalone `qwen3-asr`

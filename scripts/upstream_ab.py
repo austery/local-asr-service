@@ -41,15 +41,15 @@ CLIPS = DATA / "upstream-ab-clips.json"
 THRESHOLDS = DATA / "upstream-ab-thresholds.json"
 DEFAULT_PORT = 50700
 PACKAGE_MODELS = {
-    "funasr": ("paraformer", "sensevoice-small"),
+    "funasr": ("paraformer",),
     "mlx-audio": ("qwen3-asr",),
     "mlx": ("qwen3-asr",),
     "mlx-metal": ("qwen3-asr",),
 }
 MS_MODELS = {
     "paraformer": ("seaco", "vad", "punc", "speaker"),
-    "sensevoice-small": ("sensevoice", "vad", "punc"),
 }
+MS_MODEL_KEYS = tuple(dict.fromkeys(key for keys in MS_MODELS.values() for key in keys))
 ALIASES = (*MS_MODELS, *PACKAGE_MODELS["mlx-audio"])
 MS_REVISION = "master"
 FINAL_STAGE = 3
@@ -208,7 +208,7 @@ def generate_manifest(provenance: Path) -> ModelManifest:
                     ]
                 ),
             }
-            for key in dict.fromkeys(key for keys in MS_MODELS.values() for key in keys)
+            for key in MS_MODEL_KEYS
         },
     }
 
@@ -422,6 +422,7 @@ def check_upstream(
     rows = [
         check_item("ms", key, partial(check_ms, fetch, key, model, manifest["source_revision"]))
         for key, model in manifest["models"].items()
+        if key in MS_MODEL_KEYS
     ]
     rows.extend(
         check_item("hf", repo, partial(check_hf, fetch, repo, pin)) for repo, pin in pins.items()
@@ -458,7 +459,10 @@ def parse_candidate(spec: str, models: dict[str, ModelFiles]) -> Candidate:
         name, separator, revision = target.partition("@")
         if not separator:
             revision = MS_REVISION
-        matches = [key for key, model in models.items() if name in {key, model["modelscope_id"]}]
+        matches = [
+            key for key, model in models.items()
+            if key in MS_MODEL_KEYS and name in {key, model["modelscope_id"]}
+        ]
         if (
             matches
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", revision)

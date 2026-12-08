@@ -21,7 +21,10 @@ def manifest() -> ab.ModelManifest:
     return {
         "recorded_at": "2026-11-29T00:00:00+00:00",
         "source_revision": "master",
-        "models": {"vad": {"modelscope_id": "iic/vad", "files": [file("model.pt")]}},
+        "models": {
+            "vad": {"modelscope_id": "iic/vad", "files": [file("model.pt")]},
+            "sensevoice": {"modelscope_id": "iic/SenseVoiceSmall", "files": [file("model.pt")]},
+        },
     }
 
 
@@ -173,6 +176,7 @@ def test_check_uses_get_metadata_and_reports_per_item_errors(
         baseline["models"]["vad"]["files"].append(file(".gitattributes"))
     rows = ab.check_upstream(baseline, {"owner/repo": PIN}, fake_lock(tmp_path), fetch)
     by_name = {row["name"]: row for row in rows}
+    assert "sensevoice" not in by_name
     assert by_name["vad"]["status"] == "unchanged"
     assert by_name["vad"]["changes"] == []
     assert by_name["vad"]["unavailable_sha256"] == []
@@ -203,6 +207,8 @@ def test_candidate_syntax(text: str, expected: ab.Candidate) -> None:
     "text",
     [
         "ms:other",
+        "ms:sensevoice",
+        "ms:iic/SenseVoiceSmall@master",
         "ms:vad@",
         f"ms:vad@{PIN}",
         "hf:owner/repo@main",
@@ -268,7 +274,7 @@ def test_timestamp_bounds_and_monotonic_starts(invalid_segment: dict[str, object
     assert (stats.segments, stats.speakers) == (2, 2)
 
 
-def test_sensevoice_without_timestamps_or_speakers() -> None:
+def test_text_only_output_when_timestamps_and_speakers_are_optional() -> None:
     stats = ab.inspect_structure({"text": "speech", "segments": None}, 10, False, False, 0.05)
     assert not stats.problems
 
@@ -354,8 +360,8 @@ def test_model_load_threshold(
     reason_parts: tuple[str, ...],
 ) -> None:
     clip = ab.Clip("zh-sample.wav", "", HASH, 2, "zh")
-    run = ab.ModelRun("sensevoice-small", [clip], {})
-    clips = {clip.file: ab.ClipResult(2, 1, {"text": "Hi"})}
+    run = ab.ModelRun("qwen3-asr", [clip], {})
+    clips = {clip.file: ab.ClipResult(2, 1, {"text": "Hi", "segments": [segment(0, 2)]})}
     baseline = ab.RunnerResult(
         loaded=True, load_seconds=baseline_load, peak_rss_bytes=100, clips=clips
     )

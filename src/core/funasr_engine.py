@@ -24,14 +24,6 @@ _FUNASR_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
         diarization=True,
         language_detect=True,
     ),
-    "iic/SenseVoiceSmall": EngineCapabilities(
-        emotion_tags=True,
-        language_detect=True,
-    ),
-    "iic/SenseVoiceLarge": EngineCapabilities(
-        emotion_tags=True,
-        language_detect=True,
-    ),
 }
 
 # Conservative default for unknown FunASR models
@@ -57,7 +49,7 @@ class FunASREngine:
 
     支持两种模式：
     - Paraformer 模型：完整管道 (VAD + ASR + Punc + CAM++ 说话人分离)
-    - SenseVoice 等模型：纯转录模式 (VAD + ASR + Punc，无说话人分离)
+    - Other FunASR models: transcription with VAD and punctuation.
     """
 
     def __init__(self, model_id: str = DEFAULT_MODEL_ID, device: str | None = None):
@@ -100,7 +92,7 @@ class FunASREngine:
 
             # 根据模型能力决定加载的管道组件
             # Paraformer: VAD + ASR + Punc + CAM++ (完整说话人分离)
-            # SenseVoice 等: VAD + ASR + Punc (无说话人分离，因为不支持时间戳)
+            # Models without diarization use VAD, ASR, and punctuation.
             model_kwargs: dict[str, object] = dict(
                 model=self.model_id,
                 vad_model="fsmn-vad",  # 语音活动检测，用于切分长音频
@@ -169,12 +161,6 @@ class FunASREngine:
         # 解析结果
         result_data = res[0] if res else {}
         text = result_data.get("text", "")
-
-        # SenseVoice 输出包含特殊标签 (<|zh|><|NEUTRAL|> 等)，需要清洗
-        if self._capabilities.emotion_tags:
-            from src.adapters.text import clean_sensevoice_tags
-
-            text = clean_sensevoice_tags(text)
 
         sentence_info = result_data.get("sentence_info", [])
 

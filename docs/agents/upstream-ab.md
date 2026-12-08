@@ -41,9 +41,8 @@ Follow the decision policy in
    evidence to resolve REVIEW. Fix an invalid baseline and rerun the comparison.
 
 Use `--only CLIPNAME` to run a smaller sample. Pass `--models ALIAS ...` to
-override the selected aliases. A VAD or punctuation override selects
-Paraformer and SenseVoice Small. A CAM++ override selects Paraformer. An MLX
-package override selects Qwen3-ASR.
+override the selected aliases. Overrides for FunASR, VAD, punctuation, and
+CAM++ select Paraformer. An MLX package override selects Qwen3-ASR.
 
 The clip list uses `zh-` and `en-` prefixes for language. The committed clips
 are Mandarin. To compare on English audio, supply an owner-approved clip list
@@ -97,7 +96,7 @@ Source paths below are relative to the primary venv's `site-packages`.
   speaker models with their own revision fields. The aliases `fsmn-vad`,
   `ct-punc` and `cam++` resolve to ModelScope repository IDs through
   `funasr/download/name_maps_from_hub.py`. The project engine sets VAD
-  and punctuation for both FunASR aliases and CAM++ for Paraformer.
+  and punctuation for FunASR models and CAM++ for Paraformer.
   [FunASR engine](../../src/core/funasr_engine.py)
 - ModelScope 1.32.0 derives the default model directory from
   `MODELSCOPE_CACHE` plus `models/` in
@@ -141,8 +140,11 @@ The report uses the worst model or clip verdict.
 
 - [Model manifest](model-manifest.json) records the five cached FunASR model
   trees from the provenance audit, with `master` as the comparison ref.
-  Regenerate it with
-  `uv run --no-sync python scripts/upstream_ab.py manifest-from-provenance PROVENANCE_JSON --out docs/agents/model-manifest.json`.
+  It includes the retired SenseVoice Small snapshot. The check and A/B commands
+  use the active model keys in the script. To generate a fresh manifest for
+  active models, pass `PROVENANCE_JSON` to
+  `uv run --no-sync python scripts/upstream_ab.py manifest-from-provenance`
+  and write it to a separate path with `--out`.
 - [Clip list](upstream-ab-clips.json) records two approved Mandarin clips
   and three controls for stride boundaries and leading silence.
 - [Thresholds](upstream-ab-thresholds.json) set a 2% CER change limit,
