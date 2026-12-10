@@ -443,13 +443,55 @@ async def test_custom_model_returns_its_full_path_identity() -> None:
     control = WorkerControl()
     control.release.set()
     service = ControlledService(lookup("paraformer"), control)
-    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
-        response = await client.post(
-            "/v1/audio/transcriptions", data={"model": "mlx-community/custom"},
-            files={"file": ("request.wav", b"audio", "audio/wav")},
-        )
+    with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True):
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            response = await client.post(
+                "/v1/audio/transcriptions", data={"model": "mlx-community/custom"},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            )
     assert response.status_code == 200
     assert response.json()["model"] == "mlx-community/custom"
+    await service.stop_worker()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", [
+    "mlx-community/custom", "iic/custom", "someone/funasr-custom", "iic/SenseVoiceLarge",
+])
+async def test_custom_model_path_is_rejected_by_default_without_starting_a_worker(model: str) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/audio/transcriptions", data={"model": model},
+            files={"file": ("request.wav", b"audio", "audio/wav")},
+        )
+    assert response.status_code == 400
+    assert "Custom model paths are disabled" in response.json()["detail"]
+    assert not control.admitted.is_set()
+    assert not control.starting.is_set()
+    assert control.jobs == []
+
+
+@pytest.mark.asyncio
+async def test_registered_model_id_and_custom_startup_model_stay_requestable_by_default() -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    app = _app(service)
+    app.state.model_id = "mlx-community/startup-custom"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for model, reported in (
+            ("mlx-community/Qwen3-ASR-1.7B-8bit", "qwen3-asr"),
+            ("mlx-community/startup-custom", "mlx-community/startup-custom"),
+        ):
+            response = await client.post(
+                "/v1/audio/transcriptions", data={"model": model},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            )
+            assert response.status_code == 200
+            assert response.json()["model"] == reported
     await service.stop_worker()
 
 

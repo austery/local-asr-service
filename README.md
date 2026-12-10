@@ -192,7 +192,7 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `response_format` | — | `verbose_json` returns structured JSON. `text` keeps the JSON envelope. `srt` and `vtt` return subtitle documents. |
 | `with_timestamp` | `false` | Prepend `[MM:SS]` to each line in txt mode |
 | `language` | `auto` | Language code such as `zh` or `en`. MOSS requires explicit `en`. Deepgram requires explicit `en` or `zh`. `cohere-transcribe-2b` accepts `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`; pass an explicit code when you know it. |
-| `model` | — | Alias or full model path. MOSS and `cohere-transcribe-2b` require explicit selection on each request. |
+| `model` | — | Alias or registered model ID. Unregistered model paths return 400 unless the operator sets `ALLOW_CUSTOM_MODELS=true`. MOSS and `cohere-transcribe-2b` require explicit selection on each request. |
 
 **Supported Models (`model` parameter):**
 
@@ -245,7 +245,8 @@ FUNASR_MODEL_ID=iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab
 MLX_MODEL_ID=mlx-community/Qwen3-ASR-1.7B-8bit
 
 # Service
-HOST=0.0.0.0
+HOST=127.0.0.1            # no authentication; use 0.0.0.0 only on a trusted network
+ALLOW_CUSTOM_MODELS=false # true lets a request load an unregistered model path
 PORT=50700
 MAX_QUEUE_SIZE=50
 MAX_UPLOAD_SIZE_MB=200

@@ -50,7 +50,8 @@ def get_model_id() -> str:
 
 
 # === 服务配置 ===
-HOST = os.getenv("HOST", "0.0.0.0")
+# Loopback by default: the API has no authentication. Set HOST=0.0.0.0 only on a trusted network.
+HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "50700"))
 MAX_QUEUE_SIZE = int(os.getenv("MAX_QUEUE_SIZE", "50"))
 
@@ -59,6 +60,11 @@ MAX_QUEUE_SIZE = int(os.getenv("MAX_QUEUE_SIZE", "50"))
 MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "200"))
 # CORS 允许的源（默认仅本地，可设置为 * 放开）
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost,http://127.0.0.1")
+
+# Unregistered model paths (mlx-community/..., iic/..., *funasr*) make the worker download
+# and load whatever the request names. Off by default; only registry models and the
+# startup model are requestable.
+ALLOW_CUSTOM_MODELS = os.getenv("ALLOW_CUSTOM_MODELS", "false").lower() == "true"
 
 # === 日志配置 ===
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
