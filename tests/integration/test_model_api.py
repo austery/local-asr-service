@@ -319,7 +319,7 @@ def test_should_return_400_when_srt_requested_with_no_timestamp_model(client) ->
         capabilities=EngineCapabilities(timestamp=False, diarization=False),
     )
 
-    with patch("src.api.routes.lookup", return_value=no_ts_spec):
+    with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True), patch("src.api.routes.lookup", return_value=no_ts_spec):
         response = client.post(
             "/v1/audio/transcriptions",
             data={"model": "no-ts-model", "output_format": "srt"},
@@ -357,7 +357,7 @@ def test_should_return_400_when_with_timestamp_requested_with_no_timestamp_model
         capabilities=EngineCapabilities(timestamp=False, diarization=False),
     )
 
-    with patch("src.api.routes.lookup", return_value=no_ts_spec):
+    with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True), patch("src.api.routes.lookup", return_value=no_ts_spec):
         response = client.post(
             "/v1/audio/transcriptions",
             data={"model": "no-ts-model", "with_timestamp": "true"},

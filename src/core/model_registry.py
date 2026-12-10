@@ -193,6 +193,11 @@ def lookup(model: str) -> ModelSpec:
     )
 
 
+def is_registered(spec: ModelSpec) -> bool:
+    """Return True for a built-in registry model, False for an ad-hoc custom path."""
+    return _REGISTRY.get(spec.alias) is spec
+
+
 def is_passthrough(model: str | None) -> bool:
     """Return True if this model value means 'use the server's current model' (no switch)."""
     return model is None or model in _OPENAI_PASSTHROUGH_VALUES

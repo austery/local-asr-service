@@ -4,6 +4,13 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Reject unregistered model paths (`mlx-community/...`, `iic/...`) with HTTP 400
+  by default. Before this change any request could make the worker download and
+  load a model the operator never chose. Registry aliases, registered model IDs
+  and the startup model are unaffected. Set `ALLOW_CUSTOM_MODELS=true` to restore
+  the old behavior. `HOST` now defaults to `127.0.0.1`; an existing `.env` that
+  sets `HOST` keeps its value.
+
 - Retire `sensevoice-small` and `iic/SenseVoiceSmall`. Both values return HTTP
   400 before submission and fail when selected as the startup model. Use
   `qwen3-asr` or `paraformer` for transcription. Track re-adding SenseVoice

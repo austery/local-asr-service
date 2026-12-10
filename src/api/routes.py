@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
-from src.config import MAX_UPLOAD_SIZE_MB
+from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB
 from src.core.base_engine import (
     TranscriptionDurationError,
     TranscriptionInputError,
@@ -21,6 +21,7 @@ from src.core.model_registry import (
     COHERE_2B_MODEL_ALIAS,
     ModelSpec,
     is_passthrough,
+    is_registered,
     list_all,
     lookup,
 )
@@ -125,19 +126,30 @@ class ModelsResponse(BaseModel):
 router = APIRouter()
 
 
-def _resolve_model(model: str | None) -> ModelSpec | None:
+def _resolve_model(model: str | None, startup_model_id: str | None = None) -> ModelSpec | None:
     """
     Resolve the `model` form field to a ModelSpec, or None if no switch is needed.
 
     Returns None for passthrough values (None / "whisper-1") — signals "use current engine".
-    Raises HTTPException 400 for unrecognisable model strings.
+    Raises HTTPException 400 for unrecognisable model strings, and for unregistered
+    model paths unless ALLOW_CUSTOM_MODELS is enabled or the path is the startup model.
     """
     if is_passthrough(model):
         return None
     try:
-        return lookup(model)  # type: ignore[arg-type]
+        spec = lookup(model)  # type: ignore[arg-type]
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
+    if not ALLOW_CUSTOM_MODELS and not is_registered(spec) and spec.model_id != startup_model_id:
+        # A request must not make the server download and load an arbitrary model.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unknown model: '{model}'. Use GET /v1/models to see built-in models. "
+                "Custom model paths are disabled; the operator can set ALLOW_CUSTOM_MODELS=true."
+            ),
+        )
+    return spec
 
 
 @router.post("/v1/audio/transcriptions", response_model=None)
@@ -155,7 +167,8 @@ async def create_transcription(
     model: str | None = Form(
         None,
         description=(
-            "Model alias or full model path. "
+            "Model alias or registered model ID. Unregistered model paths return 400 "
+            "unless the operator sets ALLOW_CUSTOM_MODELS=true. "
             "Leave this field empty to use the server's current local model, "
             "or explicitly select a listed alias. The fresh server default is `paraformer` "
             "unless ENGINE_TYPE or MODEL_ID overrides it. "
@@ -305,7 +318,7 @@ async def create_transcription(
     file.file.seek(0)
 
     # 3. Resolve the requested model. Retired aliases fail before submission.
-    resolved_spec = _resolve_model(model)
+    resolved_spec = _resolve_model(model, getattr(request.app.state, "model_id", None))
 
     # 4. Resolve effective output format
     requested_format = response_format if response_format is not None else output_format
