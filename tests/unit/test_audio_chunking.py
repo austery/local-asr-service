@@ -10,6 +10,7 @@ Most tests stub FFmpeg. The PCM boundary regression uses the installed binary.
 - Contiguous fallback windows
 """
 import os
+import signal
 import subprocess
 import wave
 from pathlib import Path
@@ -21,6 +22,7 @@ from src.adapters import media_probe
 from src.adapters.audio_chunking import AudioChunkingService, SilenceInterval
 from src.adapters.media_probe import AudioToolTimeoutError
 from src.adapters.pipeline_chunking import ChunkWindow
+from src.core.base_engine import TranscriptionInputError
 
 
 @pytest.fixture
@@ -94,6 +96,56 @@ class TestNormalization:
 
         assert result.normalized_path == str(output_path)
         assert result.duration_seconds == 25.0
+
+    def test_truncated_wav_header_falls_back_to_ffmpeg(
+        self, service: AudioChunkingService, mock_ffmpeg: MagicMock, tmp_path: Path,
+    ) -> None:
+        source = tmp_path / "truncated.wav"
+        source.write_bytes(b"RIFF")
+        output = source.with_suffix(".normalized.wav")
+
+        def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+            if command[0] == "ffmpeg":
+                assert command[1:3] == ["-i", str(source)]
+                assert command[-1] == str(output)
+                output.write_bytes(b"normalized audio")
+            return subprocess.CompletedProcess(command, 0, stdout="1.0")
+
+        mock_ffmpeg.side_effect = run
+        result = service._normalize_audio(str(source))
+
+        assert result.normalized_path == str(output)
+        assert result.file_size_bytes == len(b"normalized audio")
+        assert result.duration_seconds == 1.0
+
+    @pytest.mark.parametrize(("returncode", "error_type"), [
+        (1, TranscriptionInputError),
+        (-signal.SIGKILL, RuntimeError),
+    ])
+    def test_normalization_classifies_ffmpeg_failure(
+        self, service: AudioChunkingService, mock_ffmpeg: MagicMock, tmp_path: Path,
+        returncode: int, error_type: type[Exception],
+    ) -> None:
+        source = tmp_path / "unreadable.mp3"
+        source.write_bytes(b"invalid audio")
+        diagnostic = f"{source}: Invalid data found when processing input"
+
+        def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+            if command[0] == "ffmpeg":
+                raise subprocess.CalledProcessError(returncode, command, stderr=diagnostic)
+            return subprocess.CompletedProcess(command, 0, stdout="1.0")
+
+        mock_ffmpeg.side_effect = run
+        with pytest.raises(error_type) as error:
+            service._normalize_audio(str(source))
+
+        assert error.type is error_type
+        if error_type is TranscriptionInputError:
+            assert diagnostic not in str(error.value)
+            assert str(source) not in str(error.value)
+            cause = error.value.__cause__
+            assert isinstance(cause, subprocess.CalledProcessError)
+            assert cause.stderr == diagnostic
 
 
 class TestProcessAudio:

@@ -130,6 +130,20 @@ def test_transcribe_no_file(client):
     response = client.post("/v1/audio/transcriptions", data={"language": "zh"})
     assert response.status_code == 422 # Validation Error
 
+
+@pytest.mark.parametrize("model", ["paraformer", "whisper-1", None])
+def test_zero_byte_upload_is_rejected_before_submission(model: str | None) -> None:
+    mock_service = _make_mock_service(EngineCapabilities(timestamp=True), _PARAFORMER_RESULT)
+    with patch("src.main.TranscriptionService", return_value=mock_service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions",
+            files={"file": ("empty.wav", b"", "audio/wav")},
+            data={"model": model} if model is not None else {},
+        )
+
+    assert (response.status_code, mock_service.submit.call_count) == (400, 0)
+
+
 def test_transcribe_default_format(client):
     """测试不传 output_format 参数时的默认行为 (应为 JSON)"""
     files = {

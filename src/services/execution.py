@@ -15,7 +15,9 @@ from src.core.model_registry import (
     MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     ModelSpec,
+    is_qwen3_asr_model,
     normalize_cohere_language,
+    normalize_qwen3_language,
     validate_moss_duration,
     validate_moss_request,
 )
@@ -71,6 +73,9 @@ class ExecutionPlan:
 
     def validate(self, params: dict[str, object], *, explicit: bool = True) -> None:
         output_format = params.get("output_format", "txt")
+        model_id = self.spec.model_id if self.spec is not None else self.model
+        if is_qwen3_asr_model(model_id):
+            normalize_qwen3_language(params.get("language", "auto"))
         if self.is_moss:
             if not explicit:
                 raise TranscriptionInputError(

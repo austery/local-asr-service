@@ -128,6 +128,75 @@ def normalize_cohere_language(language: object) -> str:
     )
 
 
+_QWEN3_LANGUAGE_ALIASES: dict[str, str] = {
+    "en": "English",
+    "en-us": "English",
+    "en_us": "English",
+    "eng": "English",
+    "english": "English",
+    "zh": "Chinese",
+    "zh-cn": "Chinese",
+    "zh_cn": "Chinese",
+    "cn": "Chinese",
+    "chinese": "Chinese",
+    "yue": "Cantonese",
+    "cantonese": "Cantonese",
+}
+
+_QWEN3_SUPPORTED_LANGUAGES = frozenset({
+    "Chinese",
+    "English",
+    "Cantonese",
+    "Arabic",
+    "German",
+    "French",
+    "Spanish",
+    "Portuguese",
+    "Indonesian",
+    "Italian",
+    "Korean",
+    "Russian",
+    "Thai",
+    "Vietnamese",
+    "Japanese",
+    "Turkish",
+    "Hindi",
+    "Malay",
+    "Dutch",
+    "Swedish",
+    "Danish",
+    "Finnish",
+    "Polish",
+    "Czech",
+    "Filipino",
+    "Persian",
+    "Greek",
+    "Romanian",
+    "Hungarian",
+    "Macedonian",
+})
+
+
+def is_qwen3_asr_model(model_id: str) -> bool:
+    return "qwen3-asr" in model_id.lower()
+
+
+def normalize_qwen3_language(language: object) -> str | None:
+    if isinstance(language, str):
+        name = language.strip()
+        key = name.lower()
+        if key == "auto":
+            # Qwen detects each chunk independently only when no language is forced.
+            return None
+        normalized = _QWEN3_LANGUAGE_ALIASES.get(key, name)
+        if normalized in _QWEN3_SUPPORTED_LANGUAGES:
+            return normalized
+    raise TranscriptionInputError(
+        f"Unsupported Qwen3-ASR language: {language}. "
+        f"Expected one of: {', '.join(sorted(_QWEN3_SUPPORTED_LANGUAGES))}"
+    )
+
+
 def validate_moss_request(language: object, output_format: object) -> None:
     if not isinstance(language, str) or language.strip().lower() not in (
         "en", "en-us", "en_us", "eng", "english",

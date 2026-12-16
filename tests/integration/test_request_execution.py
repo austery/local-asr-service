@@ -15,7 +15,13 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from src.api.routes import router
 from src.core.base_engine import TranscriptionInputError
-from src.core.model_registry import MOSS_MODEL_ALIAS, MOSS_MODEL_ID, ModelSpec, lookup
+from src.core.model_registry import (
+    MOSS_MODEL_ALIAS,
+    MOSS_MODEL_ID,
+    QWEN3_ASR_MODEL_ID,
+    ModelSpec,
+    lookup,
+)
 from src.services.execution import ExecutionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerSession
@@ -436,6 +442,61 @@ async def test_explicit_invalid_request_never_waits_for_worker(
             ), timeout=1)
     assert not control.starting.is_set()
     assert control.jobs == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("startup_model", "requested_model"), [
+    ("paraformer", "qwen3-asr"),
+    ("paraformer", QWEN3_ASR_MODEL_ID),
+    ("qwen3-asr", None),
+    ("qwen3-asr", "whisper-1"),
+    ("paraformer", "mlx-community/custom-Qwen3-ASR"),
+])
+async def test_qwen_language_is_rejected_before_startup_or_enqueue(
+    startup_model: str, requested_model: str | None,
+) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup(startup_model), control)
+    data = {"language": "jp"}
+    if requested_model is not None:
+        data["model"] = requested_model
+    try:
+        with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True):
+            async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+                response = await client.post(
+                    "/v1/audio/transcriptions", data=data,
+                    files={"file": ("request.wav", b"audio", "audio/wav")},
+                )
+        assert (response.status_code, control.starting.is_set(), control.jobs) == (400, False, [])
+        assert "Unsupported Qwen3-ASR language: jp" in response.json()["detail"]
+    finally:
+        await service.stop_worker()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("model", "language"), [
+    ("paraformer", "jp"),
+    ("qwen3-asr", "auto"),
+    ("qwen3-asr", " yue "),
+    ("qwen3-asr", "Japanese"),
+])
+async def test_model_language_allowed_by_precheck(model: str, language: str) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            response = await client.post(
+                "/v1/audio/transcriptions", data={"model": model, "language": language},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            )
+        assert response.status_code == 200
+        [(selected, job)] = control.jobs
+        assert selected == model
+        assert job.params["language"] == language
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.asyncio

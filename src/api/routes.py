@@ -304,6 +304,8 @@ async def create_transcription(
     # 2. 文件大小校验
     file.file.seek(0, 2)
     file_size_bytes = file.file.tell()
+    if file_size_bytes == 0:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
     file_size_mb = file_size_bytes / (1024 * 1024)
 
     if file_size_mb > MAX_UPLOAD_SIZE_MB:

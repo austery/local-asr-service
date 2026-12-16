@@ -29,9 +29,11 @@ from src.core.model_registry import (
     MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     QWEN3_ASR_MODEL_ID,
+    is_qwen3_asr_model,
     lookup,
     model_revision_for,
     normalize_cohere_language,
+    normalize_qwen3_language,
     validate_moss_duration,
     validate_moss_request,
 )
@@ -73,54 +75,6 @@ _MIN_LOOP_PERIOD = 8
 _MAX_LOOP_PERIOD = 400
 _MIN_LOOP_REPEATS = 10
 _MIN_LOOP_SPAN = 2_000
-
-_QWEN3_LANGUAGE_ALIASES: dict[str, str] = {
-    "en": "English",
-    "en-us": "English",
-    "en_us": "English",
-    "eng": "English",
-    "english": "English",
-    "zh": "Chinese",
-    "zh-cn": "Chinese",
-    "zh_cn": "Chinese",
-    "cn": "Chinese",
-    "chinese": "Chinese",
-    "yue": "Cantonese",
-    "cantonese": "Cantonese",
-}
-
-_QWEN3_SUPPORTED_LANGUAGES = frozenset({
-    "Chinese",
-    "English",
-    "Cantonese",
-    "Arabic",
-    "German",
-    "French",
-    "Spanish",
-    "Portuguese",
-    "Indonesian",
-    "Italian",
-    "Korean",
-    "Russian",
-    "Thai",
-    "Vietnamese",
-    "Japanese",
-    "Turkish",
-    "Hindi",
-    "Malay",
-    "Dutch",
-    "Swedish",
-    "Danish",
-    "Finnish",
-    "Polish",
-    "Czech",
-    "Filipino",
-    "Persian",
-    "Greek",
-    "Romanian",
-    "Hungarian",
-    "Macedonian",
-})
 
 
 class _RepetitionLoop(NamedTuple):
@@ -182,27 +136,6 @@ def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
             best_match = prefix
             best_caps = caps
     return best_caps
-
-
-def _is_qwen3_asr_model(model_id: str) -> bool:
-    return "qwen3-asr" in model_id.lower()
-
-
-def _normalize_mlx_language(model_id: str, language: str) -> str | None:
-    if not _is_qwen3_asr_model(model_id):
-        return language
-    normalized_language = language.strip()
-    normalized_key = normalized_language.lower()
-    if normalized_key == "auto":
-        # Qwen detects each chunk independently only when no language is forced.
-        return None
-    normalized = _QWEN3_LANGUAGE_ALIASES.get(normalized_key, language.strip())
-    if normalized not in _QWEN3_SUPPORTED_LANGUAGES:
-        raise ValueError(
-            f"Unsupported Qwen3-ASR language: {language}. "
-            f"Expected one of: {', '.join(sorted(_QWEN3_SUPPORTED_LANGUAGES))}"
-        )
-    return normalized
 
 
 def _normalize_mlx_output_format(options: dict[str, object]) -> str:
@@ -383,12 +316,14 @@ class MlxAudioEngine:
         # the segments. Its TXT exporter returns the same inference result.
         export_format = "txt" if subtitle_output else output_format
         try:
+            normalized_language = (
+                normalize_qwen3_language(language) if is_qwen3_asr_model(self.model_id) else language
+            )
             # 步骤1: 检查音频是否需要切片
             chunks = self.chunking_service.process_audio_with_offsets(file_path)
 
             # 步骤2: 转录所有切片
             results: list[object] = []
-            normalized_language = _normalize_mlx_language(self.model_id, language)
             # Export beside the request audio so parent cleanup also covers
             # artifacts left behind when this worker exits unexpectedly.
             with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
