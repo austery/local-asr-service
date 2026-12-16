@@ -5,14 +5,20 @@ import logging
 import queue
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
+from typing import Literal
 
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerConfig, WorkerTransport
 
 _POLL_SECONDS = 0.01
+_EXIT_REASON_TIMEOUT_SECONDS = 2.0
 _STARTUP_MESSAGE_SIZE = 2
 _RESULT_MESSAGE_SIZE = 3
 _TYPED_ERROR_SIZE = 4
+
+
+class WorkerUnavailableError(RuntimeError):
+    """Pending work was interrupted by a model switch or idle exit."""
 
 
 class WorkerRemoteError(RuntimeError):
@@ -53,16 +59,17 @@ class WorkerSession:
 
     async def start(self, config: WorkerConfig) -> None:
         async with self._lifetime_lock:
-            if self._config == config and self.alive:
+            alive = self.alive
+            if self._config == config and alive:
                 return
-            await self._close()
+            await finish_cleanup(self._dispose("switch" if alive else "restart"))
             transport = self._factory(config)
             self._transport = transport
             try:
                 transport.start()
                 await self._wait_ready(transport)
             except BaseException:
-                await self._close()
+                await finish_cleanup(self._dispose("failed_start"))
                 raise
             self._config = config
             self._reader = asyncio.create_task(self._read_results(transport))
@@ -83,19 +90,22 @@ class WorkerSession:
             raise
         return future
 
-    async def close(self) -> None:
-        await finish_cleanup(self._locked_close())
+    async def close(self, *, model_switch: bool = False) -> None:
+        await finish_cleanup(self._locked_close(model_switch=model_switch))
 
-    async def _locked_close(self) -> None:
+    async def _locked_close(self, *, model_switch: bool) -> None:
         async with self._lifetime_lock:
-            await self._dispose()
+            await self._dispose("switch" if model_switch else "shutdown")
 
-    async def _close(self) -> None:
-        await finish_cleanup(self._dispose())
-
-    async def _dispose(self) -> None:
+    async def _dispose(self, reason: Literal["switch", "restart", "shutdown", "failed_start"]) -> None:
+        if reason in ("switch", "restart") and self._reader is not None and self._config is not None and not self.alive:
+            # Process death can precede delivery of IDLE_EXIT. Let the reader
+            # observe the terminal frame or channel error before failing waiters.
+            # Bound the wait: a channel without EOF must not block disposal.
+            await asyncio.wait({self._reader}, timeout=_EXIT_REASON_TIMEOUT_SECONDS)
         self._config = None
-        self._fail_pending(RuntimeError("Worker terminated (model switch or shutdown)"))
+        error_type = WorkerUnavailableError if reason == "switch" else RuntimeError
+        self._fail_pending(error_type("Worker terminated (model switch or shutdown)"))
         if self._reader is not None:
             self._reader.cancel()
             with suppress(asyncio.CancelledError):
@@ -130,7 +140,7 @@ class WorkerSession:
                     await asyncio.sleep(_POLL_SECONDS)
                     continue
                 if message == ("IDLE_EXIT", None):
-                    raise RuntimeError("Worker exited while idle")
+                    raise WorkerUnavailableError("Worker exited while idle")
                 self._deliver(message)
         except Exception as exc:
             self._config = None

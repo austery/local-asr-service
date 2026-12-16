@@ -10,6 +10,7 @@ import pytest
 from fastapi import UploadFile
 
 from src.core.model_registry import lookup
+from src.services.worker_session import WorkerUnavailableError
 from tests.helpers.worker_transport import WorkerHarness
 
 
@@ -49,7 +50,7 @@ async def test_switch_reaps_old_worker_and_fails_old_jobs_before_new_admission(
         assert first.closed
         assert second.config.model_id == lookup("qwen3-asr").model_id
         assert Path(job.temp_file_path).exists()
-        with pytest.raises(RuntimeError, match="terminated"):
+        with pytest.raises(WorkerUnavailableError, match="terminated"):
             await old
         assert not Path(old_job.temp_file_path).parent.exists()
         second.messages.put(("RESULT", job.uid, "switched result"))

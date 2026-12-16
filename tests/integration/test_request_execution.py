@@ -1,6 +1,7 @@
 """Exercise HTTP and actual admission together with an event-controlled worker."""
 
 import asyncio
+import queue
 import wave
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -91,6 +92,130 @@ def _app(service: TranscriptionService) -> FastAPI:
     app.state.model_id = "startup-fallback"
     app.state.engine_type = "funasr"
     return app
+
+
+async def _post_transcription(client: AsyncClient, model: str = "paraformer") -> Response:
+    return await client.post(
+        "/v1/audio/transcriptions", data={"model": model},
+        files={"file": ("request.wav", b"audio", "audio/wav")},
+    )
+
+
+@pytest.mark.parametrize(("outcome", "status"), [
+    ("switch", 503),
+    ("idle", 503),
+    ("crash", 500),
+    ("shutdown", 500),
+    ("inference_error", 500),
+])
+async def test_pending_request_reports_worker_failure(outcome: str, status: int) -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        try:
+            async with asyncio.TaskGroup() as requests:
+                pending = requests.create_task(_post_transcription(client))
+                first = await harness.next_transport()
+                job = await first.next_job()
+                if outcome == "switch":
+                    switch = requests.create_task(_post_transcription(client, "qwen3-asr"))
+                    replacement = await harness.next_transport()
+                    new_job = await replacement.next_job()
+                    assert first.closed
+                    replacement.messages.put(("RESULT", new_job.uid, "switched"))
+                    assert (await asyncio.wait_for(switch, 1)).status_code == 200
+                elif outcome == "idle":
+                    first.messages.put(("IDLE_EXIT", None))
+                elif outcome == "crash":
+                    first.running = False
+                elif outcome == "shutdown":
+                    await service.stop_worker()
+                else:
+                    first.messages.put(("ERROR", job.uid, "RuntimeError", "Worker exited while idle"))
+                response = await asyncio.wait_for(pending, 1)
+        finally:
+            await service.stop_worker()
+
+    assert response.status_code == status
+    if status == 503:
+        assert response.headers["Retry-After"] == "5"
+        assert response.json() == {"detail": "Worker temporarily unavailable. Please try again later."}
+    else:
+        assert "Retry-After" not in response.headers
+
+
+@pytest.mark.parametrize("next_model", ["paraformer", "qwen3-asr"], ids=["restart", "switch"])
+@pytest.mark.parametrize("idle", [True, False], ids=["idle-exit", "crash"])
+async def test_next_request_observes_worker_death_before_reader_gets_exit(
+    idle: bool, next_model: str,
+) -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        try:
+            async with asyncio.TaskGroup() as requests:
+                pending = requests.create_task(_post_transcription(client))
+                first = await harness.next_transport()
+                await first.next_job()
+                checked_liveness = asyncio.Event()
+                release_result = asyncio.Event()
+                receive = first.receive
+
+                def dead() -> bool:
+                    checked_liveness.set()
+                    return False
+
+                def delayed_receive() -> object:
+                    if not release_result.is_set():
+                        raise queue.Empty
+                    return receive()
+
+                with (
+                    patch.object(first, "is_alive", side_effect=dead),
+                    patch.object(first, "receive", side_effect=delayed_receive),
+                ):
+                    first.running = False
+                    if idle:
+                        first.messages.put(("IDLE_EXIT", None))
+                    next_request = requests.create_task(_post_transcription(client, next_model))
+                    await asyncio.wait_for(checked_liveness.wait(), 1)
+                    # Disposal has begun while the exit frame is still hidden.
+                    release_result.set()
+                    replacement = await harness.next_transport()
+                    job = await replacement.next_job()
+                    assert first.closed
+                    replacement.messages.put(("RESULT", job.uid, "recovered"))
+                    assert (await asyncio.wait_for(next_request, 1)).status_code == 200
+                    assert replacement.jobs.empty()
+                    response = await asyncio.wait_for(pending, 1)
+        finally:
+            await service.stop_worker()
+
+    assert response.status_code == (503 if idle else 500)
+    assert response.headers.get("Retry-After") == ("5" if idle else None)
+
+
+@pytest.mark.parametrize("failure", ["start", "load"])
+async def test_worker_startup_failure_returns_500(failure: str) -> None:
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        if failure == "start":
+            transport.start_error = RuntimeError("process start failed")
+        else:
+            transport.ready = False
+            transport.messages.put(("LOAD_ERROR", "failed at /private/model"))
+
+    harness.configure = configure
+    service = harness.service()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            response = await asyncio.wait_for(_post_transcription(client), 1)
+        assert response.status_code == 500
+        assert "Retry-After" not in response.headers
+        assert harness.transports[0].closed
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.asyncio

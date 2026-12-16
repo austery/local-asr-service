@@ -1,12 +1,13 @@
 """Worker-session Interface under controlled transport failure and cancellation."""
 
 import asyncio
+import queue
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.services.worker_session import WorkerRemoteError, WorkerSession
+from src.services.worker_session import WorkerRemoteError, WorkerSession, WorkerUnavailableError
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerConfig
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
@@ -61,13 +62,43 @@ async def test_incomplete_startup_reclaims_transport(failure: str) -> None:
     await session.close()
 
 
+async def test_restart_does_not_wait_forever_for_a_silent_dead_worker() -> None:
+    harness = WorkerHarness()
+    session = WorkerSession(harness.factory)
+    await session.start(CONFIG)
+    old = session.enqueue(WorkerJob("old", "a.wav", {}))
+    transport = harness.transports[0]
+    silent = True
+
+    def receive() -> object:
+        if silent:
+            raise queue.Empty
+        raise RuntimeError("channel closed")
+
+    with (
+        patch("src.services.worker_session._EXIT_REASON_TIMEOUT_SECONDS", 0.05),
+        patch.object(transport, "receive", side_effect=receive),
+    ):
+        transport.running = False
+        restart = asyncio.create_task(session.start(CONFIG))
+        done, _ = await asyncio.wait({restart}, timeout=1)
+        silent = False  # Lets an unbounded wait finish, so a regression fails instead of hanging.
+        await restart
+    assert done
+    with pytest.raises(RuntimeError, match="terminated") as caught:
+        await old
+    assert caught.type is RuntimeError
+    assert transport.closed
+    await session.close()
+
+
 async def test_replacement_stops_old_reader_before_new_handshake() -> None:
     harness = WorkerHarness()
     session = WorkerSession(harness.factory)
     await session.start(CONFIG)
     old = session.enqueue(WorkerJob("old", "a.wav", {}))
     await session.start(OTHER)
-    with pytest.raises(RuntimeError, match="terminated"):
+    with pytest.raises(WorkerUnavailableError, match="terminated"):
         await old
     transport = harness.transports[-1]
     new = session.enqueue(WorkerJob("new", "b.wav", {}))

@@ -175,9 +175,9 @@ async def test_stop_owns_entire_model_switch_including_close_start_gap(cancel_st
     original_close = service._session.close
     first_close = True
 
-    async def pause_after_close() -> None:
+    async def pause_after_close(*, model_switch: bool = False) -> None:
         nonlocal first_close
-        await original_close()
+        await original_close(model_switch=model_switch)
         if first_close:
             first_close = False
             closed.set()
