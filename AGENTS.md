@@ -67,14 +67,11 @@ for the product boundary.
 - Third-party monkey patches are allowed only at module scope in
   [funasr_engine.py](src/core/funasr_engine.py), with a comment explaining each one.
   Speaker attribution uses upstream `distribute_spk`.
-- The CIF timestamp patch applies only to SEACO Paraformer and fills missing token
-  timestamps. Keep it until a published release contains upstream fix
+- FunASR 1.4.29 contains the SEACO Paraformer CIF timestamp fix
   [FunASR#3935](https://github.com/modelscope/FunASR/pull/3935) (`4da23bc`).
-  FunASR 1.4.28 does not contain the fix. Follow
-  [SPEC-010 §5a](docs/SPEC-010-Dependency-Management-And-Dependabot.md) and run the
-  real-audio A/B for [issue #88](https://github.com/austery/local-asr-service/issues/88)
-  before retiring the patch. Assess the 1.4.23+ VAD change separately.
-  See [timestamp regression tests](tests/unit/test_funasr_timestamp_patch.py).
+  The 1.4.29 upgrade retired the local CIF timestamp patch. See the
+  [timestamp regression test](tests/unit/test_funasr_cif_timestamps.py) and
+  [upgrade evidence](docs/2026-12-06-funasr-1429-upgrade.md).
 
 ## Verification
 

@@ -17,7 +17,7 @@ from benchmarks.longform_report import _object, _read_json
 from src.core.factory import create_engine_for_spec
 from src.core.model_registry import lookup
 
-CANDIDATES = {"paraformer": "funasr-paraformer", "sensevoice-small": "funasr-sensevoice"}
+CANDIDATES = {"paraformer": "funasr-paraformer"}
 
 
 def local_snapshot(root: Path, repo: str) -> str:

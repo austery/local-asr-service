@@ -19,6 +19,7 @@ forbid_circular_dependencies = true
 [[modules]]
 path = "src.api"
 depends_on = [
+  "src.core.base_engine",
   "src.core.remote_port",
   "src.services",
   "src.core",
@@ -32,6 +33,7 @@ depends_on = [
   "src.adapters.media_probe",
   "src.adapters.deepgram_http",
   "src.core",
+  "src.core.base_engine",
   "src.core.remote_port",
   "src.workers",
   "src.config",
@@ -62,6 +64,7 @@ depends_on = [
 path = "src.core"
 depends_on = [
   "src.core.alignment_port",
+  "src.core.base_engine",
   "src.core.diarization_port",
   "src.core.remote_port",
   "src.adapters",
@@ -69,6 +72,10 @@ depends_on = [
 ]
 
 # ── Core Ports: Protocol interfaces (No dependencies) ──
+[[modules]]
+path = "src.core.base_engine"
+depends_on = []
+
 [[modules]]
 path = "src.core.alignment_port"
 depends_on = []
@@ -84,6 +91,7 @@ path = "src.adapters"
 depends_on = [
   "src.adapters.media_probe",
   "src.core.alignment_port",
+  "src.core.base_engine",
   "src.core.diarization_port",
   "src.core.remote_port",
   "src.config",

@@ -1,163 +1,12 @@
 import gc
-import importlib
-import inspect
-import logging
 import math
 import time
-from collections.abc import Callable
 from typing import Any
 
 import torch
 from funasr import AutoModel
 
 from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
-
-_log = logging.getLogger(__name__)
-
-
-# Monkey-patch for FunASR bug: ts_prediction_lfr6_standard returns fewer token
-# timestamps than tokens when CIF must fire twice within one frame. Its CIF loop
-# records at most one fire per frame and carries leftover weight to the next
-# frame, so fires are lost only as weight still pending after the final frame.
-# Renormalisation cannot help when the weight sum is already correct (seen on a
-# ~120 ms VAD segment holding only "嗯", alphas [0.03, 0, 0, 0, 0.24, 1.72]).
-# FunASR >= 1.4.19 sentence_postprocess then raises "time_stamp is missing a
-# retained token timestamp" and the whole request fails.
-#
-# The patch returns upstream output unchanged whenever sentence_postprocess would
-# accept it. Otherwise it gives each missing token one upsampled frame at the
-# segment end, where the lost fires belong. Only the last upstream span can
-# change (truncated, or shared from its start); fills never start before the
-# segment start, so a merged span that started earlier is clamped to it.
-_TsResult = tuple[str, list[list[int]]]
-_TsPrediction = Callable[..., _TsResult]
-_LFR6_FRAME_MS = 10.0 * 6  # one LFR6 encoder frame; matches upstream TIME_RATE
-# Tokens sentence_postprocess drops; trailing ones need no timestamp.
-_UNTIMED_TOKENS = frozenset({"<s>", "</s>", "<unk>", "<OOV>"})
-_REQUIRED_TS_PARAMS = frozenset({"us_alphas", "char_list", "vad_offset", "upsample_rate"})
-
-
-def _fill_missing_timestamps(
-    timestamps: list[list[int]],
-    missing: int,
-    segment_start: int,
-    segment_end: int,
-    frame_ms: float,
-) -> list[list[int]]:
-    """Append `missing` spans in the last frames of the segment.
-
-    Each missing token gets one upsampled frame at the segment end. The last
-    timed span, if it overlaps those frames, is truncated when it keeps at least
-    one frame; otherwise its token shares the end frames from its own start,
-    clamped to the segment start. Every other upstream span is returned unchanged.
-    """
-    kept = [list(pair) for pair in timestamps]
-    share_count = missing
-    share_start = int(segment_end - missing * frame_ms)
-    if kept and kept[-1][1] > share_start:
-        if share_start - kept[-1][0] >= frame_ms:
-            kept[-1][1] = share_start
-        else:
-            share_start = kept.pop()[0]
-            share_count += 1
-    share_start = max(share_start, segment_start)
-    step = (segment_end - share_start) / share_count
-    shared = [
-        [int(share_start + i * step), int(share_start + (i + 1) * step)]
-        for i in range(share_count)
-    ]
-    shared[-1][1] = segment_end
-    return kept + shared
-
-
-def _build_ts_prediction_patch(upstream: _TsPrediction) -> _TsPrediction:
-    signature = inspect.signature(upstream)
-
-    def patched(*args: object, **kwargs: object) -> _TsResult:
-        # Forward every argument unchanged. If the arguments cannot be read by
-        # name, return the upstream result as is; the fill only repairs results
-        # sentence_postprocess would reject.
-        res_txt, timestamps = upstream(*args, **kwargs)
-        try:
-            bound = signature.bind(*args, **kwargs)
-        except TypeError:
-            return res_txt, timestamps
-        bound.apply_defaults()
-        tokens = [
-            t.decode("utf-8") if isinstance(t, bytes) else str(t)
-            for t in bound.arguments["char_list"]
-        ]
-        needed = max(
-            (i + 1 for i, t in enumerate(tokens) if t not in _UNTIMED_TOKENS), default=0
-        )
-        missing = needed - len(timestamps)
-        if missing <= 0:
-            return res_txt, timestamps
-
-        vad_offset = float(bound.arguments["vad_offset"] or 0.0)
-        frame_ms = _LFR6_FRAME_MS / int(bound.arguments["upsample_rate"])
-        segment_start = int(vad_offset)
-        segment_end = int(vad_offset + int(bound.arguments["us_alphas"].shape[-1]) * frame_ms)
-        filled = _fill_missing_timestamps(
-            timestamps, missing, segment_start, segment_end, frame_ms
-        )
-        _log.warning(
-            "ts_prediction patch: filled %d/%d token timestamps ending at %d ms "
-            "(CIF fired fewer times than tokens).",
-            missing,
-            needed,
-            segment_end,
-        )
-        return res_txt, filled
-
-    return patched
-
-
-def _install_ts_prediction_patch() -> _TsPrediction | None:
-    """Patch the SEACO call site, or warn and return None if FunASR changed.
-
-    seaco_paraformer uses `from funasr.utils.timestamp_tools import
-    ts_prediction_lfr6_standard`, so the call-site namespace is patched. SEACO is
-    the only registered Paraformer alias (model_registry.py). Ad-hoc `iic/` models
-    that load other Paraformer classes, and the source module, stay unpatched.
-    """
-    try:
-        timestamp_tools = importlib.import_module("funasr.utils.timestamp_tools")
-        seaco = importlib.import_module("funasr.models.seaco_paraformer.model")
-    except Exception as exc:  # noqa: BLE001 - FunASR itself tolerates any submodule import error
-        _skip_ts_patch(f"FunASR timestamp modules failed to import ({exc!r})")
-        return None
-    upstream = getattr(timestamp_tools, "ts_prediction_lfr6_standard", None)
-    binding = getattr(seaco, "ts_prediction_lfr6_standard", None)
-    if upstream is None or binding is None:
-        _skip_ts_patch("ts_prediction_lfr6_standard moved out of its FunASR modules")
-        return None
-    if binding is not upstream and getattr(binding, "__module__", None) != __name__:
-        _skip_ts_patch("seaco_paraformer no longer binds the timestamp_tools function")
-        return None
-    try:
-        parameters = set(inspect.signature(upstream).parameters)
-    except (TypeError, ValueError):
-        _skip_ts_patch("ts_prediction_lfr6_standard has no readable signature")
-        return None
-    absent = _REQUIRED_TS_PARAMS - parameters
-    if absent:
-        _skip_ts_patch(f"ts_prediction_lfr6_standard lacks parameters {sorted(absent)}")
-        return None
-    patched = _build_ts_prediction_patch(upstream)
-    setattr(seaco, "ts_prediction_lfr6_standard", patched)  # noqa: B010 - dynamic module
-    return patched
-
-
-def _skip_ts_patch(reason: str) -> None:
-    _log.warning(
-        "%s; the single-frame CIF timestamp patch was NOT applied. FunASR may have "
-        "been updated — verify the patch is still needed.",
-        reason,
-    )
-
-
-_patched_ts_prediction_lfr6_standard = _install_ts_prediction_patch()
 
 # 推荐使用的 Paraformer 模型 ID (支持时间戳，必须用于说话人分离)
 # SEACO-Paraformer 是目前阿里最成熟的串联模型，中文识别 SOTA
@@ -173,14 +22,6 @@ _FUNASR_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
     "iic/speech_paraformer": EngineCapabilities(
         timestamp=True,
         diarization=True,
-        language_detect=True,
-    ),
-    "iic/SenseVoiceSmall": EngineCapabilities(
-        emotion_tags=True,
-        language_detect=True,
-    ),
-    "iic/SenseVoiceLarge": EngineCapabilities(
-        emotion_tags=True,
         language_detect=True,
     ),
 }
@@ -208,7 +49,7 @@ class FunASREngine:
 
     支持两种模式：
     - Paraformer 模型：完整管道 (VAD + ASR + Punc + CAM++ 说话人分离)
-    - SenseVoice 等模型：纯转录模式 (VAD + ASR + Punc，无说话人分离)
+    - Other FunASR models: transcription with VAD and punctuation.
     """
 
     def __init__(self, model_id: str = DEFAULT_MODEL_ID, device: str | None = None):
@@ -251,7 +92,7 @@ class FunASREngine:
 
             # 根据模型能力决定加载的管道组件
             # Paraformer: VAD + ASR + Punc + CAM++ (完整说话人分离)
-            # SenseVoice 等: VAD + ASR + Punc (无说话人分离，因为不支持时间戳)
+            # Models without diarization use VAD, ASR, and punctuation.
             model_kwargs: dict[str, object] = dict(
                 model=self.model_id,
                 vad_model="fsmn-vad",  # 语音活动检测，用于切分长音频
@@ -320,12 +161,6 @@ class FunASREngine:
         # 解析结果
         result_data = res[0] if res else {}
         text = result_data.get("text", "")
-
-        # SenseVoice 输出包含特殊标签 (<|zh|><|NEUTRAL|> 等)，需要清洗
-        if self._capabilities.emotion_tags:
-            from src.adapters.text import clean_sensevoice_tags
-
-            text = clean_sensevoice_tags(text)
 
         sentence_info = result_data.get("sentence_info", [])
 

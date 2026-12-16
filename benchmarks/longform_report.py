@@ -5,13 +5,19 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from argparse import ArgumentParser
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-RUNTIME_ROOT = Path.home() / "Documents/Projects/local-asr-service/.runtime-validation"
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from benchmarks.evidence import evidence_root, prepare_evidence_directory  # noqa: E402
+
+RUNTIME_ROOT = evidence_root()
 RUN_ROOT = RUNTIME_ROOT / "longform-en-bench"
 POC_RESULTS = RUNTIME_ROOT / "nemotron-diarization-poc/results"
 HISTORICAL_CANDIDATES = ("nemotron", "sortformer")
@@ -288,6 +294,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     report = build_report(args.run_root / "results", args.poc_results, args.recordings)
     if not report:
         parser.error(f"No benchmark sidecars under {args.run_root / 'results'}")
+    prepare_evidence_directory(args.run_root)
     payload = json.dumps({"recordings": report}, indent=2, allow_nan=False)
     (args.run_root / "report.json").write_text(payload + "\n", encoding="utf-8")
     (args.run_root / "REPORT.md").write_text(render_markdown(report), encoding="utf-8")

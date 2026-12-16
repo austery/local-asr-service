@@ -1,0 +1,93 @@
+{
+  "axis": "runtime",
+  "source_commits": {
+    "baseline": null,
+    "candidate": null
+  },
+  "comparison": {
+    "baseline": {
+      "lockfile_sha256": null,
+      "python": null,
+      "backend": null,
+      "hardware": null,
+      "mlx": null,
+      "mlx_audio": null,
+      "funasr": null
+    },
+    "candidate": {
+      "lockfile_sha256": null,
+      "python": null,
+      "backend": null,
+      "hardware": null,
+      "mlx": null,
+      "mlx_audio": null,
+      "funasr": null
+    }
+  },
+  "pinned": {
+    "model": {
+      "model_ids": null,
+      "sources": null,
+      "weight_digests": null,
+      "hf_revisions": null,
+      "modelscope_refs": null,
+      "precision": null
+    },
+    "prompt-or-config": {
+      "prompt_sha256": null,
+      "language": null,
+      "seed": null,
+      "decoding": null,
+      "response_format": null
+    },
+    "design": {
+      "pipeline_stages": null,
+      "audio_preparation": null,
+      "chunk_duration_s": null,
+      "outer_split_trigger_s": null,
+      "split_rule": null,
+      "overlap_s": null,
+      "timestamp_offset_policy": null
+    }
+  },
+  "profile": "production",
+  "repeat": {
+    "k": 3,
+    "reason": "Measure variation across three paired repeats in the standard suite.",
+    "long_audio": {
+      "min_duration_s": 3000,
+      "k": 1,
+      "reason": "Bound wall-clock time for audio of 50 minutes or more."
+    }
+  },
+  "order": "baseline_first_then_alternate",
+  "suite": "standard",
+  "owner_thresholds": {
+    "max_cer": null,
+    "max_wer_verbatim": null,
+    "max_wer_no_fillers": null,
+    "max_cpwer_verbatim": null,
+    "max_cpwer_no_fillers": null,
+    "max_der_zero_collar": null,
+    "max_der_025s_collar": null,
+    "max_speaker_count_delta": null,
+    "timestamp_bounds_tolerance_s": 0.05,
+    "max_timestamp_drift_s": null,
+    "max_repeated_spans": null,
+    "max_uncovered_speech_tail_s": null,
+    "max_rtf": null,
+    "max_peak_rss_bytes": null,
+    "max_peak_mlx_bytes": null,
+    "min_available_memory_bytes": null
+  },
+  "wall_clock_limit_s": null,
+  "service_stop_requires_card": true,
+  "evidence_root": "~/asr-bench-runs/<run-id>",
+  "attempt_limits": {
+    "wall_clock_s": null,
+    "output_tokens": null,
+    "rss_bytes": null,
+    "mlx_bytes": null,
+    "min_available_memory_bytes": null
+  }
+}

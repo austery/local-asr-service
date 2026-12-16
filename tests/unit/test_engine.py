@@ -21,13 +21,9 @@ class TestEngineCapabilities:
         assert caps.language_detect is True
         assert caps.emotion_tags is False
 
-    def test_sensevoice_capabilities(self):
-        """SenseVoice models get emotion_tags + language_detect, no timestamp/diarization."""
-        caps = _resolve_capabilities("iic/SenseVoiceSmall")
-        assert caps.timestamp is False
-        assert caps.diarization is False
-        assert caps.emotion_tags is True
-        assert caps.language_detect is True
+    @pytest.mark.parametrize("model_id", ["iic/SenseVoiceSmall", "iic/SenseVoiceLarge"])
+    def test_sensevoice_has_no_funasr_capability_profile(self, model_id: str) -> None:
+        assert _resolve_capabilities(model_id) == EngineCapabilities()
 
     def test_unknown_model_conservative_defaults(self):
         """Unknown models get all-false capabilities (conservative)."""
@@ -43,13 +39,15 @@ class TestEngineCapabilities:
         with pytest.raises(AttributeError):
             caps.timestamp = False  # type: ignore[misc]
 
-    def test_sensevoice_load_no_spk_model(self):
-        """SenseVoice model should NOT load spk_model='cam++' during load()."""
+    def test_custom_model_loads_without_speaker_model(self) -> None:
+        """A custom FunASR model without diarization still uses VAD and punctuation."""
         with patch("src.core.funasr_engine.AutoModel") as mock_auto:
-            engine = FunASREngine(model_id="iic/SenseVoiceSmall", device="cpu")
+            engine = FunASREngine(model_id="iic/custom-model", device="cpu")
             engine.load()
             call_kwargs = mock_auto.call_args.kwargs
             assert "spk_model" not in call_kwargs
+            assert call_kwargs["vad_model"] == "fsmn-vad"
+            assert call_kwargs["punc_model"] == "ct-punc"
 
     def test_paraformer_load_with_spk_model(self):
         """Paraformer model SHOULD load spk_model='cam++' during load()."""
@@ -70,9 +68,9 @@ class TestEngineCapabilities:
 
     def test_capabilities_property_on_engine(self):
         """Engine exposes capabilities as a property."""
-        engine = FunASREngine(model_id="iic/SenseVoiceSmall", device="cpu")
-        assert engine.capabilities.emotion_tags is True
-        assert engine.capabilities.diarization is False
+        engine = FunASREngine(model_id=DEFAULT_MODEL_ID, device="cpu")
+        assert engine.capabilities.emotion_tags is False
+        assert engine.capabilities.diarization is True
 
 
 class TestFunASREngine:

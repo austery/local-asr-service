@@ -9,15 +9,22 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
-from src.config import MAX_UPLOAD_SIZE_MB
+from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB
 from src.core.base_engine import (
     TranscriptionDurationError,
     TranscriptionInputError,
     TranscriptionOutputError,
 )
-from src.core.model_registry import ModelSpec, is_passthrough, list_all, lookup
+from src.core.model_registry import (
+    COHERE_2B_MODEL_ALIAS,
+    ModelSpec,
+    is_passthrough,
+    is_registered,
+    list_all,
+    lookup,
+)
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
 from src.services.worker_session import WorkerRemoteError
@@ -56,6 +63,12 @@ _RESPONSE_FORMAT_MAP = {
 
 
 # API Request/Response Models
+class WordTimestamp(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
 class Segment(BaseModel):
     """Segment with timestamp and optional speaker info"""
 
@@ -64,6 +77,14 @@ class Segment(BaseModel):
     start: float = 0.0
     end: float = 0.0
     text: str
+    words: list[WordTimestamp] | None = Field(default=None, exclude_if=lambda words: words is None)
+
+    @model_serializer(mode="wrap")
+    def serialize_segment(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        segment: dict[str, object] = handler(self)
+        if self.words is not None:
+            segment.pop("speaker", None)
+        return segment
 
 
 class TranscriptionResponse(BaseModel):
@@ -105,19 +126,30 @@ class ModelsResponse(BaseModel):
 router = APIRouter()
 
 
-def _resolve_model(model: str | None) -> ModelSpec | None:
+def _resolve_model(model: str | None, startup_model_id: str | None = None) -> ModelSpec | None:
     """
     Resolve the `model` form field to a ModelSpec, or None if no switch is needed.
 
     Returns None for passthrough values (None / "whisper-1") — signals "use current engine".
-    Raises HTTPException 400 for unrecognisable model strings.
+    Raises HTTPException 400 for unrecognisable model strings, and for unregistered
+    model paths unless ALLOW_CUSTOM_MODELS is enabled or the path is the startup model.
     """
     if is_passthrough(model):
         return None
     try:
-        return lookup(model)  # type: ignore[arg-type]
+        spec = lookup(model)  # type: ignore[arg-type]
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
+    if not ALLOW_CUSTOM_MODELS and not is_registered(spec) and spec.model_id != startup_model_id:
+        # A request must not make the server download and load an arbitrary model.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unknown model: '{model}'. Use GET /v1/models to see built-in models. "
+                "Custom model paths are disabled; the operator can set ALLOW_CUSTOM_MODELS=true."
+            ),
+        )
+    return spec
 
 
 @router.post("/v1/audio/transcriptions", response_model=None)
@@ -135,7 +167,8 @@ async def create_transcription(
     model: str | None = Form(
         None,
         description=(
-            "Model alias or full model path. "
+            "Model alias or registered model ID. Unregistered model paths return 400 "
+            "unless the operator sets ALLOW_CUSTOM_MODELS=true. "
             "Leave this field empty to use the server's current local model, "
             "or explicitly select a listed alias. The fresh server default is `paraformer` "
             "unless ENGINE_TYPE or MODEL_ID overrides it. "
@@ -161,7 +194,7 @@ async def create_transcription(
             "Language code. MOSS requires explicit 'en'. "
             "Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
             "is invalid and returns 400. "
-            "'auto' is only supported by engines with language detection."
+            "Use 'auto' with language-detecting engines or with cohere-transcribe-2b."
         ),
     ),
     response_format: str | None = Form(
@@ -171,7 +204,7 @@ async def create_transcription(
             "For Deepgram in Swagger, select verbose_json to inspect speaker segments."
         ),
     ),
-    output_format: str = Form("json", description="Output format: json (default), txt, srt"),
+    output_format: str = Form("json", description="Older name for response_format: json (default), verbose_json, txt, text, srt, vtt"),
     with_timestamp: bool = Form(
         False, description="Include timestamps in txt output (e.g., [02:15] [Speaker 0]: ...)"
     ),
@@ -188,15 +221,21 @@ async def create_transcription(
       recordings up to 30 minutes. Select MOSS explicitly on each request.
       Passthrough returns 400 while the MOSS worker is loaded and uses the startup
       model after it exits. Recordings over 30 minutes return 422.
+    - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with
+      word timestamps (`verbose_json` segments carry a `words` list; SRT/VTT cues are
+      built from words, at most 7 s each). Set `language` to one of
+      `ar de el en es fr it ja ko nl pl pt vi zh`, or `auto`; other values return 400.
+      No speaker labels. Select it explicitly on each request; passthrough returns 400
+      while it is loaded and uses the startup model after it exits.
     - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
       with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
       This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
       Deepgram is disabled by default pending acceptance. Disabled requests return 503
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
-    - Pass `model=sensevoice-small` for language/emotion tags without timestamps.
     - By default, a fresh server starts with `paraformer` unless `ENGINE_TYPE`,
-      `MODEL_ID`, or engine-specific model environment variables override it.
+      `MODEL_ID`, or engine-specific model environment variables override it
+      (for example `ENGINE_TYPE=mlx` starts with `qwen3-asr`).
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.
 
     Optional compatibility note:
@@ -231,10 +270,14 @@ async def create_transcription(
     not downmix audio or preserve separate stereo channels. See `MODELS.md` for the
     full limits table and acceptance status.
 
-    Output Formats:
-    - **json** (default): Full structured data with segments and timestamps
-    - **txt**: Clean text with speaker labels, suitable for RAG/LLM
-    - **srt**: Standard SRT subtitle format
+    Output formats (`response_format`; the older `output_format` field accepts the same values):
+    - **json** / **verbose_json** (default): JSON with text and timed segments
+      (speaker labels where the model provides them).
+    - **text** / **txt**: JSON whose `text` holds the transcript, with speaker labels
+      where the model provides them; no segments.
+    - **srt**: SRT subtitles as plain text.
+    - **vtt**: WebVTT subtitles.
+    SRT and VTT need a model with timestamps; models without them return 400.
     """
     request_id = getattr(request.state, "request_id", "unknown")
 
@@ -275,7 +318,7 @@ async def create_transcription(
     file.file.seek(0)
 
     # 3. Resolve the requested model. Retired aliases fail before submission.
-    resolved_spec = _resolve_model(model)
+    resolved_spec = _resolve_model(model, getattr(request.app.state, "model_id", None))
 
     # 4. Resolve effective output format
     requested_format = response_format if response_format is not None else output_format
@@ -342,6 +385,12 @@ async def create_transcription(
                     start = seg.get("start", 0.0)
                     end = seg.get("end", 0.0)
                     segment_text = seg.get("text", "")
+                    raw_words = seg.get("words")
+                    words = (
+                        [WordTimestamp.model_validate(word) for word in raw_words]
+                        if response_model == COHERE_2B_MODEL_ALIAS and isinstance(raw_words, list)
+                        else None
+                    )
                     segments.append(
                         Segment(
                             id=i,
@@ -357,6 +406,7 @@ async def create_transcription(
                                 else 0.0
                             ),
                             text=segment_text if isinstance(segment_text, str) else "",
+                            words=words,
                         )
                     )
 

@@ -6,7 +6,7 @@ These are pure-function tests — no mocks needed.
 
 import pytest
 
-from src.core.model_registry import alias_for, is_passthrough, list_all, lookup
+from src.core.model_registry import RetiredModelError, alias_for, is_passthrough, list_all, lookup
 
 
 class TestLookup:
@@ -78,8 +78,8 @@ class TestRuntimeContracts:
         assert "mlx-audio" in spec.description.lower()
         assert "MLX Metal" in spec.description
 
-    def test_sensevoice_should_use_funasr_runtime_contract(self) -> None:
-        spec = lookup("sensevoice-small")
+    def test_paraformer_should_use_funasr_runtime_contract(self) -> None:
+        spec = lookup("paraformer")
 
         assert spec.engine_type == "funasr"
         assert "FunASR" in spec.description
@@ -88,6 +88,10 @@ class TestRuntimeContracts:
     def test_apple_dictation_alias_is_unknown(self) -> None:
         with pytest.raises(ValueError, match="Unknown model"):
             lookup("apple-dictation")
+
+    def test_retired_sensevoice_id_cannot_resolve_as_custom_funasr_model(self) -> None:
+        with pytest.raises(RetiredModelError, match="Model 'iic/SenseVoiceSmall' was retired"):
+            lookup("iic/SenseVoiceSmall")
 
 
 class TestPassthrough:
@@ -115,7 +119,8 @@ class TestListAll:
         aliases = {m.alias for m in models}
         assert "paraformer" in aliases
         assert "qwen3-asr" in aliases
-        assert "sensevoice-small" in aliases
+        assert "sensevoice-small" not in aliases
+        assert all(model.model_id != "iic/SenseVoiceSmall" for model in models)
 
     def test_should_return_models_sorted_by_alias(self) -> None:
         models = list_all()
@@ -132,3 +137,6 @@ class TestAliasFor:
 
     def test_should_return_none_for_unknown_model_id(self) -> None:
         assert alias_for("unknown/model") is None
+
+    def test_should_return_none_for_retired_sensevoice_id(self) -> None:
+        assert alias_for("iic/SenseVoiceSmall") is None

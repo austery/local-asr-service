@@ -194,7 +194,10 @@ uses CPU stand-ins/mocked accelerators, not MPS certification. It does not estab
 that our CAM++ None-timestamp failure is fixed. Retain both patch sites and fixed
 ASR/VAD/punctuation/speaker checkpoints while evaluating repeated requests.
 
-Watch (2026-11-22): FunASR#3935, the upstream fix for our #3934 (missing token timestamps), merged to `main` as `4da23bc` and is unreleased; PyPI 1.4.28 does not contain it. Do not upgrade for this bug. When a release contains it, remove the local CIF patch after one real-audio A/B (issue #88).
+Resolved on 2026-12-06. FunASR 1.4.29 ships the fix for FunASR#3934 from
+FunASR#3935 (`4da23bc`). The owner accepted the real-audio A/B and the upgrade
+retired the local CIF patch. See the
+[FunASR 1.4.29 upgrade record](../2026-12-06-funasr-1429-upgrade.md).
 
 Superseded on 2026-11-22: the local `distribute_spk` patch and both of its
 binding sites were removed. The 2026-02 `None` came from a sentence start, not

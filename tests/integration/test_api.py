@@ -20,7 +20,7 @@ _PARAFORMER_RESULT = {
     ],
     "duration": 2.0,
 }
-_SENSEVOICE_RESULT = {"text": "SenseVoice Result", "segments": None, "duration": 1.0}
+_NO_TIMESTAMP_RESULT = {"text": "Transcription result", "segments": None, "duration": 1.0}
 
 
 def _make_mock_service(
@@ -63,11 +63,11 @@ def client():
 
 
 @pytest.fixture
-def sensevoice_client():
-    """TestClient with SenseVoice-like capabilities (no timestamp, no diarization)."""
+def no_timestamp_client():
+    """TestClient for a model with language detection and no timestamps."""
     mock_service = _make_mock_service(
-        EngineCapabilities(emotion_tags=True, language_detect=True),
-        _SENSEVOICE_RESULT,
+        EngineCapabilities(language_detect=True),
+        _NO_TIMESTAMP_RESULT,
     )
     with patch("src.main.TranscriptionService", return_value=mock_service):
         with TestClient(app) as c:
@@ -153,22 +153,22 @@ def test_transcribe_default_format(client):
 
 # === Capability Validation Tests ===
 
-def test_srt_without_timestamp_returns_400(sensevoice_client):
+def test_srt_without_timestamp_returns_400(no_timestamp_client):
     """SRT format with a model that lacks timestamps → 400."""
     files = {"file": ("test.wav", b"fake audio bytes", "audio/wav")}
     data = {"output_format": "srt"}
 
-    response = sensevoice_client.post("/v1/audio/transcriptions", files=files, data=data)
+    response = no_timestamp_client.post("/v1/audio/transcriptions", files=files, data=data)
 
     assert response.status_code == 400
     assert "timestamp" in response.json()["detail"].lower()
 
-def test_with_timestamp_without_capability_returns_400(sensevoice_client):
+def test_with_timestamp_without_capability_returns_400(no_timestamp_client):
     """with_timestamp=true with a model that lacks timestamps → 400."""
     files = {"file": ("test.wav", b"fake audio bytes", "audio/wav")}
     data = {"with_timestamp": "true", "output_format": "txt"}
 
-    response = sensevoice_client.post("/v1/audio/transcriptions", files=files, data=data)
+    response = no_timestamp_client.post("/v1/audio/transcriptions", files=files, data=data)
 
     assert response.status_code == 400
     assert "timestamp" in response.json()["detail"].lower()

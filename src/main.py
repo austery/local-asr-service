@@ -23,7 +23,13 @@ from src.config import (
     PORT,
     get_model_id,
 )
-from src.core.model_registry import MOSS_MODEL_ID, RetiredModelError, lookup
+from src.core.model_registry import (
+    COHERE_2B_MODEL_ALIAS,
+    COHERE_2B_MODEL_ID,
+    MOSS_MODEL_ID,
+    RetiredModelError,
+    lookup,
+)
 from src.services.transcription import TranscriptionService
 
 # === 基础日志配置 ===
@@ -60,6 +66,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         raise ValueError("Cloud aliases cannot be startup MODEL_ID; keep a local startup model and select Deepgram per request.")
     if initial_spec is not None and initial_spec.model_id == MOSS_MODEL_ID:
         raise ValueError("Invalid startup MODEL_ID: select MOSS explicitly per request.")
+    if initial_spec is not None and initial_spec.model_id == COHERE_2B_MODEL_ID:
+        raise ValueError(f"Invalid startup MODEL_ID: select {COHERE_2B_MODEL_ALIAS} explicitly per request.")
 
     # 2. 初始化服务（Worker subprocess spawns lazily on first request）
     service = TranscriptionService(

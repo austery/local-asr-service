@@ -4,6 +4,32 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Reject unregistered model paths (`mlx-community/...`, `iic/...`) with HTTP 400
+  by default. Before this change any request could make the worker download and
+  load a model the operator never chose. Registry aliases, registered model IDs
+  and the startup model are unaffected. Set `ALLOW_CUSTOM_MODELS=true` to restore
+  the old behavior. `HOST` now defaults to `127.0.0.1`; an existing `.env` that
+  sets `HOST` keeps its value.
+
+- Retire `sensevoice-small` and `iic/SenseVoiceSmall`. Both values return HTTP
+  400 before submission and fail when selected as the startup model. Use
+  `qwen3-asr` or `paraformer` for transcription. Track re-adding SenseVoice
+  with tag passthrough in [#127](https://github.com/austery/local-asr-service/issues/127).
+
+- Add the experimental `cohere-transcribe-2b` alias for explicit verbatim
+  transcription with word timestamps and word-based SRT and WebVTT cues.
+
+- Upgrade mlx-audio to 0.6.10. Qwen output and speed matched 0.6.8 in the
+  real-audio comparison, and MOSS output was identical. A new environment's
+  first model load takes about 28 s on either version; send one warm-up
+  request after deploying. See the
+  [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history).
+
+- Upgrade FunASR to 1.4.29 and retire the SEACO Paraformer CIF timestamp patch.
+  The upstream fix preserves timestamps for very short speech segments.
+  The owner accepted the text and speaker changes measured in the
+  [real-audio comparison](docs/2026-12-06-funasr-1429-upgrade.md).
+
 - Restore `moss-transcribe-diarize` for explicit English multi-speaker requests.
   Use the fixed prompt from the long-form benchmark. Reject uploads over
   30 minutes with HTTP 422 before worker startup or enqueue. Keep MOSS per
@@ -37,12 +63,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Fix SEACO Paraformer (`paraformer` alias) requests failing with HTTP 500 and "time_stamp is
   missing a retained token timestamp" when a very short VAD segment needs two
-  CIF fires in one frame. A local patch places each missing token in the last
-  frames of that segment instead of failing the request. Only the last
-  upstream timestamp can change, and output that already succeeded stays
-  unchanged. FunASR 1.4.28 still contains the defect reported as
-  modelscope/FunASR#3934. The upstream fix
-  merged to main in FunASR#3935. See [FunASR maintenance](AGENTS.md#funasr-maintenance).
+  CIF fires in one frame. The local patch placed each missing token in the last
+  frames of that segment so the request could succeed. It could change only
+  the last upstream timestamp for an affected segment.
+  FunASR 1.4.28 still contains the defect reported as
+  modelscope/FunASR#3934. FunASR 1.4.29 ships the fix from FunASR#3935
+  and retires the patch. See the [upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
 
 - Prepare mlx-audio 0.6.6 and its required requests 2.33.0 dependency for an
   owner-authorized branch trial. Qwen now budgets tokens per internal chunk.
@@ -56,8 +82,8 @@ This file separates merged runtime changes from work that has not yet landed.
   counted toward `MAX_QUEUE_SIZE`. The first Apple Speech `load()` ran off the
   event loop (Issue #72).
 
-- Prepare FunASR 1.4.19 with unchanged model weights and the existing speaker
-  timestamp patch. Isolated Mandarin samples retain full text and timestamps,
+- Prepare FunASR 1.4.19 with unchanged model weights and the speaker
+  attribution patch in use at the time. Isolated Mandarin samples retain full text and timestamps,
   improve segment text allocation, and take longer to process. Runtime activation
   remains separate. See [upgrade evidence](docs/2026-11-01-funasr-1419-upgrade.md).
 

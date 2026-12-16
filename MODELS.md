@@ -10,8 +10,8 @@
 | Alias | Engine Contract | Model ID | Diarization | Notes |
 |-------|-----------------|----------|:-----------:|-------|
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
-| `sensevoice-small` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/SenseVoiceSmall` | ❌ | Fast language/emotion tags, no timestamps |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
+| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental, explicit verbatim transcription with word timestamps |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit English multi-speaker transcription up to 30 minutes |
 
 ## Checkpoint revisions
@@ -21,8 +21,9 @@ The [model registry](src/core/model_registry.py) pins these Hugging Face commits
 - Qwen3-ASR uses `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches
   the cached snapshot.
 - MOSS uses `704aa4a9c304e8520be88901e0d1960158ef5b15`.
+- Cohere Transcribe 2B uses `48365bd792a8542f8a833ee468c261106a9dc80d`.
 
-SEACO Paraformer, SenseVoiceSmall, FSMN VAD, CT-Punc, and CAM++ still use the
+SEACO Paraformer, FSMN VAD, CT-Punc, and CAM++ still use the
 ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
 the same complete file manifest for any of these models.
 
@@ -102,6 +103,23 @@ Startup configuration rejects both MOSS identifiers.
 See the [original adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md)
 and the [duration evaluation](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md).
 
+## Cohere Transcribe 2B (Opt-in, experimental)
+
+Select `cohere-transcribe-2b` or its full model ID on each request. Both are
+rejected as startup `MODEL_ID`. Passthrough returns HTTP 400 while its worker
+is loaded and uses the configured startup model after that worker exits.
+
+- Set `language` to `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`.
+  Use the known language for short clips. With `auto`, the model does not
+  report the detected language.
+- Decoding uses verbatim mode and word timestamps. JSON includes words in
+  each segment, with times relative to the recording. SRT and WebVTT build
+  cues from those words. Plain text is also available.
+- Use it for long multi-speaker Mandarin recordings or retry a request
+  explicitly after a Qwen repetition-loop rejection. The raw model benchmark
+  measured about 5 GB peak MLX memory. See the
+  [SPEC-017 evidence and gateway acceptance plan](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md).
+
 ## Retired Profiles
 
 `qwen3-sortformer` is no longer registered or requestable. It is omitted from
@@ -112,6 +130,12 @@ The gateway rejects `apple-speech` and `apple-speech:speechTranscriber` with HTT
 400 before submission. Both values fail as startup `MODEL_ID`.
 The [Apple Speech Swift CLI](apple-speech-worker/) stays available as a standalone
 tool with its [fixture](docs/fixtures/apple-speech-transcribe-en-US.json).
+
+The gateway rejects `sensevoice-small` and `iic/SenseVoiceSmall` with HTTP 400
+before submission. Both values fail as startup `FUNASR_MODEL_ID` or `MODEL_ID`
+when selected. Use `qwen3-asr` or `paraformer` for transcription. Re-adding
+SenseVoice with tag passthrough is tracked in
+[#127](https://github.com/austery/local-asr-service/issues/127).
 
 Historical pipeline evidence and independent alignment/diarization/worker code are
 retained. The gateway no longer contains three-stage pipeline orchestration or
@@ -180,7 +204,7 @@ Early interpretation:
 | Model | RTF | Realtime | Notes |
 |-------|-----|----------|-------|
 | `paraformer` | 0.13 | 7.6x | Slower on short clips |
-| `sensevoice-small` | ~0.067 | ~15x | No timestamps |
+| `sensevoice-small` (retired) | ~0.067 | ~15x | No timestamps |
 | `qwen3-asr` | 0.028 | 36.3x | Good on short clips |
 
 ### Long Audio (23min, bilingual conversation, 2026-02-25)
@@ -204,7 +228,6 @@ Early interpretation:
 | English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
 | Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++ |
 | English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
-| Emotion / event tagging | `sensevoice-small` | Unique emotion/BGM tags |
 
 The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger
 Qwen3 text on earlier samples but had costly, fragmented, incomplete speaker
@@ -213,9 +236,14 @@ records; it does not justify advertising that pipeline as a supported model.
 
 ---
 
-## FunASR Model Details: Paraformer vs SenseVoice
+## FunASR Model Details: Paraformer vs Retired SenseVoice
 
-| Dimension | SEACO-Paraformer (default) | SenseVoiceSmall |
+SEACO Paraformer uses the upstream CIF token timestamp fix in FunASR 1.4.29.
+The upgrade retired the local patch and changed voice activity detection (VAD)
+and speaker counts on some recordings. See the
+[FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
+
+| Dimension | SEACO-Paraformer (default) | SenseVoiceSmall (retired) |
 |-----------|--------------------------|-----------------|
 | Architecture | Non-autoregressive encoder-decoder + CIF | Non-autoregressive encoder-only |
 | Mandarin CER | **1.95%** | 2.96% |
@@ -225,7 +253,7 @@ records; it does not justify advertising that pipeline as a supported model.
 | Emotion tags | ❌ | ✅ (`<\|HAPPY\|>` etc.) |
 | Audio event detection | ❌ | ✅ (`<\|BGM\|>` etc.) |
 
-> SenseVoice output contains special tags like `<|zh|><|NEUTRAL|><|Speech|>`. The service auto-cleans them via `clean_sensevoice_tags()`.
+> In this historical comparison, the gateway stripped SenseVoice tags such as `<|zh|><|NEUTRAL|><|Speech|>`.
 
 ---
 
@@ -260,9 +288,6 @@ Paraformer pipeline (all required):
 ├─ speech_fsmn_vad_zh-cn-16k-...     (VAD, ~4MB)
 ├─ punc_ct-transformer_cn-en-...     (Punctuation, ~1.1GB)
 └─ speech_campplus_sv_zh-cn-...      (CAM++ speaker diarization, ~28MB)
-
-Optional:
-└─ SenseVoiceSmall                   (~900MB)
 ```
 
 ```bash
@@ -285,7 +310,7 @@ du -sh ~/.cache/huggingface/hub/models--mlx-community*
 ### Cleanup
 
 ```bash
-# Remove a specific FunASR model
+# Remove the retired SenseVoice cache if it is no longer in use
 rm -rf ~/.cache/modelscope/hub/models/iic/SenseVoiceSmall
 
 # Remove a specific MLX model

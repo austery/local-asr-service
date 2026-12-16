@@ -23,6 +23,8 @@ from src.workers.model_worker import WorkerJob
 from src.workers.transport import WorkerConfig
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
+NO_TIMESTAMP_MODEL = "iic/test-model-without-timestamps"
+
 
 @dataclass
 class WorkerControl:
@@ -90,6 +92,8 @@ async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
     retired_models = (
         "apple-speech",
         "apple-speech:speechTranscriber",
+        "sensevoice-small",
+        "iic/SenseVoiceSmall",
     )
     harness = WorkerHarness()
 
@@ -123,7 +127,9 @@ async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
                 retired_models, 400,
             )
             for model, response in responses.items():
-                assert model in response.json()["detail"]
+                detail = response.json()["detail"]
+                assert f"Model '{model}' was retired" in detail
+                assert "paraformer" in detail and "qwen3-asr" in detail
             submit.assert_not_called()
             assert harness.transports == [transport]
             assert transport.running and not transport.closed
@@ -366,26 +372,26 @@ async def _switch_and_request(
 @pytest.mark.parametrize("placeholder", ["", "whisper-1"])
 async def test_response_reports_the_model_selected_after_switch(placeholder: str) -> None:
     response, control = await _switch_and_request(
-        "paraformer", "sensevoice-small", {"model": placeholder},
+        "paraformer", "qwen3-asr", {"model": placeholder},
     )
     assert response.status_code == 200
-    assert response.json()["model"] == "sensevoice-small"
-    assert control.jobs[-1][0] == "sensevoice-small"
+    assert response.json()["model"] == "qwen3-asr"
+    assert control.jobs[-1][0] == "qwen3-asr"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("data", [{"with_timestamp": "true"}, {"output_format": "srt"}])
 async def test_new_model_without_timestamps_rejects_before_inference(data: dict[str, str]) -> None:
-    response, control = await _switch_and_request("paraformer", "sensevoice-small", data)
+    response, control = await _switch_and_request("paraformer", NO_TIMESTAMP_MODEL, data)
     assert response.status_code == 400
-    assert "sensevoice-small" in response.json()["detail"]
+    assert NO_TIMESTAMP_MODEL in response.json()["detail"]
     assert [job.uid for _, job in control.jobs] == ["switch"]
 
 
 @pytest.mark.asyncio
 async def test_new_model_with_timestamps_accepts_previously_unsupported_request() -> None:
     response, control = await _switch_and_request(
-        "sensevoice-small", "paraformer", {"with_timestamp": "true"},
+        NO_TIMESTAMP_MODEL, "paraformer", {"with_timestamp": "true"},
     )
     assert response.status_code == 200
     assert response.json()["model"] == "paraformer"
@@ -395,7 +401,7 @@ async def test_new_model_with_timestamps_accepts_previously_unsupported_request(
 @pytest.mark.asyncio
 async def test_failed_switch_uses_prior_selection_for_passthrough() -> None:
     response, control = await _switch_and_request(
-        "paraformer", "sensevoice-small", {"with_timestamp": "true"}, fail_start=True,
+        "paraformer", NO_TIMESTAMP_MODEL, {"with_timestamp": "true"}, fail_start=True,
     )
     assert response.status_code == 200
     assert response.json()["model"] == "paraformer"
@@ -405,16 +411,16 @@ async def test_failed_switch_uses_prior_selection_for_passthrough() -> None:
 @pytest.mark.asyncio
 async def test_explicit_selection_is_stable_while_waiting_for_another_switch() -> None:
     response, control = await _switch_and_request(
-        "paraformer", "sensevoice-small", {"model": "qwen3-asr"},
+        "paraformer", NO_TIMESTAMP_MODEL, {"model": "qwen3-asr"},
     )
     assert response.status_code == 200
     assert response.json()["model"] == "qwen3-asr"
-    assert [model for model, _ in control.jobs] == ["sensevoice-small", "qwen3-asr"]
+    assert [model for model, _ in control.jobs] == [NO_TIMESTAMP_MODEL, "qwen3-asr"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("alias", "params"), [
-    ("sensevoice-small", {"output_format": "srt"}),
+    (NO_TIMESTAMP_MODEL, {"output_format": "srt"}),
     ("mlx-community/custom", {"with_timestamp": True}),
 ])
 async def test_explicit_invalid_request_never_waits_for_worker(
@@ -437,13 +443,55 @@ async def test_custom_model_returns_its_full_path_identity() -> None:
     control = WorkerControl()
     control.release.set()
     service = ControlledService(lookup("paraformer"), control)
-    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
-        response = await client.post(
-            "/v1/audio/transcriptions", data={"model": "mlx-community/custom"},
-            files={"file": ("request.wav", b"audio", "audio/wav")},
-        )
+    with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True):
+        async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+            response = await client.post(
+                "/v1/audio/transcriptions", data={"model": "mlx-community/custom"},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            )
     assert response.status_code == 200
     assert response.json()["model"] == "mlx-community/custom"
+    await service.stop_worker()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", [
+    "mlx-community/custom", "iic/custom", "someone/funasr-custom", "iic/SenseVoiceLarge",
+])
+async def test_custom_model_path_is_rejected_by_default_without_starting_a_worker(model: str) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/audio/transcriptions", data={"model": model},
+            files={"file": ("request.wav", b"audio", "audio/wav")},
+        )
+    assert response.status_code == 400
+    assert "Custom model paths are disabled" in response.json()["detail"]
+    assert not control.admitted.is_set()
+    assert not control.starting.is_set()
+    assert control.jobs == []
+
+
+@pytest.mark.asyncio
+async def test_registered_model_id_and_custom_startup_model_stay_requestable_by_default() -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    app = _app(service)
+    app.state.model_id = "mlx-community/startup-custom"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for model, reported in (
+            ("mlx-community/Qwen3-ASR-1.7B-8bit", "qwen3-asr"),
+            ("mlx-community/startup-custom", "mlx-community/startup-custom"),
+        ):
+            response = await client.post(
+                "/v1/audio/transcriptions", data={"model": model},
+                files={"file": ("request.wav", b"audio", "audio/wav")},
+            )
+            assert response.status_code == 200
+            assert response.json()["model"] == reported
     await service.stop_worker()
 
 
@@ -452,7 +500,7 @@ async def test_completion_identity_survives_a_later_runtime_change() -> None:
     class LaterSwitchService(ControlledService):
         def _deliver(self, transport: FakeTransport, job: WorkerJob) -> None:
             super()._deliver(transport, job)
-            self._current_model_spec = lookup("sensevoice-small")
+            self._current_model_spec = lookup("paraformer")
 
     control = WorkerControl()
     control.release.set()
@@ -462,7 +510,7 @@ async def test_completion_identity_survives_a_later_runtime_change() -> None:
             "/v1/audio/transcriptions", data={"model": "qwen3-asr"},
             files={"file": ("request.wav", b"audio", "audio/wav")},
         )
-    assert service.current_model_spec == lookup("sensevoice-small")
+    assert service.current_model_spec == lookup("paraformer")
     assert response.status_code == 200
     assert response.json()["model"] == "qwen3-asr"
     await service.stop_worker()

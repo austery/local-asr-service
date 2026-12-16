@@ -128,7 +128,11 @@ First launch downloads the model automatically (~1-2GB, may take a few minutes).
 | Chinese/English quality-first single-speaker transcription | `qwen3-asr` | `ENGINE_TYPE=mlx uv run python -m src.main` |
 | Mandarin multi-speaker podcast / meeting today | `paraformer` (default) | `uv run python -m src.main` |
 | English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Per request, set `model=moss-transcribe-diarize` and `language=en` |
-| Bulk speed-first tags / language detection | `sensevoice-small` | `FUNASR_MODEL_ID=iic/SenseVoiceSmall uv run python -m src.main` |
+| Long multi-speaker or far-field recordings without MOSS, or a retry after a Qwen repetition-loop 422 | `cohere-transcribe-2b` (experimental) | Per request, set `model=cohere-transcribe-2b` and an explicit `language` such as `zh` or `en` |
+
+`sensevoice-small` is retired. Use `qwen3-asr` or `paraformer` for transcription.
+Re-adding SenseVoice with tag passthrough is tracked in
+[#127](https://github.com/austery/local-asr-service/issues/127).
 
 ## API & Web UI
 
@@ -187,8 +191,8 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `output_format` | `json` | Output: `json`, `txt`, `srt` |
 | `response_format` | — | `verbose_json` returns structured JSON. `text` keeps the JSON envelope. `srt` and `vtt` return subtitle documents. |
 | `with_timestamp` | `false` | Prepend `[MM:SS]` to each line in txt mode |
-| `language` | `auto` | Language code such as `zh` or `en`. MOSS requires explicit `en`. Deepgram requires explicit `en` or `zh`. |
-| `model` | — | Alias or full model path. MOSS requires explicit selection on each request. |
+| `language` | `auto` | Language code such as `zh` or `en`. MOSS requires explicit `en`. Deepgram requires explicit `en` or `zh`. `cohere-transcribe-2b` accepts `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`; pass an explicit code when you know it. |
+| `model` | — | Alias or registered model ID. Unregistered model paths return 400 unless the operator sets `ALLOW_CUSTOM_MODELS=true`. MOSS and `cohere-transcribe-2b` require explicit selection on each request. |
 
 **Supported Models (`model` parameter):**
 
@@ -197,7 +201,7 @@ curl http://localhost:50700/v1/audio/transcriptions \
 | `paraformer` | FunASR | FunASR/PyTorch MPS path; Mandarin-focused with CAM++ diarization |
 | `qwen3-asr` | MLX | mlx-audio/MLX Metal path; Chinese/English quality-first ASR |
 | `moss-transcribe-diarize` | MLX | English multi-speaker transcription with recording-local speaker labels |
-| `sensevoice-small` | FunASR | FunASR/PyTorch MPS path; speed-first language/emotion tags |
+| `cohere-transcribe-2b` | MLX | Experimental, explicit only. Verbatim transcription with word timestamps; SRT/VTT cues built from words (at most 7 s). No speaker labels. See [MODELS.md](MODELS.md#cohere-transcribe-2b-opt-in-experimental) |
 
 `qwen3-sortformer` has been retired from the public API. It is absent from
 `GET /v1/models`, and explicit requests return 400. The standalone `qwen3-asr`
@@ -241,7 +245,8 @@ FUNASR_MODEL_ID=iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab
 MLX_MODEL_ID=mlx-community/Qwen3-ASR-1.7B-8bit
 
 # Service
-HOST=0.0.0.0
+HOST=127.0.0.1            # no authentication; use 0.0.0.0 only on a trusted network
+ALLOW_CUSTOM_MODELS=false # true lets a request load an unregistered model path
 PORT=50700
 MAX_QUEUE_SIZE=50
 MAX_UPLOAD_SIZE_MB=200
@@ -331,4 +336,6 @@ src/
 - Queue depth 50 — returns 503 when full
 - Model switch order: `release()` → `load()` (memory-safe, no double-peak)
 
-→ See `docs/` for full specs and ADRs.
+→ See `docs/` for full specs and ADRs. The
+[FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md)
+covers the SEACO Paraformer timestamp fix and the real-audio checks.
