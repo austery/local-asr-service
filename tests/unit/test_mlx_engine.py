@@ -6,9 +6,17 @@ from unittest.mock import ANY, MagicMock, patch
 import pytest
 
 from src.adapters.audio_chunking import AudioChunk
-from src.core.base_engine import EngineCapabilities, TranscriptionOutputError
+from src.core.base_engine import (
+    EngineCapabilities,
+    TranscriptionInputError,
+    TranscriptionOutputError,
+)
 from src.core.mlx_engine import _find_repetition_loop, _resolve_mlx_capabilities
-from src.core.model_registry import QWEN3_ASR_MODEL_ID, QWEN3_ASR_MODEL_REVISION
+from src.core.model_registry import (
+    QWEN3_ASR_MODEL_ID,
+    QWEN3_ASR_MODEL_REVISION,
+    normalize_qwen3_language,
+)
 
 
 class TestRepetitionLoop:
@@ -104,22 +112,16 @@ class TestMlxCapabilities:
             assert engine.capabilities.timestamp is True
 
 
-class TestMlxLanguageNormalization:
+class TestQwenLanguageNormalization:
     @pytest.mark.parametrize("language", ["auto", " AUTO "])
     def test_should_map_auto_to_none_for_qwen3_asr(self, language: str) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", language) is None
+        assert normalize_qwen3_language(language) is None
 
     def test_should_map_english_code_for_qwen3_asr(self) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", "en") == "English"
+        assert normalize_qwen3_language("en") == "English"
 
     def test_should_map_chinese_code_for_qwen3_asr(self) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", "zh") == "Chinese"
+        assert normalize_qwen3_language("zh") == "Chinese"
 
     @pytest.mark.parametrize(
         ("language", "expected"),
@@ -135,26 +137,14 @@ class TestMlxLanguageNormalization:
         language: str,
         expected: str,
     ) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", language) == expected
+        assert normalize_qwen3_language(language) == expected
 
     def test_should_map_cantonese_code_for_qwen3_asr(self) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", "yue") == "Cantonese"
-
-    @pytest.mark.parametrize("language", ["en", "auto"])
-    def test_should_preserve_language_for_non_qwen_mlx_model(self, language: str) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        assert _normalize_mlx_language("mlx-community/whisper-large-v3", language) == language
+        assert normalize_qwen3_language("yue") == "Cantonese"
 
     def test_should_reject_unknown_language_for_qwen3_asr(self) -> None:
-        from src.core.mlx_engine import _normalize_mlx_language
-
-        with pytest.raises(ValueError, match="Unsupported Qwen3-ASR language"):
-            _normalize_mlx_language("mlx-community/Qwen3-ASR-1.7B-8bit", "not-a-language")
+        with pytest.raises(TranscriptionInputError, match="Unsupported Qwen3-ASR language"):
+            normalize_qwen3_language("not-a-language")
 
 
 class TestMlxAudioEngine:
@@ -286,6 +276,41 @@ class TestMlxAudioEngine:
             verbose=False,
             language="English",
         )
+
+    def test_transcribe_rejects_unsupported_qwen_language(
+        self,
+        mock_load_model: MagicMock,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        engine = MlxAudioEngine()
+        engine.load()
+        with pytest.raises(TranscriptionInputError, match="Unsupported Qwen3-ASR language: jp") as error:
+            engine.transcribe_file("test.wav", language="jp")
+
+        assert error.type is TranscriptionInputError
+        mock_chunking_service.return_value.process_audio_with_offsets.assert_not_called()
+        mock_generate_transcription.assert_not_called()
+
+    @pytest.mark.parametrize("language", ["en", "auto"])
+    def test_should_preserve_language_for_non_qwen_mlx_model(
+        self,
+        mock_load_model: MagicMock,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        tmp_path: Path,
+        language: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        mock_generate_transcription.return_value = SimpleNamespace(text="Transcript")
+        engine = MlxAudioEngine(model_id="mlx-community/whisper-large-v3")
+        engine.load()
+        engine.transcribe_file(str(tmp_path / "test.wav"), language=language)
+
+        assert mock_generate_transcription.call_args.kwargs["language"] == language
 
     def test_transcribe_success_multiple_chunks(
         self,

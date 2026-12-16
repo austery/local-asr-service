@@ -33,6 +33,7 @@ from src.config import (
     SILENCE_NOISE_DB,
     SILENCE_THRESHOLD_SEC,
 )
+from src.core.base_engine import TranscriptionInputError
 
 
 class AudioNormalizationResult(NamedTuple):
@@ -198,8 +199,8 @@ class AudioChunkingService:
                             file_size_bytes=file_size,
                             duration_seconds=duration,
                         )
-            except wave.Error:
-                pass  # Not a valid WAV — fall through to ffmpeg normalization
+            except (wave.Error, EOFError):
+                pass  # Let ffmpeg try to read the audio.
 
         output_path = str(input_p.with_suffix(".normalized.wav"))
         try:
@@ -232,17 +233,19 @@ class AudioChunkingService:
                 audio_path=input_path,
                 output_path=output_path,
             )
-
-            file_size = Path(output_path).stat().st_size
-            duration = self._get_audio_duration(output_path)
-
-            return AudioNormalizationResult(
-                normalized_path=output_path,
-                file_size_bytes=file_size,
-                duration_seconds=duration,
-            )
         except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
+            print(f"   ❌ Audio normalization failed (exit {e.returncode}): {e.stderr}")
+            if e.returncode < 0:
+                raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
+            raise TranscriptionInputError("Could not decode the uploaded audio.") from e
+
+        file_size = Path(output_path).stat().st_size
+        duration = self._get_audio_duration(output_path)
+        return AudioNormalizationResult(
+            normalized_path=output_path,
+            file_size_bytes=file_size,
+            duration_seconds=duration,
+        )
 
     def _get_audio_duration(self, audio_path: str) -> float:
         return probe_audio_duration(audio_path)
