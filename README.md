@@ -262,6 +262,19 @@ SILENCE_NOISE_DB=-30dB
 
 Copy `.env.example` to `.env` to persist settings.
 
+`MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
+extra 64 KiB in the request body for multipart fields and framing. It returns
+HTTP 413 before reading a body whose `Content-Length` exceeds that total. It
+also counts the bytes it reads and stops before passing an over-limit chunk to
+the multipart parser. The file itself must still fit within the configured limit.
+
+For `POST /v1/audio/transcriptions`, the server accepts requests without an
+`Origin` header, including curl and server-side clients. When the header is
+present, the origin must match the request's scheme, host, and port or appear in
+`ALLOWED_ORIGINS`. Default ports are equivalent to their explicit forms. The
+server returns HTTP 403 for a disallowed or malformed origin before checking size.
+Set `ALLOWED_ORIGINS=*` to accept any valid origin, including `null`.
+
 ---
 
 ## Testing
