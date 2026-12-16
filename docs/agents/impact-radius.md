@@ -438,14 +438,16 @@ recorded as holding with caveats. Items 4 to 6 did not hold. The path audit in
 item 3 is from 2026-11-29. The current required check name, App and owner
 identities, base and head freshness, required CODEOWNER review and bypass
 remain unverified. The owner approved an automatic-merge pilot for Leaf changes
-on 2026-11-29. Code-owned paths, which include `tests/unit/` and
-`tests/integration/`, still need the owner's GitHub approval.
+on 2026-11-29. Code-owned paths still need the owner's GitHub approval. Since
+2026-12-16 CODEOWNERS lists only Structure and Always-stop paths: within
+`tests/` it covers `tests/helpers/`, `tests/fixtures/`, `conftest.py` and the
+named guard tests, not whole test directories.
 
 | # | Prerequisite | Status on 2026-11-22 | Evidence and caveat |
 | --- | --- | --- | --- |
 | 1 | `main` requires the CI check | Holds | Ruleset "protest my main branch" (active) requires a pull request and the `Lint, Boundary, and Unit Tests` status check, and blocks deletion and force-push. Repository auto-merge is allowed (`allow_auto_merge: true`); no workflow turns it on. Caveats: `strict_required_status_checks_policy` is false, so a branch need not be up to date. `required_approving_review_count` is 0. The ruleset lets the repository Admin role bypass always |
 | 2 | Agents and the owner have different GitHub identities | Holds for the agent flow | #85, #86, #87 and #89 were authored and merged by `app/austery-code-agent`, with approvals from `austery`. Caveats: #82 was merged by `austery`, and a session that uses the local `gh` login still acts as the owner (PR #91 was created that way). `ci.yml` still runs from the PR itself, so a PR can change the check that judges it; item 3 is the defense |
-| 3 | Structure and verifier paths are checked by a rule the PR cannot change | Holds in configuration | The 2026-11-22 settings showed `require_code_owner_review: true` and stale-review dismissal on push. `.github/` and `docs/agents/` are covered. CODEOWNERS now also covers `scripts/check_doc_links.py`, `src/workers/__init__.py` (via `/src/workers/`) and `.gitignore` |
+| 3 | Structure and verifier paths are checked by a rule the PR cannot change | Holds in configuration | The 2026-11-22 settings showed `require_code_owner_review: true` and stale-review dismissal on push. `.github/` and `docs/agents/` are covered. CODEOWNERS also covers `scripts/check_doc_links.py` and `.gitignore`. On 2026-12-16 it was narrowed to Structure and Always-stop paths: whole `tests/unit/`, `tests/integration/` and `docs/_archive/` entries became named guard tests and cited archive records, and `src/workers/__init__.py` (Trunk, not Structure) is no longer code-owned. Editing an existing assertion in a test that is not code-owned is caught by review, not by GitHub |
 | 4 | Engine containment exists | Does not hold | The service awaits the resident job Future with no general deadline. See the Radius section for the code paths |
 | 5 | The acceptance harness is reproducible from the repository | Does not hold | `pr-reviews/` is Git-ignored (`.gitignore`). The A/B scripts and approved clip hashes needed to reproduce the run are outside the tracked repository |
 | 6 | The Unknown paths above are resolved | Does not hold | The MLX paths are classified Trunk until item 4 holds. The retired paths still lack runtime evidence about external job producers. The other Unknown paths remain listed in the Radius section |
