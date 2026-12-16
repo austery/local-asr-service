@@ -7,7 +7,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from html import escape
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, TypeGuard, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,11 @@ class TranscriptionDurationError(TranscriptionInputError):
 
 class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
+
+
+def is_builtin_number(value: object) -> TypeGuard[int | float]:
+    """Check for exact int or float values in subtitle timestamps."""
+    return type(value) in (int, float)
 
 
 def _vtt_timestamp(milliseconds: int) -> str:
@@ -84,8 +89,14 @@ class ASREngine(Protocol):
         ...
 
     def transcribe_file(
-        self, file_path: str, language: str = "auto", **kwargs: Any
-    ) -> str | dict[str, Any]:
+        self,
+        file_path: str,
+        language: str = "auto",
+        *,
+        output_format: str = ...,
+        with_timestamp: bool = ...,
+        **kwargs: object,
+    ) -> str | dict[str, object]:
         """
         执行推理，返回转录文本。
 

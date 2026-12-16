@@ -23,7 +23,12 @@ from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
 from src.adapters.moss_output import format_moss_output, normalize_moss_output
 from src.adapters.text import seconds_to_srt_time
-from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
+from src.core.base_engine import (
+    EngineCapabilities,
+    TranscriptionOutputError,
+    is_builtin_number,
+    render_webvtt,
+)
 from src.core.model_registry import (
     COHERE_2B_MODEL_ID,
     MOSS_MODEL_ALIAS,
@@ -155,7 +160,7 @@ def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[f
         return None
     start, end = segment.get("start"), segment.get("end")
     if (
-        type(start) in (int, float) and type(end) in (int, float)
+        is_builtin_number(start) and is_builtin_number(end)
         and 0 <= start < end and math.isfinite((end + offset) * 1000)
     ):
         return start + offset, end + offset, text.strip()
@@ -288,8 +293,8 @@ class MlxAudioEngine:
         return format_cohere_output(normalized, output_format)
 
     def _transcribe_chunked(
-        self, file_path: str, language: str = "auto", **kwargs: Any
-    ) -> str | dict[str, Any]:
+        self, file_path: str, language: str = "auto", **kwargs: object
+    ) -> str | dict[str, object]:
         """
         执行推理，返回转录结果。
         自动处理长音频切片。
@@ -442,7 +447,7 @@ class MlxAudioEngine:
 
         return {"text": " ".join(all_text), "segments": all_segments}
 
-    def _result_to_dict(self, result: Any) -> dict[str, Any]:
+    def _result_to_dict(self, result: object) -> dict[str, Any]:
         """
         将 mlx-audio 结果对象转换为字典。
 
@@ -482,7 +487,7 @@ class MlxAudioEngine:
 
         return result_dict
 
-    def _normalize_segment(self, segment: Any) -> dict[str, Any]:
+    def _normalize_segment(self, segment: object) -> dict[str, object]:
         """
         标准化 segment 格式。
 

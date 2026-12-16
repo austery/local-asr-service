@@ -1,12 +1,16 @@
 import gc
 import math
 import time
-from typing import Any
 
 import torch
 from funasr import AutoModel
 
-from src.core.base_engine import EngineCapabilities, TranscriptionOutputError, render_webvtt
+from src.core.base_engine import (
+    EngineCapabilities,
+    TranscriptionOutputError,
+    is_builtin_number,
+    render_webvtt,
+)
 
 # 推荐使用的 Paraformer 模型 ID (支持时间戳，必须用于说话人分离)
 # SEACO-Paraformer 是目前阿里最成熟的串联模型，中文识别 SOTA
@@ -114,14 +118,14 @@ class FunASREngine:
             print(f"❌ Failed to load model: {e}")
             raise e
 
-    def transcribe_file(  # type: ignore[override]
+    def transcribe_file(
         self,
         file_path: str,
         language: str = "auto",
         output_format: str = "json",  # 选项: 'json', 'txt', 'srt'
         with_timestamp: bool = False,  # txt/srt 中是否包含时间戳
-        **kwargs: Any,
-    ) -> dict[str, Any] | str:
+        **kwargs: object,
+    ) -> dict[str, object] | str:
         """
         执行推理，支持多种输出格式。
 
@@ -195,7 +199,7 @@ class FunASREngine:
         cues = []
         for sentence in sentence_info:
             start, end = sentence.get("start"), sentence.get("end")
-            if type(start) not in (int, float) or type(end) not in (int, float):
+            if not is_builtin_number(start) or not is_builtin_number(end):
                 raise TranscriptionOutputError("Model returned incomplete subtitle timestamps.")
             speaker = sentence.get("spk", 0)
             payload = sentence.get("text", "")

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from importlib import import_module
 from typing import Protocol, cast
 
@@ -22,7 +23,8 @@ class _RuntimeDiarizationOutput(Protocol):
 
 def _load_sortformer_runtime(model_id: str) -> _SortformerRuntime:
     vad_module = import_module("mlx_audio.vad")
-    load = vad_module.load
+    # The model ID selects a Sortformer runtime through the untyped MLX loader.
+    load: Callable[[str], _SortformerRuntime] = vad_module.load
     return load(model_id)
 
 

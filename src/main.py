@@ -3,12 +3,12 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from starlette.middleware.base import RequestResponseEndpoint
 
 from src.api.routes import router as api_router
 
@@ -118,7 +118,7 @@ app.add_middleware(
 
 # 请求日志中间件（生成 request_id 并记录耗时）
 @app.middleware("http")
-async def log_requests(request: Request, call_next: Any) -> Response:
+async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> Response:
     request_id = str(uuid.uuid4())
     request.state.request_id = request_id
 

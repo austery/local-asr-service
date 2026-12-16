@@ -31,6 +31,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 MOSS_INFERENCE_TIMEOUT_SECONDS = 900.0
 
+_WorkerMessage = (
+    tuple[Literal["READY", "IDLE_EXIT"], None]
+    | tuple[Literal["LOAD_ERROR"], str]
+    | tuple[Literal["RESULT"], str, object]
+    | tuple[Literal["ERROR"], str, str, str]
+)
+
 
 @contextmanager
 def _inference_deadline(model_id: str) -> Iterator[None]:
@@ -92,7 +99,7 @@ def create_aligner(alias: str) -> AlignmentPort:
     raise ValueError(f"Unsupported alignment runtime: {spec.runtime}")
 
 
-def _put_result(q: Queue, item: Any) -> None:
+def _put_result(q: Queue[_WorkerMessage], item: _WorkerMessage) -> None:
     """Send a worker IPC message using the public Queue API."""
     q.put(item)
 
@@ -150,7 +157,7 @@ def _transcribe_with_deadline(engine: ASREngine, job: WorkerJob, model_id: str) 
 
 def run_worker(
     job_queue: Queue[WorkerJob | None],
-    result_queue: Queue[tuple[str, Any]],
+    result_queue: Queue[_WorkerMessage],
     engine_type: str,
     model_id: str,
     idle_timeout: float,

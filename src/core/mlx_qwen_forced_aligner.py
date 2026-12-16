@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from importlib import import_module
 from typing import Protocol, cast, runtime_checkable
 
@@ -21,7 +21,8 @@ class _RuntimeAlignmentResult(Protocol):
 
 def _load_qwen_forced_aligner_runtime(model_id: str) -> _QwenForcedAlignerRuntime:
     stt_module = import_module("mlx_audio.stt")
-    load = stt_module.load
+    # The model ID selects a Qwen aligner through the untyped MLX loader.
+    load: Callable[[str], _QwenForcedAlignerRuntime] = stt_module.load
     return load(model_id)
 
 
