@@ -1,6 +1,10 @@
 import math
+from typing import TYPE_CHECKING, SupportsFloat, SupportsIndex, cast
 
 from src.core.diarization_port import SpeakerTurn
+
+if TYPE_CHECKING:
+    from typing_extensions import Buffer
 
 
 def _read_timestamp(segment: dict[str, object], field: str) -> float:
@@ -10,7 +14,8 @@ def _read_timestamp(segment: dict[str, object], field: str) -> float:
     if isinstance(value, bool):
         raise ValueError(f"segment timestamp must be numeric: {field}")
     try:
-        timestamp = float(value)
+        # Let float check conversion support and raise the original error.
+        timestamp = float(cast("str | Buffer | SupportsFloat | SupportsIndex", value))
     except (TypeError, ValueError) as exc:
         raise ValueError(f"segment timestamp must be numeric: {field}") from exc
     if not math.isfinite(timestamp):
