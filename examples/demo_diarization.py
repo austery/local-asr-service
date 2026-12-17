@@ -2,13 +2,14 @@
 """
 SPEC-007 Speaker Diarization Demo Script
 
-验证 FunASR + Cam++ 说话人分离功能和多格式输出。
-使用 tests/fixtures/ 下的测试音频文件。
+Demonstrates FunASR + Cam++ speaker diarization and multiple output formats
+using a local recording with multiple speakers.
 
 Usage:
-    uv run python examples/demo_diarization.py
+    uv run python examples/demo_diarization.py path/to/audio.wav
 """
 
+import argparse
 import os
 import sys
 import time
@@ -16,17 +17,17 @@ import time
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.core.funasr_engine import FunASREngine
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Demonstrate speaker diarization on a local recording.")
+    parser.add_argument("audio", help="Path to a recording with multiple speakers")
+    test_audio: str = parser.parse_args().audio
 
-def main():
-    # 测试音频文件路径
-    test_audio = "tests/fixtures/Paul Rosolie and Lex Fridman.mp3"
-
-    if not os.path.exists(test_audio):
+    if not os.path.isfile(test_audio):
         print(f"❌ Test audio not found: {test_audio}")
-        print("   Please copy test audio to tests/fixtures/")
         sys.exit(1)
+
+    from src.core.funasr_engine import FunASREngine
 
     print("=" * 60)
     print("🎙️  SPEC-007 Speaker Diarization Demo")

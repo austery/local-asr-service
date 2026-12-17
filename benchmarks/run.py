@@ -5,7 +5,7 @@ Measures transcription performance against a running local-asr-service instance.
 Outputs RTF (Real-Time Factor), latency, and result summary.
 
 Usage:
-    # Benchmark with default fixture (uses currently loaded model)
+    # Benchmark the first local audio file in benchmarks/samples/ (sorted by name)
     uv run python benchmarks/run.py
 
     # Compare ALL registered models on the same file (requires SPEC-108 dynamic switching)
@@ -45,7 +45,6 @@ if not __package__:
 from benchmarks.evidence import evidence_root, prepare_evidence_directory  # noqa: E402
 
 DEFAULT_BASE_URL = "http://localhost:50700"
-FIXTURE_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 SAMPLES_DIR = Path(__file__).parent / "samples"
 RESULTS_DIR = evidence_root() / "results"
 
@@ -347,49 +346,30 @@ def collect_files(args: argparse.Namespace) -> list[Path]:
             sys.exit(1)
         return [p]
 
-    if args.all:
-        files = []
-        for d in [SAMPLES_DIR, FIXTURE_DIR]:
-            if d.exists():
-                files.extend(
-                    sorted(
-                        f
-                        for f in d.iterdir()
-                        if f.suffix.lower() in {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
-                    )
-                )
-        if not files:
-            print(f"No audio files found in {SAMPLES_DIR} or {FIXTURE_DIR}")
-            sys.exit(1)
-        return files
-
-    # Default: use fixture
-    default_fixture = FIXTURE_DIR / "two_speakers_60s.wav"
-    if default_fixture.exists():
-        return [default_fixture]
-
-    # Try any audio in samples/
-    if SAMPLES_DIR.exists():
-        files = sorted(
-            f
-            for f in SAMPLES_DIR.iterdir()
-            if f.suffix.lower() in {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
+    files = sorted(
+        path
+        for path in SAMPLES_DIR.glob("*")
+        if path.suffix.lower() in {".wav", ".mp3", ".m4a", ".flac", ".ogg"} and path.is_file()
+    )
+    if not files:
+        print(
+            f"No audio files found in {SAMPLES_DIR}. Use --file <path> or see "
+            "benchmarks/samples/README.md to add a local sample.",
+            file=sys.stderr,
         )
-        if files:
-            return files[:1]
-
-    print("No audio files found. Either:")
-    print(f"  - Place files in {SAMPLES_DIR}/")
-    print(f"  - Create fixture at {default_fixture}")
-    print("  - Use --file <path>")
-    sys.exit(1)
+        sys.exit(1)
+    return files if args.all else files[:1]
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ASR Benchmark Runner")
+    parser = argparse.ArgumentParser(
+        description=(
+            "ASR Benchmark Runner. By default, use the first audio file by name in benchmarks/samples/."
+        )
+    )
     parser.add_argument("--file", type=str, help="Path to a specific audio file")
     parser.add_argument(
-        "--all", action="store_true", help="Benchmark all files in samples/ and fixtures/"
+        "--all", action="store_true", help="Benchmark all audio files in benchmarks/samples/"
     )
     parser.add_argument("--base-url", type=str, default=DEFAULT_BASE_URL, help="Server base URL")
     parser.add_argument(
@@ -413,6 +393,7 @@ def main() -> None:
         help="Compare specific model aliases, e.g. --models paraformer qwen3-asr-mini",
     )
     args = parser.parse_args()
+    files = collect_files(args)
 
     # 1. Check server
     print(f"Connecting to {args.base_url}...")
@@ -430,7 +411,7 @@ def main() -> None:
 
     # 2. Multi-model comparison mode
     if args.compare or args.models:
-        file_path = collect_files(args)[0]  # comparison uses a single file
+        file_path = files[0]  # comparison uses a single file
 
         if args.models:
             model_aliases = args.models
@@ -465,7 +446,6 @@ def main() -> None:
         return
 
     # 3. Standard single-model benchmark (original behaviour)
-    files = collect_files(args)
     results = []
     for i, f in enumerate(files):
         print(f"[{i + 1}/{len(files)}] Benchmarking...")

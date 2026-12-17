@@ -1,31 +1,20 @@
-# Test Fixtures
+# Test Audio
 
-此目录用于存放测试用的音频文件。
+Git tracks no audio files. The former fixtures came from third-party
+podcasts, and this public repository keeps audio references in Git instead
+of redistributing recordings. Keep speech samples local.
 
-## ⚠️ 注意事项
+- The [Qwen automatic-language E2E](../e2e/test_qwen_auto_language.py) uses
+  macOS `say` with the Samantha voice to synthesize at least 50 seconds of
+  original English speech in a temporary 16 kHz mono WAV. It prepends 20
+  minutes of silence and checks that Qwen detects English and transcribes
+  speech from both ends of the spoken excerpt. This manual test needs Apple
+  Silicon and cached `mlx-community/Qwen3-ASR-1.7B-8bit` weights. Use
+  `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` to enforce cached-weight testing.
+- The [benchmark runner](../../benchmarks/run.py) reads local
+  [benchmark samples](../../benchmarks/samples/README.md) or a file supplied
+  with `--file`.
+- The [diarization demo](../../examples/demo_diarization.py) takes a local
+  recording with multiple speakers as a required positional argument.
 
-音频文件（`.mp3`, `.wav`, `.m4a`）已被 `.gitignore` 排除，不会上传到 Git 仓库。
-请在本地手动准备以下测试文件。
-
-## 📁 测试文件
-
-| 文件名 | 描述 | 用途 |
-|-------|------|------|
-| `two_speakers_60s.wav` | 60s English dialogue (16kHz mono WAV, ~1.8MB), 2 speakers (Lex Fridman + Peter Steinberger) | Speaker diarization test |
-| `Blair_FEB_09_last10min.wav` | VP presentation final Q&A segment (~10 min WAV), multiple speakers with audience handoff | SPEC-012 realistic diarization probe |
-| `Paul Rosolie and Lex Fridman.normalized.mp3` | Normalized long-form conversation sample | Secondary reference sample for SPEC-012 |
-
-## 🔗 获取测试文件
-
-如果你是新 clone 本项目的开发者，请联系项目维护者获取测试音频，
-或自行准备类似特征的测试文件（多人对话，至少 2 个说话人）。
-
-## Qwen automatic-language E2E
-
-`tests/e2e/test_qwen_auto_language.py` requires the existing
-`two_speakers_60s.wav` English dialogue and cached
-`mlx-community/Qwen3-ASR-1.7B-8bit` weights on Apple Silicon. It creates a
-task-local 21-minute WAV by prepending 20 minutes of digital silence and
-checks that public `language=auto` retains the speech after the silent first
-internal chunk. Use `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` to enforce cached-weight testing;
-the fixture must already be available.
+Model-free tests run without audio files from this directory.

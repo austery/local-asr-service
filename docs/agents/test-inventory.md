@@ -43,7 +43,7 @@ or in-process clients, loads no model and needs no network. See
 | Module | Lane or reason for manual execution |
 | --- | --- |
 | `tests/e2e/test_full_flow.py` | Manual real-model. Starts the unmocked app and runs real inference on a generated WAV. A first load can fetch weights. Move to CI only with an approved isolated runner that has the required weights and a suitable runtime budget. See `tests/e2e/test_full_flow.py:10-36` and `docs/_archive/SPEC-004-Testing-Strategy.md:33-37`. |
-| `tests/e2e/test_qwen_auto_language.py` | Manual real-model. Requires Apple Silicon, cached Qwen3-ASR weights, and the English audio fixture. Move to CI only with an approved isolated Apple Silicon runner, the weights and fixture, and a runtime budget for long-audio inference. See `tests/e2e/test_qwen_auto_language.py:1-5,15-41` and `tests/fixtures/README.md:23-31`. |
+| `tests/e2e/test_qwen_auto_language.py` | Manual real-model. Requires Apple Silicon, cached Qwen3-ASR weights, and macOS `say` with the Samantha voice. The test generates English speech locally and prepends 20 minutes of silence. Move to CI only with an approved isolated Apple Silicon runner, the weights and voice, and a runtime budget for long-audio inference. See `tests/e2e/test_qwen_auto_language.py:15-68,82-96` and `tests/fixtures/README.md:7-13`. |
 | `tests/integration/test_api.py` | CI integration (C) |
 | `tests/integration/test_model_api.py` | CI integration (C) |
 | `tests/integration/test_request_execution.py` | CI integration (C) |
