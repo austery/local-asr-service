@@ -124,7 +124,7 @@ class TestNormalization:
     ])
     def test_normalization_classifies_ffmpeg_failure(
         self, service: AudioChunkingService, mock_ffmpeg: MagicMock, tmp_path: Path,
-        returncode: int, error_type: type[Exception],
+        returncode: int, error_type: type[Exception], caplog: pytest.LogCaptureFixture,
     ) -> None:
         source = tmp_path / "unreadable.mp3"
         source.write_bytes(b"invalid audio")
@@ -140,6 +140,11 @@ class TestNormalization:
             service._normalize_audio(str(source))
 
         assert error.type is error_type
+        assert (
+            "src.adapters.audio_chunking",
+            30,
+            f"Audio normalization failed (exit {returncode}): {diagnostic}",
+        ) in caplog.record_tuples
         if error_type is TranscriptionInputError:
             assert diagnostic not in str(error.value)
             assert str(source) not in str(error.value)

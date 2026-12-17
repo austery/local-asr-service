@@ -5,6 +5,9 @@
 """
 
 import os
+import stat
+from io import TextIOWrapper
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Literal
 
@@ -69,6 +72,38 @@ ALLOW_CUSTOM_MODELS = os.getenv("ALLOW_CUSTOM_MODELS", "false").lower() == "true
 
 # === 日志配置 ===
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+_log_file = os.getenv("LOG_FILE", "").strip()
+LOG_FILE = Path(_log_file) if _log_file else None
+LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
+LOG_FILE_BACKUP_COUNT = 5
+
+
+def _open_private_log(filename: str, flags: int) -> int:
+    fd = os.open(filename, flags | os.O_NONBLOCK, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"Log path is not a regular file: {filename}")
+        os.fchmod(fd, 0o600)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+class _PrivateRotatingFileHandler(RotatingFileHandler):
+    def _open(self) -> TextIOWrapper:
+        # Rollover reopens through this method, so new files are private from creation.
+        return open(
+            self.baseFilename, "a", encoding=self.encoding, errors=self.errors,
+            opener=_open_private_log,
+        )
+
+
+def open_log_file(path: Path) -> RotatingFileHandler:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return _PrivateRotatingFileHandler(
+        path, maxBytes=LOG_FILE_MAX_BYTES, backupCount=LOG_FILE_BACKUP_COUNT, encoding="utf-8",
+    )
 
 # === 音频处理配置 ===
 # 最大音频时长（分钟），超过则自动切片（仅 MLX 引擎）

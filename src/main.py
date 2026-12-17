@@ -3,12 +3,16 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from copy import deepcopy
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.middleware.base import RequestResponseEndpoint
+from uvicorn.config import LOGGING_CONFIG
 
 from src.api.routes import router as api_router
 from src.api.upload_guard import UploadGuardMiddleware
@@ -18,11 +22,13 @@ from src.config import (
     ALLOWED_ORIGINS,
     ENGINE_TYPE,
     HOST,
+    LOG_FILE,
     LOG_LEVEL,
     MAX_QUEUE_SIZE,
     MODEL_IDLE_TIMEOUT_SEC,
     PORT,
     get_model_id,
+    open_log_file,
 )
 from src.core.model_registry import (
     COHERE_2B_MODEL_ALIAS,
@@ -34,12 +40,21 @@ from src.core.model_registry import (
 from src.services.transcription import TranscriptionService
 
 # === 基础日志配置 ===
+_LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+_LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
+    format=_LOG_FORMAT,
+    datefmt=_LOG_DATE_FORMAT,
 )
 logger = logging.getLogger("local_asr.main")
+
+
+def _open_parent_log(path: Path) -> RotatingFileHandler:
+    try:
+        return open_log_file(path)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot open LOG_FILE {str(path)!r}: {exc}") from exc
 
 
 @asynccontextmanager
@@ -49,6 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     FastAPI 启动前执行 yield 前的代码，关闭后执行 yield 后的代码。
     """
     logger.info("🌱 System starting up...")
+    logger.info("🔒 CORS allowed origins: %s", cors_origins)
     logger.info(f"📋 Engine type: {ENGINE_TYPE}")
     logger.info(f"📋 Model ID: {get_model_id()}")
     logger.warning("⚠️  Running with workers=1 (REQUIRED for Mac Silicon to prevent OOM)")
@@ -105,7 +121,6 @@ app = FastAPI(
 
 # 解析 CORS origins
 cors_origins = ALLOWED_ORIGINS.split(",") if ALLOWED_ORIGINS != "*" else ["*"]
-logger.info(f"🔒 CORS allowed origins: {cors_origins}")
 
 # Keep the guard inside CORS and request logging so rejections pass through both.
 app.add_middleware(UploadGuardMiddleware, allowed_origins=cors_origins)
@@ -153,5 +168,16 @@ async def health_check() -> dict[str, str]:
 
 
 if __name__ == "__main__":
+    log_config = deepcopy(LOGGING_CONFIG)
+    if LOG_FILE is not None:
+        log_config["formatters"]["service"] = {"format": _LOG_FORMAT, "datefmt": _LOG_DATE_FORMAT}
+        log_config["handlers"]["stderr"] = {"class": "logging.StreamHandler", "formatter": "service"}
+        log_config["handlers"]["file"] = {
+            "()": _open_parent_log, "path": LOG_FILE, "formatter": "service",
+        }
+        log_config["root"] = {"handlers": ["stderr", "file"], "level": LOG_LEVEL}
+        # The uvicorn logger does not propagate, so its errors need the file handler too.
+        log_config["loggers"]["uvicorn"]["handlers"].append("file")
+
     # 开发模式启动
-    uvicorn.run(app, host=HOST, port=PORT)
+    uvicorn.run(app, host=HOST, port=PORT, log_config=log_config)

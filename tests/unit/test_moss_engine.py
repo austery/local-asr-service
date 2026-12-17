@@ -239,7 +239,7 @@ jobs.put(model_worker.WorkerJob("job", "recording.wav", {"language": "en"}))
 jobs.put(None)
 engine = Mock()
 engine.transcribe_file.side_effect = lambda *args, **kwargs: time.sleep(0.5)
-with patch.object(model_worker, "create_engine", return_value=engine):
+with patch.object(model_worker, "create_engine", return_value=engine), patch.object(model_worker, "LOG_FILE", None):
     model_worker.run_worker(jobs, Queue(), "mlx", model_worker.MOSS_MODEL_ID, 0)
 """
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, timeout=10)

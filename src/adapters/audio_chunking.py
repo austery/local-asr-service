@@ -9,6 +9,7 @@
 Reference: puresubs/AudioChunkingService.ts
 """
 
+import logging
 import math
 import re
 import subprocess
@@ -34,6 +35,8 @@ from src.config import (
     SILENCE_THRESHOLD_SEC,
 )
 from src.core.base_engine import TranscriptionInputError
+
+logger = logging.getLogger(__name__)
 
 
 class AudioNormalizationResult(NamedTuple):
@@ -234,7 +237,7 @@ class AudioChunkingService:
                 output_path=output_path,
             )
         except subprocess.CalledProcessError as e:
-            print(f"   ❌ Audio normalization failed (exit {e.returncode}): {e.stderr}")
+            logger.warning("Audio normalization failed (exit %s): %s", e.returncode, e.stderr)
             if e.returncode < 0:
                 raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
             raise TranscriptionInputError("Could not decode the uploaded audio.") from e

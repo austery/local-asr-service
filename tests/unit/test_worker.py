@@ -61,6 +61,10 @@ def _make_custom_kind_job(
 
 
 class TestRunWorker:
+    @pytest.fixture(autouse=True)
+    def disable_file_logging(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("src.workers.model_worker.LOG_FILE", None)
+
     def test_sends_ready_after_load(self):
         """Worker must put READY on result_queue after engine.load() succeeds."""
         job_q = multiprocessing.Queue()
