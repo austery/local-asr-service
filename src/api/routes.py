@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
-from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB
+from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB, WORKER_RETRY_AFTER_SECONDS
 from src.core.base_engine import (
     TranscriptionDurationError,
     TranscriptionInputError,
@@ -27,7 +27,7 @@ from src.core.model_registry import (
 )
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
-from src.services.worker_session import WorkerRemoteError
+from src.services.worker_session import WorkerRemoteError, WorkerUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -447,6 +447,13 @@ async def create_transcription(
         logger.error(f"[{request_id}] Worker error: {e}", exc_info=True)
         raise HTTPException(
             status_code=500, detail=f"Internal server error occurred. (Request ID: {request_id})"
+        ) from None
+
+    except WorkerUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="Worker temporarily unavailable. Please try again later.",
+            headers={"Retry-After": str(WORKER_RETRY_AFTER_SECONDS)},
         ) from None
 
     except RuntimeError as e:

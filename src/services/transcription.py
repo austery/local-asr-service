@@ -261,5 +261,5 @@ class TranscriptionService:
 
     async def _switch_worker(self, new_spec: ModelSpec | None) -> None:
         # Preserve explicit ModelSpec switching even when aliases share a model ID.
-        await self._session.close()
+        await self._session.close(model_switch=True)
         await self._spawn_worker(new_spec)

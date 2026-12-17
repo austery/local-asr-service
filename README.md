@@ -348,6 +348,8 @@ src/
 - `workers=1` always — prevents OOM on unified memory
 - Queue depth 50 — returns 503 when full
 - Model switch order: `release()` → `load()` (memory-safe, no double-peak)
+- Pending requests interrupted by a model switch or idle worker exit return
+  HTTP 503 with `Retry-After: 5` (seconds). The service does not resubmit them.
 
 → See `docs/` for full specs and ADRs. The
 [FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md)

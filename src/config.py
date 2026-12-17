@@ -54,6 +54,7 @@ def get_model_id() -> str:
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "50700"))
 MAX_QUEUE_SIZE = int(os.getenv("MAX_QUEUE_SIZE", "50"))
+WORKER_RETRY_AFTER_SECONDS = 5
 
 # === 安全配置 ===
 # 上传文件大小限制（MB）
