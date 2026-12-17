@@ -1,14 +1,18 @@
+from collections.abc import Iterator
+from tempfile import SpooledTemporaryFile
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import pytest
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
+from httpx import Response
+from starlette.types import Message, Scope
 
 from src.core.base_engine import EngineCapabilities
 from src.core.funasr_engine import FunASREngine
 from src.core.model_registry import ModelSpec
-from src.main import app
+from src.main import app, cors_origins
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
 
@@ -103,6 +107,237 @@ def test_transcribe_endpoint_json(client):
     # JSON 格式应该包含 segments
     assert "segments" in result
     assert result["segments"] is not None
+
+
+_UPLOAD_PATH = "/v1/audio/transcriptions"
+_ALLOWED_ORIGIN = "https://client.example"
+_MIB = 1024 * 1024
+_UPLOAD_LIMIT_DETAIL = "File size exceeds maximum allowed (1 MB)"
+_PART_START = (
+    b'--test-boundary\r\nContent-Disposition: form-data; name="file"; filename="test.wav"\r\n'
+    b"Content-Type: audio/wav\r\n\r\n"
+)
+_PART_END = b"\r\n--test-boundary--\r\n"
+
+
+@pytest.fixture
+def upload_origins() -> Iterator[list[str]]:
+    original = cors_origins.copy()
+    cors_origins[:] = [_ALLOWED_ORIGIN]
+    with patch.object(app, "middleware_stack", None):
+        try:
+            yield cors_origins
+        finally:
+            cors_origins[:] = original
+
+
+@pytest.fixture
+def one_mib_upload_limit() -> Iterator[None]:
+    with patch("src.config.MAX_UPLOAD_SIZE_MB", 1), patch("src.api.routes.MAX_UPLOAD_SIZE_MB", 1):
+        yield
+
+
+async def _post_upload_frames(
+    headers: list[tuple[bytes, bytes]], chunks: list[bytes],
+) -> tuple[Response, int]:
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": _UPLOAD_PATH,
+        "raw_path": _UPLOAD_PATH.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "client": ("127.0.0.1", 54321),
+        "server": ("asr.example", 8123),
+        "headers": [
+            (b"host", b"asr.example:8123"),
+            (b"content-type", b"multipart/form-data; boundary=test-boundary"),
+            *headers,
+        ],
+    }
+    reads = 0
+    messages: list[Message] = []
+
+    async def receive() -> Message:
+        nonlocal reads
+        reads += 1
+        if reads > len(chunks):
+            return {"type": "http.disconnect"}
+        return {"type": "http.request", "body": chunks[reads - 1], "more_body": reads < len(chunks)}
+
+    async def send(message: Message) -> None:
+        messages.append(message)
+
+    await app(scope, receive, send)
+    start, *body = messages
+    assert start["type"] == "http.response.start"
+    return Response(
+        status_code=start["status"],
+        headers=start["headers"],
+        content=b"".join(message.get("body", b"") for message in body),
+    ), reads
+
+
+def _assert_upload_rejection_logged(
+    response: Response, status: int, caplog: pytest.LogCaptureFixture,
+) -> None:
+    request_id = response.headers["x-request-id"]
+    assert request_id
+    assert f"[{request_id}] POST {_UPLOAD_PATH}" in caplog.messages
+    assert any(
+        f"[{request_id}] Completed" in message and f"Status: {status}" in message
+        for message in caplog.messages
+    )
+
+
+async def test_upload_content_length_rejects_without_reading(
+    one_mib_upload_limit: None, upload_origins: list[str], caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="local_asr.main")
+    response, reads = await _post_upload_frames(
+        [(b"content-length", b"2097152"), (b"origin", _ALLOWED_ORIGIN.encode())], [b""],
+    )
+
+    assert (response.status_code, reads) == (413, 0)
+    assert response.json() == {"detail": _UPLOAD_LIMIT_DETAIL}
+    assert response.headers["access-control-allow-origin"] == _ALLOWED_ORIGIN
+    assert response.headers["access-control-allow-credentials"] == "true"
+    _assert_upload_rejection_logged(response, 413, caplog)
+
+
+@pytest.mark.parametrize(
+    "length_headers", [[(b"transfer-encoding", b"chunked")], [(b"content-length", b"10")]],
+    ids=["chunked", "lying-length"],
+)
+async def test_upload_stream_limit_stops_reading_and_closes_spool(
+    length_headers: list[tuple[bytes, bytes]], one_mib_upload_limit: None,
+    upload_origins: list[str], caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="local_asr.main")
+    chunks = [_PART_START + b"a" * (_MIB + 1024), b"b" * (128 * 1024), _PART_END]
+    files: list[SpooledTemporaryFile[bytes]] = []
+
+    def open_spool(*, max_size: int) -> SpooledTemporaryFile[bytes]:
+        file = SpooledTemporaryFile[bytes](max_size=max_size)
+        files.append(file)
+        return file
+
+    with patch("starlette.formparsers.SpooledTemporaryFile", side_effect=open_spool):
+        response, reads = await _post_upload_frames(
+            [*length_headers, (b"origin", _ALLOWED_ORIGIN.encode())], chunks,
+        )
+
+    assert (response.status_code, reads) == (413, 2)
+    assert response.json() == {"detail": _UPLOAD_LIMIT_DETAIL}
+    assert response.headers["access-control-allow-origin"] == _ALLOWED_ORIGIN
+    assert response.headers["access-control-allow-credentials"] == "true"
+    (file,) = files
+    assert file.closed
+    _assert_upload_rejection_logged(response, 413, caplog)
+
+
+@pytest.mark.parametrize(
+    ("origin", "length_headers"),
+    [
+        (b"https://cross-site.example", []),
+        (b"https://cross-site.example", [(b"content-length", b"2097152")]),
+        (b"null", []),
+        (b"http://asr.example:8123/", []),
+        (b"http://asr.example:8123?", []),
+        (b"http://asr.example:99999", []),
+        (b"http://asr.example:80", []),
+        (b"https://asr.example:8123", []),
+    ],
+    ids=["cross-site", "origin-before-size", "null", "path", "query", "bad-port", "wrong-port", "wrong-scheme"],
+)
+async def test_upload_rejects_disallowed_origin_before_reading(
+    origin: bytes, length_headers: list[tuple[bytes, bytes]], one_mib_upload_limit: None,
+    upload_origins: list[str], caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="local_asr.main")
+    response, reads = await _post_upload_frames([(b"origin", origin), *length_headers], [b""])
+
+    assert (response.status_code, reads) == (403, 0)
+    assert "access-control-allow-origin" not in response.headers
+    _assert_upload_rejection_logged(response, 403, caplog)
+
+
+async def test_malformed_configured_origin_keeps_cors_on_403(
+    upload_origins: list[str],
+) -> None:
+    origin = "http://asr.example:8123/"
+    upload_origins[:] = [origin]
+    response, reads = await _post_upload_frames([(b"origin", origin.encode())], [b""])
+
+    assert (response.status_code, reads) == (403, 0)
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [("GET", "/health", 200), ("POST", "/health", 405), ("GET", _UPLOAD_PATH, 405)],
+)
+def test_upload_guard_leaves_other_requests_alone(
+    client: TestClient, method: str, path: str, status: int, upload_origins: list[str],
+) -> None:
+    response = client.request(method, path, headers={"Origin": "https://cross-site.example"})
+
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(
+    ("request_url", "origin"),
+    [
+        ("http://asr.example:8123", None),
+        ("http://asr.example:8123", "http://ASR.example:8123"),
+        ("http://asr.example", "http://asr.example:80"),
+        ("https://asr.example", "https://asr.example:443"),
+        ("http://asr.example:8123", _ALLOWED_ORIGIN),
+    ],
+    ids=["no-origin", "same-origin", "default-http-port", "default-https-port", "allowed-origin"],
+)
+def test_upload_accepts_file_at_exact_limit(
+    client: TestClient, request_url: str, origin: str | None,
+    one_mib_upload_limit: None, upload_origins: list[str],
+) -> None:
+    response = client.post(
+        request_url + _UPLOAD_PATH,
+        files={"file": ("test.wav", b"a" * _MIB, "audio/wav")},
+        headers={"Origin": origin} if origin is not None else {},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "Integration Test Result"
+    if origin == _ALLOWED_ORIGIN:
+        assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_upload_wildcard_accepts_null_origin(client: TestClient, upload_origins: list[str]) -> None:
+    upload_origins[:] = ["*"]
+    response = client.post(
+        _UPLOAD_PATH,
+        files={"file": ("test.wav", b"audio", "audio/wav")},
+        headers={"Origin": "null"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "null"
+
+
+def test_upload_handler_rejects_file_one_byte_over_limit(
+    client: TestClient, one_mib_upload_limit: None,
+) -> None:
+    response = client.post(
+        _UPLOAD_PATH,
+        files={"file": ("test.wav", b"a" * (_MIB + 1), "audio/wav")},
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {"detail": _UPLOAD_LIMIT_DETAIL}
 
 def test_transcribe_endpoint_txt(client):
     """测试转录接口 - TXT 格式 (也返回 JSON 结构以兼容 OpenAI API)"""
