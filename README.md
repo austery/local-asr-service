@@ -293,9 +293,9 @@ uv run ruff check src/
 ### Benchmark
 
 ```bash
-uv run python benchmarks/run.py                      # default fixture
-uv run python benchmarks/run.py --file path/to.wav   # specific file
-uv run python benchmarks/run.py --all --save --compare  # compare all models, save JSON
+uv run python benchmarks/run.py                       # first local sample by name
+uv run python benchmarks/run.py --file path/to.wav    # specific file
+uv run python benchmarks/run.py --all --save          # all local samples, save JSON
 ```
 
 ---

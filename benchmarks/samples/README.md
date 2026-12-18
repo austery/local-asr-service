@@ -1,6 +1,7 @@
 # Benchmark Samples
 
-Place audio files here for benchmarking. Audio files are gitignored.
+Keep local benchmark recordings here. Common formats such as WAV, MP3, and
+M4A are ignored by Git. Keep all recordings out of Git.
 
 ## Recommended Test Set
 
@@ -12,8 +13,13 @@ Place audio files here for benchmarking. Audio files are gitignored.
 
 ## Quick Start
 
-Copy the fixture file to get started:
+Use a local recording that contains recognizable speech. Pass it directly
+with `--file`, or copy it here to include it in sample discovery.
 
 ```bash
-cp tests/fixtures/two_speakers_60s.wav benchmarks/samples/medium_en.wav
+uv run python benchmarks/run.py --file /path/to/your-recording.wav
+cp /path/to/your-recording.wav benchmarks/samples/medium_en.wav
 ```
+
+From the repository root, run `uv run python benchmarks/run.py` to use the
+first sample by filename, or add `--all` to benchmark every sample.
