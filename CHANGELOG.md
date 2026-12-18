@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Upgrade MLX-Audio to 0.6.12 and MLX / MLX-Metal to 0.33.0. This
+  includes the upstream Cohere character timestamp and word alignment fixes.
+  See the [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history).
+
 - Reject unregistered model paths (`mlx-community/...`, `iic/...`) with HTTP 400
   by default. Before this change any request could make the worker download and
   load a model the operator never chose. Registry aliases, registered model IDs
