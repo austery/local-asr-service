@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.config import LOG_FILE, LOG_LEVEL, open_log_file
 from src.core.model_registry import MOSS_MODEL_ID
 
 if TYPE_CHECKING:
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from src.core.diarization_port import DiarizationPort
 
 logger = logging.getLogger(__name__)
+_LOG_FORMAT = "[worker] %(asctime)s %(levelname)s %(message)s"
+_LOG_DATE_FORMAT = "%H:%M:%S"
 MOSS_INFERENCE_TIMEOUT_SECONDS = 900.0
 
 _WorkerMessage = (
@@ -172,12 +175,41 @@ def run_worker(
         idle_timeout: Seconds to wait for a job before triggering IDLE_EXIT.
                       0 means block indefinitely (no idle timeout).
     """
+    # Importing src.main in the spawn child configures logging before this runs.
     logging.basicConfig(
-        level="INFO",
-        format="[worker] %(asctime)s %(levelname)s %(message)s",
-        datefmt="%H:%M:%S",
+        level=getattr(logging, LOG_LEVEL),
+        format=_LOG_FORMAT,
+        datefmt=_LOG_DATE_FORMAT,
+        force=True,
     )
+    root = logging.getLogger()
+    file_handler = None
+    if LOG_FILE is not None:
+        path = LOG_FILE
+        try:
+            path = path.with_name(f"{path.stem}.worker{path.suffix}")
+            file_handler = open_log_file(path)
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"[worker] WARNING Cannot open worker log file {str(path)!r}: {exc}\n")
+        else:
+            file_handler.setFormatter(logging.Formatter(_LOG_FORMAT, _LOG_DATE_FORMAT))
+            root.addHandler(file_handler)
 
+    try:
+        _run_worker(job_queue, result_queue, engine_type, model_id, idle_timeout)
+    finally:
+        if file_handler is not None:
+            root.removeHandler(file_handler)
+            file_handler.close()
+
+
+def _run_worker(
+    job_queue: Queue[WorkerJob | None],
+    result_queue: Queue[_WorkerMessage],
+    engine_type: str,
+    model_id: str,
+    idle_timeout: float,
+) -> None:
     try:
         engine = create_engine(engine_type, model_id)
         engine.load()

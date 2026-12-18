@@ -252,6 +252,7 @@ MAX_QUEUE_SIZE=50
 MAX_UPLOAD_SIZE_MB=200
 ALLOWED_ORIGINS=http://localhost,http://127.0.0.1
 LOG_LEVEL=INFO
+# LOG_FILE=logs/service.log
 MODEL_IDLE_TIMEOUT_SEC=60     # Worker auto-terminates after idle period (0 = disabled, worker stays resident)
 
 # Audio processing (MLX)
@@ -261,6 +262,14 @@ SILENCE_NOISE_DB=-30dB
 ```
 
 Copy `.env.example` to `.env` to persist settings.
+
+With `python -m src.main`, both processes log to stderr at `LOG_LEVEL`. Set
+`LOG_FILE=logs/service.log` to also write the parent log there and the worker log
+to `logs/service.worker.log`. Relative paths use the launch directory. Unset or
+blank `LOG_FILE` leaves file logging off. Each UTF-8 file rotates at 10 MiB
+and keeps five backups. Active files and backups are owner-only (mode `0600`).
+The parent exits if its log file cannot be opened. The worker warns on stderr
+and continues. Progress bars and direct print output are excluded from the files.
 
 `MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
 extra 64 KiB in the request body for multipart fields and framing. It returns
