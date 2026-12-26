@@ -5,22 +5,26 @@ apply without an environment file. Set overrides in the launching shell.
 For a Qwen startup model, use `ENGINE_TYPE=mlx` and leave `MODEL_ID` unset.
 A running instance does not pick up environment edits.
 
-## Using Python 3.12
+## Upgrading to Python 3.12
 
-The checkout's [interpreter pin](../.python-version) selects 3.11. A one-time
-`uv sync --python 3.12` does not override that pin for later `uv run` commands.
-They can recreate `.venv` with 3.11, including when the demo runs in a second
-terminal. For 3.12, start in a fresh checkout and set `UV_PYTHON=3.12` in
-**each** terminal used for this project. Leave the pin and live checkouts alone.
+The [interpreter pin](../.python-version) selects 3.12 for development and
+CI. A normal `uv run` or `uv sync` can replace a 3.11 virtual environment.
+Do not run either in a directory that serves requests. Keep that checkout
+and its environment intact while testing the upgrade in a separate directory.
+Use a fresh shell without a conflicting `UV_PYTHON` or a shared
+`UV_PROJECT_ENVIRONMENT` override.
 
 ```sh
-export UV_PYTHON=3.12
 uv sync --locked --dev
 uv run --locked python -V
+uv run --locked pytest tests/integration/test_api.py
 ```
 
-Continue with the quick start's server and client commands. Skip its explicit
-3.11 sync. Use `unset UV_PYTHON` when you finish working in those shells.
+Confirm `Python 3.12.x` before starting the server on an unused loopback
+port. On an idle machine, try the [demo](../examples/README.md). Check
+transcripts, speaker labels and subtitles before switching a client.
+For rollback, keep the previous checkout, lock and environment together.
+Never run two model workers side by side on the same Mac.
 
 ## Configuration
 

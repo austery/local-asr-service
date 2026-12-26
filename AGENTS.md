@@ -18,7 +18,8 @@ for the product boundary.
   [local override](docs/agents/impact-radius.md#local-override-tested-trunk-changes)
   for the exclusions. The owner approved it on 2026-11-29.
 - Use `uv` for Python dependencies. Python 3.11–3.12 are supported by
-  [pyproject.toml](pyproject.toml). CI uses 3.11. Use typed interfaces. Do not
+  [pyproject.toml](pyproject.toml). CI follows [.python-version](.python-version)
+  (3.12). Use typed interfaces. Do not
   introduce `Any`. Use `asyncio` for I/O and the serial queue for resident inference.
 - Always run one Uvicorn worker (`workers=1`) and at most one resident model
   subprocess. Keep admission bounded. Defaults are in [src/config.py](src/config.py).

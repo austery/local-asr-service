@@ -6,7 +6,7 @@ and where guard removal has been tested.
 
 ## Test lanes
 
-GitHub Actions runs the `validate` job on `ubuntu-latest` with Python 3.11 and
+GitHub Actions runs the `validate` job on `ubuntu-latest` with [Python 3.12](../../.python-version) and
 ffmpeg on pushes to `main` and pull requests targeting any branch
 (`.github/workflows/ci.yml:3-23,32-36`). The pytest step selects by path
 (`.github/workflows/ci.yml:50-51`). Before it, the job runs Ruff, Tach, `uv run mypy src`

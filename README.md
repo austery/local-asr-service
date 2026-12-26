@@ -9,7 +9,7 @@ so other applications can use the memory.
 
 ## Quick start
 
-Use an Apple Silicon Mac, Python 3.11 (or [3.12 with an override](docs/operations.md#using-python-312)), [uv](https://docs.astral.sh/uv/),
+Use an Apple Silicon Mac, Python 3.12, [uv](https://docs.astral.sh/uv/),
 Git and [FFmpeg](https://ffmpeg.org/download.html) with `ffprobe`.
 Use a fresh directory and a free port. Local transcription needs no API key.
 First use can download gigabytes of weights from ModelScope or Hugging Face.
@@ -17,10 +17,13 @@ First use can download gigabytes of weights from ModelScope or Hugging Face.
 ```sh
 git clone https://github.com/austery/local-asr-service.git
 cd local-asr-service
-uv sync --locked --dev --python 3.11
+uv sync --locked --dev
+uv run --locked python -V
 HOST=127.0.0.1 PORT=50701 uv run --locked python -m src.main
 ```
 
+Check that the version is 3.12.x. For an existing install, see
+[upgrading safely](docs/operations.md#upgrading-to-python-312).
 Leave the server running. In another terminal in the same checkout, check
 the server and try the demo. It generates short Mandarin and English speech
 on the Mac, exercises both local models and saves JSON, plain text and SRT
