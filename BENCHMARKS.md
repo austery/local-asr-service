@@ -4,7 +4,51 @@ Reviewed 2026-12-26. These are historical experiments. For current HTTP
 timings, follow the [gateway procedure](README.md#benchmark). Check
 [model capabilities](MODELS.md) before selecting an alias.
 
-## Results ready to cite with their scope
+## Mandarin meetings · December 26, 2026
+
+**Local draft pending publication approval.** Three held-out AliMeeting
+excerpts have human text and speaker annotations. Each starts at zero and
+ends in an annotation gap. Each system ran once per excerpt without a
+speaker-count hint. These are complete local pipelines on Apple Silicon.
+Paraformer + CAM++ used FunASR 1.4.29 and UMAP 0.5.9.post2. The experimental
+dots.scribe-mini conversions (source `4bff6477`) used speech.cpp `a25de98e`
+on Metal. Neither conversion is a gateway alias.
+
+| System | Mean CER | Mean cpCER | Mean DER | Correct speaker count |
+| --- | ---: | ---: | ---: | ---: |
+| Paraformer + CAM++ | 27.01% | 33.34% | 25.58% | 1 / 3 |
+| dots Q8_0 | 16.31% | 12.50% | 6.94% | 3 / 3 |
+| dots F16 | 16.76% | 12.14% | 6.49% | 2 / 3 |
+
+Each excerpt carries equal weight. Lower error rates are better. CER compares
+time-ordered characters after markup removal, NFKC normalization, lowercasing
+and filtering to Han characters, Latin letters and digits. cpCER groups text
+by speaker and minimizes edits over speaker mappings. Overlapping speech can
+change the ordering, so cpCER can be lower than CER. DER measures missed,
+extra and confused speaker time, including overlap, with 0.125 seconds
+excluded on each side of each reference boundary.
+
+Per excerpt, **CER / cpCER / DER** in percent.
+
+| AliMeeting ID | Seconds | Speakers | Paraformer | dots Q8_0 | dots F16 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R8009_M8018 | 290.71 | 2 | 10.78 / 17.35 / 12.16 | 9.26 / 5.39 / 3.47 | 9.33 / 5.53 / 3.70 |
+| R8008_M8013 | 296.84 | 3 | 16.53 / 20.13 / 15.81 | 8.36 / 8.00 / 3.52 | 8.45 / 7.82 / 2.96 |
+| R8007_M8010 | 314.715 | 4 | 53.71 / 62.54 / 48.77 | 31.31 / 24.10 / 13.82 | 32.50 / 23.08 / 12.82 |
+
+Both dots variants reduced all three error rates on each excerpt. The
+four-speaker clip included 176.56 seconds of overlap and had the highest
+CER for every system. Three excerpts cannot establish a general ranking.
+Background activity also limits timing comparisons.
+
+**Long recordings remain a risk.** Five separate Mandarin interviews
+(169 min 53 s total) had listening checks and prior transcripts only.
+They are excluded from the table. On one 51-minute interview the Q8 path
+missed stretches of speech and returned the last 16 min 41 s without
+speaker labels. F16 was evaluated only on the annotated excerpts.
+Paraformer remains the default.
+
+## Historical English results
 
 ### English meetings
 
@@ -62,11 +106,9 @@ resident memory (RSS) overlap and should never be added.
 
 ## What to measure next
 
-1. **Mandarin accuracy.** Freeze Paraformer and Qwen settings before scoring
-   AliMeeting R8009_M8018, R8008_M8013 and R8007_M8010 against human references.
-   Keep R8001_M8004 for tuning. Record channel, overlap policy, normalization
-   and character error rate per meeting. Report speaker errors only for
-   systems returning speakers. Add a separate clean single-speaker set for dictation.
+1. **Mandarin coverage.** Check speech omissions and speaker continuity
+   across chunk boundaries on full meetings. Score these separately from
+   the excerpts above. Add a clean single-speaker set for dictation.
 2. **Current gateway performance.** Use the same permitted short and long
    clips across eligible models on an idle Mac. Separate cached-weight first
    requests after worker exit from three warm requests per model. Record each

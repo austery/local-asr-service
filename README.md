@@ -335,8 +335,8 @@ Mac with the required weights, voices and time budget.
 
 ### Benchmark
 
-See [historical results and gaps](BENCHMARKS.md) for meeting and interview
-accuracy, inference cost on Apple Silicon and the limits of each comparison.
+See [historical results and gaps](BENCHMARKS.md) for Mandarin and English
+meeting accuracy, interview limitations, inference cost on Apple Silicon and the limits of each comparison.
 The commands below measure the running HTTP gateway.
 
 Use an idle, dedicated gateway from Quick Start. Supply your own
