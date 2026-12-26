@@ -11,6 +11,9 @@ This file separates merged runtime changes from work that has not yet landed.
   the old behavior. `HOST` now defaults to `127.0.0.1`; an existing `.env` that
   sets `HOST` keeps its value.
 
+- Require Python 3.12.x for installation, development and CI. Keep existing
+  3.11 service environments separate during the [upgrade](docs/operations.md#upgrading-to-python-312).
+
 - Retire `sensevoice-small` and `iic/SenseVoiceSmall`. Both values return HTTP
   400 before submission and fail when selected as the startup model. Use
   `qwen3-asr` or `paraformer` for transcription. Track re-adding SenseVoice

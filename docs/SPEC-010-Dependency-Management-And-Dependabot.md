@@ -4,7 +4,7 @@ title: Dependency Management and Dependabot Configuration Strategy
 status: 🟢 已实施，Phase 3 监控未完成 (Implemented; Phase 3 monitoring open)
 priority: P1 - Core Infrastructure
 creationDate: 2026-03-16
-lastUpdateDate: 2026-11-29
+lastUpdateDate: 2026-12-26
 owner: Copilot (AI-Assisted)
 relatedSpecs:
   - SPEC-001
@@ -46,7 +46,8 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 ### Constraints
 
-- **Python 3.11–3.12**: `requires-python = ">=3.11,<3.13"`
+- **Python 3.12 only**. Set `requires-python = ">=3.12,<3.13"`. CI and uv share
+  the [interpreter pin](../.python-version). Ruff and Mypy target the same version.
 - **Apple Silicon native**: Must support MLX (MPS Metal backend)
 - **macOS+Linux**: PyTorch also required for fallback/Linux deployments
 - **Subprocess architecture (SPEC-009)**: Model worker isolation increases criticality of stable dependencies
@@ -127,7 +128,7 @@ The compatibility table records the 2026-03-16 baseline. See `uv.lock` for curre
 | MLX Framework ↔ MLX Audio | 0.30.4 ↔ 0.3.1 | ✅ Dependency chain | Yes |
 | FunASR ↔ PyTorch | 1.2.7 ↔ 2.9.1 | ✅ Indirect torch-complex | Yes |
 | Transformers (shared) | 4.46.x | ✅ Coordinated by uv.lock | Yes |
-| Python version | 3.11–3.12 | ✅ All supported | Yes |
+| Python version | 3.12 | Development and CI target | Yes, 3.12.15 on macOS arm64 |
 
 ### ⚠️ Constraints to Monitor
 
@@ -168,7 +169,7 @@ Use these inputs when reviewing the A/B evidence:
   voice activity detection (VAD) change split one speaker into two on the
   300-second clip. Later releases include that change. Listen to the affected
   ranges when the A/B flags a speaker-count change.
-  [Impact radius map](agents/impact-radius.md#dependencies)
+  [Impact radius map](agents/impact-radius.md#upstream-dependencies)
 - For [issue #88](https://github.com/austery/local-asr-service/issues/88),
   the 1.4.29 comparison validated the upstream CIF fix separately from the VAD
   changes. The local patch is retired, so its hardening items no longer apply.

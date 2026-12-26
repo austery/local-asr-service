@@ -1,7 +1,7 @@
 # Reproduce the measurements
 
-Run commands from the checkout root. The first path works offline with Python
-3.11 or 3.12 alone. For the others, use the locked environment in the
+Run commands from the checkout root. The first path works offline with the
+Python 3.12 standard library. For the others, use the locked environment in the
 [quick start](../README.md#quick-start). Run real requests **only** against a
 dedicated, idle instance. First use can download model files.
 

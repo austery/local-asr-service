@@ -7,8 +7,9 @@ A running instance does not pick up environment edits.
 
 ## Upgrading to Python 3.12
 
-The [interpreter pin](../.python-version) selects 3.12 for development and
-CI. A normal `uv run` or `uv sync` can replace a 3.11 virtual environment.
+The [package](../pyproject.toml) requires Python 3.12.x. The
+[interpreter pin](../.python-version) selects it for development and CI.
+A normal `uv run` or `uv sync` can replace a 3.11 virtual environment.
 Do not run either in a directory that serves requests. Keep that checkout
 and its environment intact while testing the upgrade in a separate directory.
 Use a fresh shell without a conflicting `UV_PYTHON` or a shared
