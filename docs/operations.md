@@ -5,6 +5,23 @@ apply without an environment file. Set overrides in the launching shell.
 For a Qwen startup model, use `ENGINE_TYPE=mlx` and leave `MODEL_ID` unset.
 A running instance does not pick up environment edits.
 
+## Using Python 3.12
+
+The checkout's [interpreter pin](../.python-version) selects 3.11. A one-time
+`uv sync --python 3.12` does not override that pin for later `uv run` commands.
+They can recreate `.venv` with 3.11, including when the demo runs in a second
+terminal. For 3.12, start in a fresh checkout and set `UV_PYTHON=3.12` in
+**each** terminal used for this project. Leave the pin and live checkouts alone.
+
+```sh
+export UV_PYTHON=3.12
+uv sync --locked --dev
+uv run --locked python -V
+```
+
+Continue with the quick start's server and client commands. Skip its explicit
+3.11 sync. Use `unset UV_PYTHON` when you finish working in those shells.
+
 ## Configuration
 
 ```bash

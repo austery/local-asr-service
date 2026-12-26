@@ -14,7 +14,7 @@ uv sync --locked --dev --python 3.11
 uv run --locked pytest tests/integration/test_api.py
 ```
 
-Use Python 3.11 (CI) or 3.12 and FFmpeg with ffprobe. The [workflow](.github/workflows/ci.yml)
+Use Python 3.11 (CI) or [3.12](docs/operations.md#using-python-312) and FFmpeg with ffprobe. The [workflow](.github/workflows/ci.yml)
 runs on Linux. Real inference targets Apple Silicon. The HTTP tests supply a
 fake transcription service. Process lifetime tests spawn real children with
 fake workers. Neither needs an ASR download, provider account or listening port.

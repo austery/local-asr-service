@@ -9,7 +9,7 @@ so other applications can use the memory.
 
 ## Quick start
 
-Use an Apple Silicon Mac, Python 3.11 or 3.12, [uv](https://docs.astral.sh/uv/),
+Use an Apple Silicon Mac, Python 3.11 (or [3.12 with an override](docs/operations.md#using-python-312)), [uv](https://docs.astral.sh/uv/),
 Git and [FFmpeg](https://ffmpeg.org/download.html) with `ffprobe`.
 Use a fresh directory and a free port. Local transcription needs no API key.
 First use can download gigabytes of weights from ModelScope or Hugging Face.
