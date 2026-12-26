@@ -1,0 +1,140 @@
+# Running the gateway
+
+Start with the [quick start](../README.md#quick-start). The defaults below
+apply without an environment file. Set overrides in the launching shell.
+For a Qwen startup model, use `ENGINE_TYPE=mlx` and leave `MODEL_ID` unset.
+A running instance does not pick up environment edits.
+
+## Configuration
+
+```bash
+# Engine and model
+ENGINE_TYPE=funasr            # funasr | mlx
+MODEL_ID=                     # Override model for any engine (highest priority)
+FUNASR_MODEL_ID=iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
+MLX_MODEL_ID=mlx-community/Qwen3-ASR-1.7B-8bit
+
+# Service
+HOST=127.0.0.1            # no authentication; keep loopback unless protected by an authenticated proxy
+ALLOW_CUSTOM_MODELS=false # true lets a request load an unregistered model path
+PORT=50700
+MAX_QUEUE_SIZE=50
+MAX_UPLOAD_SIZE_MB=200
+ALLOWED_ORIGINS=http://localhost,http://127.0.0.1
+LOG_LEVEL=INFO
+# LOG_FILE=logs/service.log
+MODEL_IDLE_TIMEOUT_SEC=60     # Worker auto-terminates after idle period (0 = disabled, worker stays resident)
+
+# Audio processing (MLX)
+MAX_AUDIO_DURATION_MINUTES=50   # MLX splitting threshold, subject to model limits
+SILENCE_THRESHOLD_SEC=0.5
+SILENCE_NOISE_DB=-30dB
+```
+
+Copy [the sample configuration](../.env.example) to a new `.env` only if you need overrides.
+Environment variables take precedence. Restart your own instance to apply changes.
+
+With `python -m src.main`, both processes log to stderr at `LOG_LEVEL`. Set
+`LOG_FILE=logs/service.log` to also write the parent log there and the worker log
+to `logs/service.worker.log`. Relative paths use the launch directory. Unset or
+blank `LOG_FILE` leaves file logging off. Each UTF-8 file rotates at 10 MiB
+and keeps five backups. Active files and backups are owner-only (mode `0600`).
+The parent exits if its log file cannot be opened. The worker warns on stderr
+and continues. Progress bars and direct print output are excluded from the files.
+
+`MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
+extra 64 KiB in the request body for multipart fields and framing. It returns
+HTTP 413 before reading a body whose `Content-Length` exceeds that total. It
+also counts the bytes it reads and stops before passing an over-limit chunk to
+the multipart parser. The file itself must still fit within the configured limit.
+
+For `POST /v1/audio/transcriptions`, the server accepts requests without an
+`Origin` header, including curl and server-side clients. When the header is
+present, the origin must match the request's scheme, host, and port or appear in
+`ALLOWED_ORIGINS`. Default ports are equivalent to their explicit forms. The
+server returns HTTP 403 for a disallowed or malformed origin before checking size.
+Avoid `ALLOWED_ORIGINS=*`. It would accept any valid origin, including `null`.
+
+## Optional cloud file transcription
+
+Deepgram is available as the explicit `deepgram-nova-3-diarize` alias, disabled
+by default pending live-media acceptance. Existing local models and defaults
+remain available without credentials. Do not use this alias as startup `MODEL_ID`.
+After acceptance, the operator can set `DEEPGRAM_ENABLED=true` and a server-side
+`DEEPGRAM_API_KEY`; key presence alone is not verification. Per-request uploads
+use Nova-3, fixed batch diarizer v1 and utterances; supported language scope is explicit
+`en` or `zh`, with no enabled auto/mixed-language mode. No automatic retries or
+fallback are performed. The fixed v1 choice follows a dated two-speaker fixture
+comparison. The short English v1 gateway test passed. The original long-recording
+502 was fixed, and captured-response replay passed. Fresh live testing, broader
+quality acceptance, and activation remain pending. This remains a default-off
+backup option, with activation on hold. See [Deepgram scope and limits](../MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance).
+
+### Operator setup after acceptance
+
+1. Load the merged code and current docs. Keep startup `MODEL_ID` local.
+2. Set `DEEPGRAM_ENABLED=true` and `DEEPGRAM_API_KEY` in the server environment.
+   Bind `HOST=127.0.0.1` or use an authenticated proxy. Never enter the key in Swagger.
+3. Plan a server restart to apply code or environment changes. Refreshing the browser
+   does not apply them. These instructions do not perform a restart or enablement.
+4. Check the alias in `GET /v1/models`. Inspect `configured`, `requestable`, and
+   `unavailable_reason`. Disabled requests return 503 without a paid upload.
+
+### Swagger after enablement
+
+1. Open `/docs`, expand `POST /v1/audio/transcriptions`, and click **Try it out**.
+2. Click **Choose file**. Select a nonempty wav/mp3/m4a/mp4/flac/ogg/webm file.
+3. Set **model** to `deepgram-nova-3-diarize`.
+4. Set **language** to `en` or `zh`. The default `auto` is invalid and returns 400.
+5. Set **response_format** to `verbose_json` to inspect speaker segments.
+6. Click **Execute** only when ready to upload audio externally and spend Deepgram
+   credits. This cloud request does not switch the resident local model. There is no
+   automatic retry, fallback, or local model change.
+
+The upload limit is 200 MiB or the lower configured `MAX_UPLOAD_SIZE_MB` limit.
+There is no audio-minute cap; processing timeouts are not recording-duration limits.
+The output validator accepts a single-channel provider response. See the
+[full limits table](../MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance)
+for channel handling and other constraints.
+
+```bash
+# Only after operator acceptance and enablement:
+curl http://127.0.0.1:50700/v1/audio/transcriptions \
+  -F file=@conversation.wav -F model=deepgram-nova-3-diarize \
+  -F language=en -F response_format=verbose_json
+```
+
+## Memory and worker lifetime
+
+Run a single Uvicorn worker. A new server selects an alias without loading
+weights. The first local request starts a subprocess. Requests for that model
+run serially in the same process until a switch, shutdown or idle exit.
+Switching waits for disposal before loading another model. An interrupted
+request is not automatically resubmitted.
+
+The default idle timeout is 60 seconds. After exit, macOS can reclaim worker
+memory. The next request pays load time again. On a dedicated Mac you can
+set `MODEL_IDLE_TIMEOUT_SEC=0` before launch to keep the worker resident.
+Check Activity Monitor for memory pressure, especially on long files. A
+Python process's RSS alone misses some device allocations.
+
+| Mac configuration | Guidance |
+| --- | --- |
+| 64 GB M4 Pro | [Historical measurements](../BENCHMARKS.md) are available for this host. They describe individual workloads. |
+| Other chips or memory sizes | No validated minimum. Keep the idle timeout, close memory-intensive jobs and start with one short clip. Check pressure before longer files. |
+
+## Troubleshooting
+
+| Observation | First check |
+| --- | --- |
+| Connection refused or address in use | Confirm which port **your** terminal bound. Pick an unused loopback port for a new test and change the client too. Do not stop an unrelated process. |
+| Health succeeds but first upload fails | Inspect worker logs for missing weights, disk space or a registry error. Check `ffmpeg -version` and `ffprobe -version` in the launch shell. |
+| A model loads unexpectedly | Inspect `/v1/models/current` and send the intended model explicitly. Check overrides in the environment and `.env`. |
+| 400 or 415 | Check the model, language, format, nonempty file and MIME type against the [API](api.md). |
+| 403 or 413 | Check browser origin and upload limits. Avoid opening all origins to work around a port mismatch. |
+| 422 | Inspect the detail for missing fields, duration violations or rejected model output. Check for repetitions or missing speech before accepting a retry. |
+| 503 | Check for a full queue or worker transition. During a switch or idle exit respect `Retry-After: 5` when present. Disabled Deepgram also returns 503. |
+| 500 | Match the request ID with the local log. Check model load, file decoding and memory pressure. Share only a redacted excerpt. |
+
+For a model upgrade, see the [FunASR regression evidence](2026-12-06-funasr-1429-upgrade.md)
+and [benchmark playbook](agents/benchmark-playbook.md).

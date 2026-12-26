@@ -166,16 +166,16 @@ The project registers models by runtime contract, not by vendor name.
 ### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
 
 This experiment compared the former Apple Speech HTTP entry with Paraformer and
-Qwen3-ASR. The command below records the original invocation against a gateway
-build that still exposed the retired entry.
+Qwen3-ASR. The command below shows the historical invocation with the private path and
+process ID omitted. It requires an older build that still exposed the retired entry.
 
 ```bash
 uv run python benchmarks/phase3_evaluation.py \
-  --file /Users/leipeng/Downloads/750BF500-09E2-4821-B2B9-15383C915051.wav \
+  --file "$LOCAL_RECORDING" \
   --language zh-CN \
   --models apple-speech paraformer \
   --base-url http://127.0.0.1:50700 \
-  --server-pid 76957 \
+  --server-pid "$ISOLATED_SERVER_PID" \
   --timeout 7200 \
   --srt-probe \
   --save

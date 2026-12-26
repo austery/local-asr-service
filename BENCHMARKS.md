@@ -1,8 +1,11 @@
 # Local ASR benchmark evidence
 
-Reviewed 2026-12-26. These are historical experiments. For current HTTP
-timings, follow the [gateway procedure](README.md#benchmark). Check
-[model capabilities](MODELS.md) before selecting an alias.
+Run `python3 -m examples.report` from this checkout to recalculate the meeting
+tables offline. The [Mandarin counts](docs/benchmarks/mandarin.csv) and
+[English counts](docs/benchmarks/english.csv) contain no transcripts.
+See [reproduction](docs/reproduce.md) to verify the source files, score a
+saved response or measure HTTP latency. Check [model capabilities](MODELS.md)
+before selecting an alias.
 
 ## Mandarin meetings · December 26, 2026
 
@@ -66,6 +69,15 @@ mapping. The different ordering means cpWER can fall below WER.
 | Qwen3-ASR + aligner + Sherpa | 16.4 / 23.0 | 13.3 / 20.0 |
 | Whisper large-v3-turbo + Sherpa | 22.1 / 27.3 | 17.8 / 23.5 |
 
+With fillers retained, the same two meetings give the following verbatim
+WER / cpWER percentages.
+
+| Experimental system | ES2004a (17.5 min) | ES2004b (39.1 min) |
+| --- | ---: | ---: |
+| MOSS, explicit English | 15.7 / 10.9 | 14.1 / 9.5 |
+| Qwen3-ASR + aligner + Sherpa | 19.7 / 25.8 | 16.5 / 22.8 |
+| Whisper large-v3-turbo + Sherpa | 24.5 / 29.9 | 21.0 / 26.2 |
+
 Sherpa used English embeddings at threshold 0.90 without a supplied speaker
 count. On ES2004b, Qwen and MOSS differed by just 0.1 percentage point on
 text and 11 points with speaker attribution. The Sherpa combinations are
@@ -114,8 +126,5 @@ resident memory (RSS) overlap and should never be added.
    requests after worker exit from three warm requests per model. Record each
    HTTP time, median warm RTF, failures, worker peak RSS and timestamp bounds.
    Verify the worker stayed resident for warm runs. Keep MOSS within 30 minutes.
-3. **Reproduction package.** Preserve corpus IDs, input hashes, preparation
-   and scoring commands, model revisions, commit, lock hash, machine and
-   per-run metrics following the [playbook](docs/agents/benchmark-playbook.md).
-   Check redistribution terms before sharing any inputs. Publish aggregate
-   metrics without private recordings, paths, captions or transcript previews.
+3. **Cross-device checks.** Repeat the [demo](examples/README.md) on another
+   chip and memory size. Keep first-use downloads separate from cached loads.

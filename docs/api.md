@@ -1,0 +1,78 @@
+# File transcription API
+
+The [quick start](../README.md#quick-start) uses port 50701. Substitute the port
+of your own instance. The default is 50700. For the local OpenAPI document,
+open `/openapi.json` or use `/docs` in a browser.
+
+## Check the service
+
+```sh
+base=http://127.0.0.1:50701
+curl -fsS "$base/health"
+curl -fsS "$base/v1/models"
+curl -fsS "$base/v1/models/current"
+```
+
+- `/health` returns `status`, startup `engine_type` and startup `model`.
+  It can report `healthy` before the first load or after the worker exits.
+- `/v1/models` returns `models` and `current`. Check each entry's `alias`,
+  `execution_location`, `requestable` and `unavailable_reason`. The registry
+  includes a disabled cloud entry.
+- `/v1/models/current` reports `model_alias`, `model_id`, `engine_type`,
+  `capabilities`, `queue_size` and `max_queue_size`. A selected model may
+  need to reload. A queue length of zero does not rule out active inference.
+
+## Send a file
+
+`POST /v1/audio/transcriptions` takes multipart form data.
+
+| Field | Meaning |
+| --- | --- |
+| `file` | Required nonempty media. Use WAV, MP3, M4A/MP4, FLAC, Ogg or WebM with an audio MIME type. For `application/octet-stream` the extension is checked. |
+| `model` | Use an alias from [the registry](../MODELS.md) or its registered ID. Unregistered paths are disabled by default except the configured startup model. |
+| `language` | Default `auto`. Use `zh` or `en` when known. MOSS requires English. See the model table for language limits. |
+| `response_format` | Default `json`. Overrides the older `output_format` field. |
+| `with_timestamp` | Default `false`. Request time prefixes in formatted text where supported. |
+
+Omission, a blank model and `whisper-1` select the current local path.
+While MOSS or Cohere is resident, select it explicitly on every request.
+Passthrough then returns 400. After that worker exits, passthrough starts the
+configured startup model. Retired aliases are listed in [the model reference](../MODELS.md#retired-profiles).
+
+### JSON with speaker turns
+
+```sh
+curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
+  -F 'file=@meeting.wav;type=audio/wav' -F model=paraformer \
+  -F language=zh -F response_format=verbose_json
+```
+
+Both `json` and `verbose_json` return a JSON object. Use `model` for the executed
+alias, `text` for the transcript and `segments` for timed output. Segment `start`
+and `end` are seconds. `duration` can be null. Speaker labels apply within one
+file only. Cohere segments carry `words` instead of `speaker`.
+
+### Extract plain text
+
+`text` and `txt` still return JSON. Read the `text` field. This example uses
+`jq` and the local Qwen alias.
+
+```sh
+curl -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
+  -F 'file=@speech.wav;type=audio/wav' -F model=qwen3-asr \
+  -F language=en -F response_format=text | jq -r .text
+```
+
+### Subtitles
+
+`srt` returns a plain SRT document. `vtt` returns WebVTT on supported paths.
+MOSS accepts JSON, text and SRT only. The command prints subtitles to stdout.
+
+```sh
+curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
+  -F 'file=@meeting.wav;type=audio/wav' -F model=paraformer \
+  -F language=zh -F response_format=srt
+```
+
+See [captured examples](../examples/README.md) and
+[troubleshooting](operations.md#troubleshooting) for errors.

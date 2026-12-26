@@ -1,0 +1,13 @@
+meeting,model,normalization,ref_words,edits,speaker_edits
+ES2004a,moss,no-fillers,2467,342,229
+ES2004a,moss,verbatim,2578,406,280
+ES2004a,qwen+sherpa-en-t0.90,no-fillers,2467,404,568
+ES2004a,qwen+sherpa-en-t0.90,verbatim,2578,507,664
+ES2004a,whisper+sherpa-en-t0.90,no-fillers,2467,544,673
+ES2004a,whisper+sherpa-en-t0.90,verbatim,2578,632,772
+ES2004b,moss,no-fillers,6393,845,577
+ES2004b,moss,verbatim,6679,944,636
+ES2004b,qwen+sherpa-en-t0.90,no-fillers,6393,851,1278
+ES2004b,qwen+sherpa-en-t0.90,verbatim,6679,1104,1525
+ES2004b,whisper+sherpa-en-t0.90,no-fillers,6393,1138,1500
+ES2004b,whisper+sherpa-en-t0.90,verbatim,6679,1400,1753

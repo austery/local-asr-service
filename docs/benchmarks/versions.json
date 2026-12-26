@@ -1,0 +1,73 @@
+{
+  "mandarin": {
+    "hardware": "Apple M4 Pro, 64 GiB",
+    "macos": "27.3.1",
+    "python": "3.11.14",
+    "source_commit": "da0b4683a6ff6928b1163c3642213c04912096c5",
+    "lock_sha256": "9036699ac3dc475c379c07b31a033d255502c7dbce34a1650158c3fb4a4330ff",
+    "seed": 0,
+    "baseline": "FunASR 1.4.29, UMAP 0.5.9.post2, PyTorch 2.13.0 MPS",
+    "modelscope_weight_sha256": {
+      "speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch": "3d491689244ec5dfbf9170ef3827c358aa10f1f20e42a7c59e15e688647946d1",
+      "speech_fsmn_vad_zh-cn-16k-common-pytorch": "b3be75be477f0780277f3bae0fe489f48718f585f3a6e45d7dd1fbb1a4255fc5",
+      "punc_ct-transformer_cn-en-common-vocab471067-large": "7176cae922a872e130e6b88aef9a1153581711baf79c9124c7c95be383cd6f81",
+      "speech_campplus_sv_zh-cn_16k-common": "3388cf5fd3493c9ac9c69851d8e7a8badcfb4f3dc631020c4961371646d5ada8"
+    },
+    "dots.scribe-mini": {
+      "revision": "4bff64777bedc9154346bfe188262676272f6906",
+      "speech.cpp": "a25de98e03b7a4e26e3b46c58c22d773dc350401",
+      "prompts": "eece12870cecc3bc68911c2dde66edd39a48ae8c",
+      "sha256": {
+        "model.safetensors": "519dff27b7201d603511f6ff4b0147b9ada6efac99f99fed66ba0f10db73cb82",
+        "q8.gguf": "f327cbb2ff1e989a363ea0e88820e700c1381103a87be5d011460d7431ce973c",
+        "f16.gguf": "bfbab297e0de86b06585983031054d72e1b28c54a75c61e14d9ce82ce573db56"
+      }
+    }
+  },
+  "english": {
+    "hardware": "Apple M4 Pro, 64 GB",
+    "sherpa_onnx": "2.0.3",
+    "threads": 1,
+    "threshold": 0.9,
+    "checkpoints": {
+      "moss": {
+        "checkpoint": {
+          "repo_id": "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+          "revision": "704aa4a9c304e8520be88901e0d1960158ef5b15",
+          "filename": "config.json"
+        }
+      },
+      "qwen+sherpa-en-t0.90": {
+        "asr_checkpoint": {
+          "repo_id": "mlx-community/Qwen3-ASR-1.7B-8bit",
+          "revision": "a8379a2e2f9e313c9292cdf1af4055ab56d50d55",
+          "filename": "config.json"
+        },
+        "aligner_checkpoint": {
+          "repo_id": "mlx-community/Qwen3-ForcedAligner-0.6B-8bit",
+          "revision": "0e1a68e91d815300c7c9754b2a7639378b23db15",
+          "filename": "config.json"
+        }
+      },
+      "whisper+sherpa-en-t0.90": {
+        "asr_checkpoint": {
+          "repo_id": "mlx-community/whisper-large-v3-turbo",
+          "revision": "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb",
+          "filename": "config.json"
+        }
+      },
+      "sherpa-en-t0.90": {
+        "segmentation_checkpoint": {
+          "repo_id": "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
+          "revision": "9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
+          "filename": "model.onnx"
+        },
+        "embedding_checkpoint": {
+          "repo_id": "csukuangfj/speaker-embedding-models",
+          "revision": "a8055d6daef723a6a4ecf4de233708575bf4994f",
+          "filename": "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+        }
+      }
+    }
+  }
+}
