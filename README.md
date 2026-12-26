@@ -50,8 +50,8 @@ For MLX startup, use `ENGINE_TYPE=mlx` in the launch command instead.
 
 ## License
 
-This checkout has no project-wide license declaration. Check the terms for
-each upstream runtime, model and dataset separately.
+[MIT](LICENSE) © 2026 austery. Third-party runtimes, model weights and
+datasets retain their own licenses.
 
 ## Project Role
 
@@ -334,6 +334,10 @@ inference. Review [fixture requirements](tests/fixtures/README.md) and the
 Mac with the required weights, voices and time budget.
 
 ### Benchmark
+
+See [historical results and gaps](BENCHMARKS.md) for meeting and interview
+accuracy, inference cost on Apple Silicon and the limits of each comparison.
+The commands below measure the running HTTP gateway.
 
 Use an idle, dedicated gateway from Quick Start. Supply your own
 [local speech sample](benchmarks/samples/README.md). For a single request with the current selection, run
