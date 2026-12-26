@@ -1,4 +1,4 @@
-# Local ASR Service (Mac Silicon)
+# Local ASR Service (Apple Silicon)
 
 Local speech runtime gateway optimized for Apple Silicon (M-series).
 It exposes an OpenAI Whisper-compatible HTTP API on port **50700** for local
@@ -9,6 +9,49 @@ interactive work. A 10-20 second stall from a remote provider can break flow for
 dictation and block downstream batch pipelines. This service keeps a local,
 high-quality fallback available for tools that already know how to call an
 OpenAI-compatible transcription endpoint.
+
+[Model capabilities](MODELS.md) · [Testing](#testing) · [Benchmark](#benchmark) · [License](#license)
+
+## Quick Start
+
+Use an Apple Silicon Mac, Python 3.11 or 3.12, and uv. From a fresh checkout
+with port 50700 free, run the following in the repository root. Install FFmpeg
+for compressed media and duration probing with `ffprobe`.
+
+```bash
+uv sync --locked --dev --python 3.11
+HOST=127.0.0.1 ENGINE_TYPE=funasr uv run --locked python -m src.main
+```
+
+Keep the unauthenticated API on loopback. In another terminal, check the HTTP
+service and the selected model without submitting audio.
+
+```bash
+curl -fsS http://127.0.0.1:50700/health
+curl -fsS http://127.0.0.1:50700/v1/models/current
+```
+
+Expect `"status":"healthy"` and model metadata. The worker starts lazily.
+These probes can succeed with no weights in memory, including after idle exit.
+If the connection fails, check the server log and configured host and port.
+
+For an end-to-end check, use a short Mandarin recording you control. The first
+request may download weights and take longer. This selects the local Paraformer
+model and can switch the worker on a running instance.
+
+```bash
+curl --fail-with-body -sS http://127.0.0.1:50700/v1/audio/transcriptions \
+  -F 'model=paraformer' -F 'file=@speech.wav;type=audio/wav' -F 'output_format=txt'
+```
+
+Check that the returned words match the recording. If they are empty or wrong,
+check the input, language and worker logs before timing the model.
+For MLX startup, use `ENGINE_TYPE=mlx` in the launch command instead.
+
+## License
+
+This checkout has no project-wide license declaration. Check the terms for
+each upstream runtime, model and dataset separately.
 
 ## Project Role
 
@@ -100,23 +143,6 @@ they fit an existing runtime contract. New engines are only needed for new
 runtime APIs, not for every new model release.
 
 See [MODELS.md](./MODELS.md) for model selection and [CHANGELOG.md](./CHANGELOG.md) for delivered changes.
-
----
-
-## Quick Start
-
-```bash
-# Install dependencies
-uv sync --prerelease=allow
-
-# Start with FunASR engine (default — Paraformer, supports diarization)
-uv run python -m src.main
-
-# Start with MLX engine
-ENGINE_TYPE=mlx uv run python -m src.main
-```
-
-First launch downloads the model automatically (~1-2GB, may take a few minutes).
 
 ---
 
@@ -224,7 +250,7 @@ The repository retains the experiment and evaluation records.
 
 ```bash
 curl http://localhost:50700/v1/models | jq          # all registered models
-curl http://localhost:50700/v1/models/current | jq  # currently loaded model + capabilities
+curl http://localhost:50700/v1/models/current | jq  # selected model + capabilities
 ```
 
 ### Interactive docs
@@ -288,24 +314,57 @@ Set `ALLOWED_ORIGINS=*` to accept any valid origin, including `null`.
 
 ## Testing
 
-```bash
-uv run python -m pytest                  # all tests
-uv run python -m pytest tests/unit       # unit (mocked)
-uv run python -m pytest tests/integration
-uv run python -m pytest tests/e2e        # real model, slow
+After the development sync above, run the [CI checks](.github/workflows/ci.yml)
+from the repository root. No running gateway or model weights are needed.
+The HTTP tests use a fake transcription service. Reliability tests include
+real child processes.
 
-# Code quality
-uv run mypy src/
-uv run ruff check src/
+```bash
+uv run ruff check .
+uv run tach check
+uv run mypy src
+uv run python scripts/check_doc_links.py
+uv run pytest tests/unit tests/reliability/test_worker_session_process.py tests/integration tests/reliability/test_concurrency.py
 ```
+
+For a focused HTTP check, run `uv run pytest tests/integration/test_api.py`.
+Both `uv run pytest tests/e2e` and unfiltered `uv run pytest` include real
+inference. Review [fixture requirements](tests/fixtures/README.md) and the
+[test inventory](docs/agents/test-inventory.md) before running on an isolated
+Mac with the required weights, voices and time budget.
 
 ### Benchmark
 
+Use an idle, dedicated gateway from Quick Start. Supply your own
+[local speech sample](benchmarks/samples/README.md). For a single request with the current selection, run
+`uv run python benchmarks/run.py --file speech.wav`. With no file argument,
+the runner picks the first local sample by name. Use `--all` for every sample.
+
+The comparison below
+submits the same file twice per alias, switches models and may download weights.
+Comparison mode uses only the first file even with multiple inputs.
+
 ```bash
-uv run python benchmarks/run.py                       # first local sample by name
-uv run python benchmarks/run.py --file path/to.wav    # specific file
-uv run python benchmarks/run.py --all --save          # all local samples, save JSON
+shasum -a 256 speech.wav uv.lock
+uv run python benchmarks/run.py --file speech.wav --models paraformer qwen3-asr --save
 ```
+
+- Inspect each row for errors. The first request includes transcription and any
+  startup or switch. The second provides `elapsed_s`. Both measure client HTTP
+  time including file handling, queueing and response transfer, even where the
+  CLI prints “inference only”. The difference is a noisy estimate of overhead.
+- RTF is elapsed seconds divided by audio seconds. For example, 2 seconds for
+  10 seconds of audio gives 0.20 (5× real time). Reject invalid durations.
+  For a warm median, repeat the same comparison three times and report the
+  three second-pass values per model alongside failures.
+- JSON goes to `~/asr-bench-runs/results/` or `$ASR_BENCH_ROOT/results/`
+  outside Git worktrees. Keep raw output private. It includes filenames and
+  transcript previews.
+- Report commit, lock and input hashes, chip, RAM, macOS, Python, model
+  revisions, audio duration, language and run order. For accuracy, use a
+  checked reference transcript and document normalization before reporting
+  character or word error rates. See the [benchmark playbook](docs/agents/benchmark-playbook.md)
+  and [historical English evaluation](docs/plans/2026-12-02-longform-english-benchmark-results.md).
 
 ---
 
