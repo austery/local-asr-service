@@ -137,3 +137,44 @@ invitation, the 25:16 speaker change and the order of a currency correction
 around 12:42 in a second interview. Include new annotated interruptions.
 Report omissions and incorrect owners alongside pooled errors and cost.
 Correct headcount alone did not establish correct attribution.
+
+## Input fingerprints and scoring
+
+These SHA-256 values identify the complete mono 16 kHz PCM16 WAV files
+including headers and the prepared meeting reference JSON files. Use
+channel zero of the eight-channel AliMeeting far-field recordings.
+Interview IDs are study-local, with V5 denoting the 51-minute interview.
+The hashes permit input verification for holders of the same files.
+This report does not distribute the corpus or the private evaluation harness.
+
+```text
+ID          WAV SHA-256
+R8009_M8018 257d92806998e591328dc8a87278908249bb8ffa0a1acabdc27f160a2565aa4e
+R8008_M8013 303e73615378469b9a35c7ca7fd32d9f6c42f5afec6dc163e79789b4d315b4a1
+R8007_M8010 60c0decb4c942bf68e7ae6c058984f4f7c72beac878d9230be66eb19d0cad25a
+R8001_M8004 7312be8c5c34e2cfc5b53812010449023a8c5648565e1908080d481216710c9e
+R8003_M8001 95224cdef7bca327c9c113c4f2d3c38cbfd65f1c61e3aba3235ab399c1466341
+V3          0c9c87495e405a513b78aa084fba81a16d59978af0d02cc29f45fcb8ee229c6e
+V4          826ee43c6814783ea70aebd8b2c0e860859c4a090291f261498c6679c2cec69e
+V5          d5a91a90f31e6a687b825abd88048885c24d9d4b7b04e296236cab8348a03f90
+
+ID          Reference SHA-256
+R8009_M8018 c961cd9cc512d527c36a78928d8d926efe2a54d2f554692ebb12a3d9bea69d12
+R8008_M8013 174798c9ce4aee1d69019c14d7a45bcc62ca21d79ad17153e4b3a94901119e80
+R8007_M8010 d5f3d927cf6d3f34f837a63a9cc503acd4a8af5d374109f8ef9b61313940b6f4
+R8001_M8004 80cf90097e1a254425f1effa2fa9298133704eca488427b63525cc94e2e6d11e
+R8003_M8001 b4fabc57a5ddd1ac0ffcb9d68a908d9bfa8178c64b5a30808e323a1032ed1998
+
+Study files and SHA-256
+plan.md 803c7f3d06ccb4a164165f8aae0fde9f335a73a915ba73b18c1d404c5f5a83d1
+harness/graded.py afae693d5f20ac3a77f41ed0fa9bf8192b98612e946f0441991728453b421887
+harness/normalization.py 35e513d46c00557f3c5ca12c41e45999583524e1519940795479d995582c0410
+```
+
+The grader used RapidFuzz 3.14.6 for edit distance, SciPy 1.16.3 for
+speaker assignment and [score_turns](../benchmarks/diarization_metrics.py)
+at gateway revision `6ae8e293` for DER. The study flagged changes of at
+least 2% in normalized text, any increase in measured error, changed
+speaker counts, omissions, repetition, missing labels or timeline, mistaken
+attribution and growth of at least 25% in time or memory. A confirmed
+omission or identity error ruled out an unconditional switch.
