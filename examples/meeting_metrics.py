@@ -18,6 +18,7 @@ from benchmarks.word_metrics import (
     word_error_rate,
 )
 from examples.corpus import CORPUS, Meeting, Segment
+from examples.gateway import TEXT_MODELS
 
 MARKUP = regex.compile(
     r"</?(?:[a-z][\w.-]*(?:\s+[^<>]*?)?\s*/?|\|[a-z_]+\|)>"
@@ -111,49 +112,71 @@ def mandarin_scores(
 
 
 def english_scores(
-    reference: dict[str, list[ReferenceWord]], text: str, segments: list[Segment]
+    reference: dict[str, list[ReferenceWord]], text: str, segments: list[Segment] | None
 ) -> dict[str, object]:
     streams: dict[str | None, list[str]] = defaultdict(list)
-    for row in segments:
+    for row in segments or []:
         streams[row.speaker].append(row.text)
     metrics: dict[str, object] = {}
     for mode in NORMALIZATIONS:
         wer = word_error_rate(reference, text, mode)
-        cpwer = concatenated_minimum_permutation_wer(reference, streams, mode)
-        if wer.rate is None or cpwer.rate is None:
+        if wer.rate is None:
             raise ValueError("No reference words.")
-        metrics[mode] = {
-            "reference_words": wer.reference_words,
-            "wer": wer.rate,
-            "cpwer": cpwer.rate,
-        }
-    last_word = max(word.end for words in reference.values() for word in words)
-    metrics["reference_tail_gap_s"] = last_word - max(s.end for s in segments)
+        errors = {"reference_words": wer.reference_words, "wer": wer.rate}
+        if segments is not None:
+            cpwer = concatenated_minimum_permutation_wer(reference, streams, mode)
+            if cpwer.rate is None:
+                raise ValueError("No reference words.")
+            errors["cpwer"] = cpwer.rate
+        metrics[mode] = errors
+    if segments is not None:
+        last_word = max(word.end for words in reference.values() for word in words)
+        metrics["reference_tail_gap_s"] = last_word - max(s.end for s in segments)
     return metrics
 
 
-def score(meeting: Meeting, response: dict[str, object]) -> dict[str, object]:
-    rows = read_segments(response.get("segments"), meeting.duration)
-    text = response.get("text")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("Missing transcript.")
+def _text_scores(meeting: Meeting, text: str) -> dict[str, object]:
+    if isinstance(meeting.reference, dict):
+        return english_scores(meeting.reference, text, None)
+    ref, hyp = _sequence(meeting.reference), characters(text)
+    if not ref or not hyp:
+        raise ValueError("No scorable characters.")
+    return {"reference_characters": len(ref), "cer": Levenshtein.distance(ref, hyp) / len(ref)}
+
+
+def _speaker_scores(meeting: Meeting, text: str, rows: list[Segment]) -> dict[str, object]:
     ref = meeting.reference
     if isinstance(ref, list):
         if characters(text) != characters("".join(s.text for s in rows)):
             raise ValueError("Transcript differs from timed Mandarin segments.")
         metrics = mandarin_scores(ref, rows, meeting.duration)
-        if metrics["reference_characters"] != CORPUS["alimeeting"][meeting.name]["characters"]:
-            raise ValueError("Unexpected reference character count.")
     else:
         if normalize_words(text) != normalize_words(" ".join(s.text for s in rows)):
             raise ValueError("Transcript differs from timed English segments.")
         metrics = english_scores(ref, text, rows)
+    return {"speaker_count": len({s.speaker for s in rows}), **metrics}
+
+
+def score(meeting: Meeting, response: dict[str, object]) -> dict[str, object]:
+    text = response.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Missing transcript.")
+    model = response.get("model")
+    if isinstance(model, str) and model in TEXT_MODELS:
+        metrics = _text_scores(meeting, text)
+    else:
+        rows = read_segments(response.get("segments"), meeting.duration)
+        metrics = _speaker_scores(meeting, text, rows)
+    if (
+        isinstance(meeting.reference, list)
+        and metrics["reference_characters"] != CORPUS["alimeeting"][meeting.name]["characters"]
+    ):
+        raise ValueError("Unexpected reference character count.")
     # Preserve a word separator when an exact third repetition ends the file.
     loop = REPEAT.search(" ".join(text.split()) + " ")
     return {
         "input_sha256": meeting.sha256,
         "duration_s": meeting.duration,
-        "speaker_count": len({s.speaker for s in rows}),
         "repetition_screen": f"yes ({len(loop[1])} chars)" if loop else "no",
         **metrics,
     }

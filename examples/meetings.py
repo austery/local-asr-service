@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 from examples.corpus import CORPUS, Meeting, alimeeting, ami
-from examples.gateway import gateway, private_run, transcribe
+from examples.gateway import LOCAL_MODELS, choose_model, gateway, private_run, transcribe
 from examples.meeting_metrics import score
 
 
@@ -25,6 +25,10 @@ def load_meetings(corpus: str, root: Path, name: str | None) -> list[Meeting]:
     return [loader(root, key) for key in ([name] if name else keys)]
 
 
+def _language(meeting: Meeting) -> str:
+    return "zh" if isinstance(meeting.reference, list) else "en"
+
+
 def read_saved(meeting: Meeting, folder: Path) -> dict[str, object]:
     saved = json.loads((folder / f"{meeting.name}.json").read_text(encoding="utf-8"))
     if not isinstance(saved, dict) or saved.get("input_sha256") != meeting.sha256:
@@ -35,25 +39,26 @@ def read_saved(meeting: Meeting, folder: Path) -> dict[str, object]:
     model = response.get("model")
     if not isinstance(model, str) or not model.strip():
         raise ValueError("Missing saved model identity.")
+    choose_model(_language(meeting), model)
     return {"model": model, **score(meeting, response)}
 
 
-async def measure(meetings: list[Meeting], port: int) -> dict[str, object]:
-    if any(m.duration > 30 * 60 and isinstance(m.reference, dict) for m in meetings):
+async def measure(
+    meetings: list[Meeting], port: int, *, model: str | None = None
+) -> dict[str, object]:
+    requests = [(m, choose_model(_language(m), model)) for m in meetings]
+    if any(m.duration > 30 * 60 and alias == "moss-transcribe-diarize" for m, alias in requests):
         raise ValueError("The HTTP MOSS limit is 30 minutes. Select --meeting ES2004a.")
     results: dict[str, object] = {}
     async with gateway(port) as client:
         output = private_run("meetings-")
         print(f"Private responses: {output}", flush=True)
-        for meeting in meetings:
-            model, language = (
-                ("paraformer", "zh")
-                if isinstance(meeting.reference, list)
-                else ("moss-transcribe-diarize", "en")
-            )
+        for meeting, alias in requests:
             start = time.perf_counter()
             try:
-                body = await transcribe(client, meeting.audio, model, language, "verbose_json")
+                body = await transcribe(
+                    client, meeting.audio, alias, _language(meeting), "verbose_json"
+                )
                 elapsed = time.perf_counter() - start
                 response = json.loads(body)
                 saved = {"input_sha256": meeting.sha256, "response": response}
@@ -61,13 +66,13 @@ async def measure(meetings: list[Meeting], port: int) -> dict[str, object]:
                     json.dumps(saved, ensure_ascii=False, allow_nan=False), encoding="utf-8"
                 )
                 results[meeting.name] = {
-                    "model": model,
+                    "model": alias,
                     "http_s": elapsed,
                     "http_rtf": elapsed / meeting.duration,
                     **score(meeting, response),
                 }
             except (httpx.HTTPError, OSError, ValueError) as exc:
-                results[meeting.name] = {"model": model, "failed": type(exc).__name__}
+                results[meeting.name] = {"model": alias, "failed": type(exc).__name__}
                 raise
             finally:
                 (output / "summary.json").write_text(
@@ -81,15 +86,18 @@ def main() -> None:
     parser.add_argument("corpus", choices=["alimeeting", "ami"])
     parser.add_argument("root", type=Path, help="See docs/reproduce.md for the corpus layout")
     parser.add_argument("--meeting", help="Only check one meeting ID")
+    parser.add_argument("--model", choices=sorted(LOCAL_MODELS), help="Local alias for --port")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--port", type=int, help="Send to a dedicated test gateway on loopback")
     mode.add_argument("--saved", type=Path, help="Rescore private response files offline")
     args = parser.parse_args()
+    if args.model and args.port is None:
+        parser.error("--model requires --port. Saved responses already contain the model name.")
     try:
         meetings = load_meetings(args.corpus, args.root, args.meeting)
         results: dict[str, object]
         if args.port is not None:
-            results = asyncio.run(measure(meetings, args.port))
+            results = asyncio.run(measure(meetings, args.port, model=args.model))
         elif args.saved:
             results = {m.name: read_saved(m, args.saved) for m in meetings}
         else:

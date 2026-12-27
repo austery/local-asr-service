@@ -13,7 +13,18 @@ from benchmarks.evidence import evidence_root, prepare_evidence_directory
 
 DEFAULT_SERVICE_PORT = 50700
 MAX_PORT = 65535
-LOCAL_MODELS = frozenset({"paraformer", "qwen3-asr", "moss-transcribe-diarize"})
+TEXT_MODELS = frozenset({"qwen3-asr", "cohere-transcribe-2b"})
+SPEAKER_MODELS = {"zh": "paraformer", "en": "moss-transcribe-diarize"}
+LOCAL_MODELS = TEXT_MODELS.union(SPEAKER_MODELS.values())
+
+
+def choose_model(language: str, model: str | None) -> str:
+    default = SPEAKER_MODELS[language]
+    if model is None:
+        return default
+    if model == default or model in TEXT_MODELS:
+        return model
+    raise ValueError(f"Choose {default}, qwen3-asr or cohere-transcribe-2b for {language}.")
 
 
 def private_run(prefix: str) -> Path:

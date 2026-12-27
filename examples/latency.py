@@ -17,7 +17,7 @@ import psutil
 
 from examples.corpus import alimeeting, ami
 from examples.demo import SCRIPTS, synthesize
-from examples.gateway import LOCAL_MODELS, gateway, instance_url, transcribe
+from examples.gateway import LOCAL_MODELS, choose_model, gateway, instance_url, transcribe
 from examples.meeting_metrics import segment_bounds
 
 INTERVAL_S = 0.25
@@ -25,10 +25,7 @@ SAMPLES = {"zh": "zh", "en": "en", "R8009_M8018": "zh", "ES2004a": "en"}
 
 
 def sample_audio(sample: str, model: str, root: Path | None) -> tuple[bytes, float]:
-    if model not in LOCAL_MODELS or (
-        model != "qwen3-asr" and (model == "paraformer") != (SAMPLES[sample] == "zh")
-    ):
-        raise ValueError("Choose Paraformer for Mandarin, MOSS for English or Qwen for either.")
+    choose_model(SAMPLES[sample], model)
     if sample in SCRIPTS:
         if root is not None:
             raise ValueError("Only a meeting sample takes --root.")
