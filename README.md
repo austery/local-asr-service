@@ -14,15 +14,21 @@ You need an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), Git and
 **Python 3.12.x**. See [upgrading safely](docs/operations.md#upgrading-to-python-312)
 if you already run the service.
 Use a fresh directory and a free port. Local transcription needs no API key.
-First use can download gigabytes of weights from ModelScope or Hugging Face.
-On a slower connection, [download the demo models first](docs/operations.md#download-the-demo-models)
-after `uv sync`. The worker has a 120-second startup timeout.
 
 ```sh
 git clone https://github.com/austery/local-asr-service.git
 cd local-asr-service
 uv sync --locked --dev
 uv run --locked python -V
+```
+
+For the bilingual demo, the five main weight files alone totaled **4.29 GiB**.
+With an empty cache, we recommend [downloading the demo models first](docs/operations.md#download-the-demo-models).
+The worker waits up to 120 seconds for startup, including any downloads.
+
+### Start the server
+
+```sh
 HOST=127.0.0.1 PORT=50701 uv run --locked python -m src.main
 ```
 

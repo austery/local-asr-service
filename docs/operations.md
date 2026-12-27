@@ -34,7 +34,9 @@ for [model loading](../src/workers/model_worker.py). That includes first-use
 downloads. On a slow connection, download the files before starting the
 gateway. Use the same account and cache locations as the server. Run these
 commands from a fresh checkout after `uv sync --locked --dev`.
-The files occupy several gigabytes. Run only the section you need.
+The five main weight files totaled 4,608,335,909 bytes (4.29 GiB) in our
+test. Allow additional space for supporting files, temporary downloads
+and Python packages. Run only the section you need.
 
 For Mandarin, Paraformer uses four ModelScope components. The `master`
 revision can move. Compare local files with the
@@ -61,7 +63,14 @@ uv run --locked hf download mlx-community/Qwen3-ASR-1.7B-8bit \
   --revision a8379a2e2f9e313c9292cdf1af4055ab56d50d55 --max-workers 1
 ```
 
-Check each download before returning to the [quick start](../README.md#quick-start).
+On our first install, the Mandarin recognizer was still downloading after
+20 minutes. If a download stops, keep the partial files and rerun the same
+command with the same cache. We resumed the transfer and verified all
+five weights against the [benchmark digests](benchmarks/http.json).
+Separate fresh Mandarin and English test instances each returned JSON,
+text and SRT. Transfer times depend on the network.
+
+Check each download, then [start the server](../README.md#start-the-server).
 These commands cache files only. The first request still loads a model into
 memory. Model libraries may contact the registries to check cached files.
 
