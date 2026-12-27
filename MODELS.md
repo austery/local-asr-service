@@ -173,23 +173,10 @@ versions and timing methods.
 
 ### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
 
-This experiment compared the former Apple Speech HTTP entry with Paraformer and
-Qwen3-ASR. This historical example omits the private path and process ID
-and adds a loopback proxy exception. It requires an older build that still
-exposed the retired entry.
-
-```bash
-no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 \
-uv run python benchmarks/phase3_evaluation.py \
-  --file "$LOCAL_RECORDING" \
-  --language zh-CN \
-  --models apple-speech paraformer \
-  --base-url http://127.0.0.1:50700 \
-  --server-pid "$ISOLATED_SERVER_PID" \
-  --timeout 7200 \
-  --srt-probe \
-  --save
-```
+This historical probe compared Apple Speech, Paraformer and Qwen3-ASR
+on a private recording. It measured process-tree RSS and checked SRT cues.
+The Apple Speech HTTP entry has since retired. For a current comparison,
+use the [dedicated test instance](docs/reproduce.md#measure-a-running-instance).
 
 `qwen3-asr` was rerun with `language=zh` because the live service still had the
 pre-fix Qwen3 locale alias bug where `zh-CN` was not normalized to `Chinese`.

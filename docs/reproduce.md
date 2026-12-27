@@ -263,8 +263,9 @@ Only 3.12.x is supported today. To investigate the same change, keep the
 two checkouts, frozen environments and caches separate. Use the
 [recorded model files](benchmarks/http.json). Leave serving instances alone.
 
-This was a separate local measurement. `examples.report` does not replay
-it. The harness used the [engine factory](../src/core/factory.py) with
+The local comparison harness is unpublished. The steps below describe
+its method. `examples.report` does not replay this measurement.
+The harness used the [engine factory](../src/core/factory.py) with
 [seed and synchronization settings](../scripts/upstream_ab.py) from the
 upstream checks. It called `transcribe_file` with explicit language and
 `output_format="json"`. Each process warmed up on its first input. Only

@@ -24,16 +24,45 @@ uv run --locked pytest tests/integration/test_api.py
 Confirm `Python 3.12.x` before starting the server on an unused loopback
 port. On an idle machine, try the [demo](../examples/README.md). Check
 transcripts, speaker labels and subtitles before switching a client.
-For rollback, keep the previous checkout, lock and environment together.
-Never run two model workers side by side on the same Mac.
+Keep the previous checkout, lock, interpreter and model cache together.
+For an operator-approved switch, first stop new submissions and let the
+old worker finish. Stop the old instance before starting the verified
+checkout. If that fails, stop the new instance and launch the previous
+one from its original directory with `.venv/bin/python -m src.main` and
+its previous environment settings. Check a short transcription before
+resuming submissions. Never run two model workers side by side.
+
+If the old environment is gone, use a separate checkout at the previous
+revision with its own `.python-version` and `uv.lock`. Run
+`uv sync --frozen --dev` in that directory and verify the interpreter
+and dependencies before starting any service. This needs disk space and
+either the cached packages or network access.
 
 ## Download the demo models
 
 The default worker [waits up to 120 seconds](../src/services/worker_session.py)
 for [model loading](../src/workers/model_worker.py). That includes first-use
 downloads. On a slow connection, download the files before starting the
-gateway. Use the same account and cache locations as the server. Run these
-commands from a fresh checkout after `uv sync --locked --dev`.
+test gateway. Run the download commands from a fresh checkout after
+`uv sync --locked --dev`.
+
+**Protect a running installation.** A new checkout and port still share
+the user's default model caches. If this Mac runs another gateway, use
+a separate account or set distinct cache directories in the shell that
+downloads the models and launches the test server. Keep them outside Git.
+Check existing overrides before downloading. For example, in a fresh shell
+with no other cache settings, choose an unused directory and run
+
+```sh
+export MODELSCOPE_CACHE="$HOME/asr-demo-cache/modelscope/hub"
+export HF_HOME="$HOME/asr-demo-cache/huggingface"
+export HF_HUB_CACHE="$HF_HOME/hub"
+```
+
+Keep those settings for the test server. Do not point these commands at
+a live installation's cache. A moving upstream revision can replace files
+the service uses on its next model load.
+
 The five main weight files totaled 4,608,335,909 bytes (4.29 GiB) in our
 test. Allow additional space for supporting files, temporary downloads
 and Python packages. Run only the section you need.

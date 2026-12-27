@@ -233,12 +233,15 @@ Other paths still marked **Unknown**:
   (`src/services/transcription.py`). The worker still handles
   `diarize` and `align` jobs (`src/workers/model_worker.py`). Whether an
   external caller enqueues those jobs remains unknown.
-- `examples/`. `demo_clean_tags.py` posts to the running service on port
-  50700; with a `model` field it would make the live service switch models and
-  can fail requests in flight. `demo_diarization.py` loads Paraformer and CAM++
-  in a second process beside the live service, against the single-process rule
-  in `AGENTS.md`, and can download models. Missing evidence: that a change or a
-  verification run targets an isolated instance with enough memory.
+- `examples/`. The retired `demo_clean_tags.py` exits without a request.
+  The HTTP clients use `gateway.py` to reject port 50700 and bypass environment
+  proxies. They send explicit models, which can switch a worker. An empty
+  queue does not establish exclusive use. `demo_diarization.py` loads
+  Paraformer and CAM++ directly and can download models or compete with a
+  running service. CI imports the example clients. `test_meeting_examples.py`
+  checks tables in `BENCHMARKS.md` against `examples/report.py` and the
+  inputs under `docs/benchmarks/`. Missing evidence for each run remains
+  whether it targets an isolated instance with enough memory.
 - `.github/dependabot.yml` and any path this table does not name.
 
 ## One-way effects in this repository

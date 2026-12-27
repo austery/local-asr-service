@@ -23,7 +23,9 @@ fake workers. Neither needs an ASR download, provider account or listening port.
 
 ## Run the checks
 
-From the repository root, run the CI selections with the checked-in lock.
+From the repository root, run the same checks and test selection as CI.
+These local commands add `--locked` so an outdated lock fails the check.
+CI runs `uv sync --dev` followed by `uv run` without that flag.
 
 ```sh
 uv run --locked ruff check .

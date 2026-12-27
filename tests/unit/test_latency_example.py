@@ -1,6 +1,7 @@
 """No sockets, live process inspection, voice commands or models."""
 
 import hashlib
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -111,7 +112,15 @@ async def test_latency_has_one_load_and_three_repeats(monkeypatch: pytest.Monkey
     monkeypatch.setattr(latency, "gateway", fake)
     monkeypatch.setattr(latency.psutil, "Process", lambda _: server)
     monkeypatch.setattr(latency, "worker", lambda _: resident if calls else None)
-    monkeypatch.setattr(latency, "sample_audio", lambda *_: (b"audio bytes", 20))
+
+    event_loop_thread = threading.current_thread()
+
+    def prepare_sample(name: str, model: str, root: Path | None) -> tuple[bytes, float]:
+        assert threading.current_thread() is not event_loop_thread
+        assert (name, model, root) == ("en", "qwen3-asr", None)
+        return b"audio bytes", 20
+
+    monkeypatch.setattr(latency, "sample_audio", prepare_sample)
     clock = MagicMock()
     clock.perf_counter.side_effect = (0, 11, 12, 15, 16, 20, 21, 23)
     monkeypatch.setattr(latency, "time", clock)

@@ -73,7 +73,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_cif_timestamps.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
-| `tests/unit/test_latency_example.py` | CI unit. Simulates the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
+| `tests/unit/test_latency_example.py` | CI unit. Checks audio preparation off the event loop, the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
 | `tests/unit/test_local_examples.py` | CI unit. Uses fake speech and HTTP responses to check loopback, private output, model selection and subtitle export. |
 | `tests/unit/test_longform_offline_tools.py` | CI unit |
 | `tests/unit/test_longform_word_scoring.py` | CI unit |

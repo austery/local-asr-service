@@ -5,6 +5,9 @@ or export subtitles through a single HTTP endpoint. Choose a model per request.
 The gateway queues local work and unloads the model after a minute of inactivity
 so other applications can use the memory.
 
+This is a local, single-operator gateway. Run your own instance on
+loopback. The project provides no hosted endpoint or user accounts.
+
 [Try the demo](examples/README.md) · [Choose a model](MODELS.md) · [API](docs/api.md) · [Benchmarks](BENCHMARKS.md) · [Contribute](CONTRIBUTING.md)
 
 ## Quick start
@@ -14,6 +17,8 @@ You need an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), Git and
 **Python 3.12.x**. See [upgrading safely](docs/operations.md#upgrading-to-python-312)
 if you already run the service.
 Use a fresh directory and a free port. Local transcription needs no API key.
+If this Mac already serves requests, keep its environment and
+[model caches](docs/operations.md#download-the-demo-models) separate.
 
 ```sh
 git clone https://github.com/austery/local-asr-service.git

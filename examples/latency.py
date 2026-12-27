@@ -108,7 +108,7 @@ async def measure(
         raise ValueError("Use a positive server PID.")
     server = psutil.Process(server_pid)
     check_server(server, port)
-    audio, duration = sample_audio(sample, model, root)
+    audio, duration = await asyncio.to_thread(sample_audio, sample, model, root)
     times: list[float] = []
     timestamps: list[str] = []
     probe = Probe(server)
