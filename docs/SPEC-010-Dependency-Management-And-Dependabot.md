@@ -128,7 +128,7 @@ The compatibility table records the 2026-03-16 baseline. See `uv.lock` for curre
 | MLX Framework ↔ MLX Audio | 0.30.4 ↔ 0.3.1 | ✅ Dependency chain | Yes |
 | FunASR ↔ PyTorch | 1.2.7 ↔ 2.9.1 | ✅ Indirect torch-complex | Yes |
 | Transformers (shared) | 4.46.x | ✅ Coordinated by uv.lock | Yes |
-| Python version | 3.12 | Development and CI target | Yes, 3.12.15 on macOS arm64 |
+| Python version | 3.11–3.12 | ✅ All supported | Yes |
 
 ### ⚠️ Constraints to Monitor
 

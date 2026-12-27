@@ -187,6 +187,12 @@ set `MODEL_IDLE_TIMEOUT_SEC=0` before launch to keep the worker resident.
 Check Activity Monitor for memory pressure, especially on long files. A
 Python process's RSS alone misses some device allocations.
 
+In a [separate test on six long recordings](2026-12-26-dots-scribe-mandarin.md#cost-and-limits),
+Paraformer reached **12.16 GiB** of sampled physical memory across the process
+tree on Python 3.11.14. That measure differs from the single worker's RSS
+below. Neither figure establishes a minimum memory requirement or an upper
+bound for other recordings.
+
 | Mac configuration | Guidance |
 | --- | --- |
 | 64 GiB M4 Pro | [Measured worker memory](../BENCHMARKS.md#http-latency) is available for short examples and two public meetings. These observations cover one worker at a time. |

@@ -34,12 +34,13 @@ HOST=127.0.0.1 PORT=50701 uv run --locked python -m src.main
 
 Leave the server running. In another terminal in the same checkout, check
 the server and try the demo. It generates short Mandarin and English speech
-on the Mac, exercises both local models and saves JSON, plain text and SRT
-in a new private directory. See [demo requirements](examples/README.md) for voices.
+on the Mac and exercises both local models. With `--english-srt`, it saves
+JSON, plain text and SRT for both languages in a new private directory.
+See [demo requirements](examples/README.md) for voices.
 
 ```sh
 curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/health
-uv run --locked python -m examples.demo --port 50701
+uv run --locked python -m examples.demo --port 50701 --english-srt
 ```
 
 `/health` reports HTTP availability. Only a transcription exercises the
