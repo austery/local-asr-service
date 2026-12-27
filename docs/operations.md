@@ -193,6 +193,11 @@ tree on Python 3.11.14. That measure differs from the single worker's RSS
 below. Neither figure establishes a minimum memory requirement or an upper
 bound for other recordings.
 
+In a [Qwen test on a 17.5-minute English meeting](../BENCHMARKS.md#python-311-and-312-compared),
+MLX reported a peak allocation of **11.56 GiB** while process RSS peaked at
+about 4.1 GiB. These figures overlap. Check memory pressure even when RSS
+looks low.
+
 | Mac configuration | Guidance |
 | --- | --- |
 | 64 GiB M4 Pro | [Measured worker memory](../BENCHMARKS.md#http-latency) is available for short examples and two public meetings. These observations cover one worker at a time. |

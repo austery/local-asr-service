@@ -250,6 +250,29 @@ resident memory (RSS) overlap and should never be added.
 | Whisper | 80 | 0.03 | 3.7 | 3.2 |
 | Sherpa | 336 | 0.14 | — | 0.9 |
 
+## Python 3.11 and 3.12 compared
+
+We compared the engines directly on one M4 Pro with the same weight files
+and 130 matching package versions. Of 33 planned pairs, **31 had results
+on both interpreters**. These included 7 Paraformer, 9 Qwen, 4 MOSS and
+11 Cohere pairs. All 31 returned identical JSON values, including text,
+segment times and any speaker labels or word timings. The inputs overlap.
+Identical transcripts can contain the same errors.
+
+The first Qwen English process on each interpreter hit the test's **8 GiB
+MLX allocation limit**. Two pairs lacked a result on at least one side.
+The gateway itself does not impose this cap. In a separate check with a
+16 GiB limit, both pairs completed with identical results across versions.
+Peak MLX allocation reached **11.56 GiB** on the full ES2004a meeting on
+both interpreters. Peak process RSS in that check was only 4.10–4.11 GiB.
+These measurements overlap. Never add them together.
+
+Paraformer returned one speaker label on a single-speaker minute and two
+on the same audio with three seconds of leading silence, on both versions.
+The inputs came at different points in the request sequence, so this check
+cannot isolate the cause. See the [comparison method](docs/reproduce.md#interpreter-comparison)
+for the fixtures, repeat counts and limitations.
+
 ## Evidence with narrower uses
 
 | Record | What it supports | Limit |

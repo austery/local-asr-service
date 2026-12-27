@@ -255,6 +255,47 @@ entries in all segments, `len(result.unaligned_words)` and whether
 [the adapter](../src/adapters/cohere_output.py). The HTTP response alone
 cannot reproduce those two upstream fields. Keep text and audio private.
 
+## Interpreter comparison
+
+The [compatibility check](../BENCHMARKS.md#python-311-and-312-compared)
+compared Python 3.11.14 at `0a8ea54` with Python 3.12.15 at `945d491`.
+Only 3.12.x is supported today. To investigate the same change, keep the
+two checkouts, frozen environments and caches separate. Use the
+[recorded model files](benchmarks/http.json). Leave serving instances alone.
+
+This was a separate local measurement. `examples.report` does not replay
+it. The harness used the [engine factory](../src/core/factory.py) with
+[seed and synchronization settings](../scripts/upstream_ab.py) from the
+upstream checks. It called `transcribe_file` with explicit language and
+`output_format="json"`. Each process warmed up on its first input. Only
+one ran at a time. The starting interpreter alternated between repeats.
+We checked four models on one M4 Pro with 64 GiB. No release threshold
+was applied.
+
+- **Mandarin.** Run Qwen, Paraformer and Cohere on the
+  [five registered WAVs](agents/upstream-ab-clips.json) in file order.
+  The clips cover two source recordings. The audio is private, so others
+  can reproduce the procedure with substitutes but cannot verify identical
+  output on those exact files.
+- **English.** Run MOSS, Qwen and Cohere on the first 180 seconds of
+  [ES2004a](#english--ami), then the whole meeting. Both inputs use the
+  same 16 kHz mono PCM. Use the first 2,880,000 frames for the excerpt.
+- **Repeats.** Run the first input in each group twice more with fresh
+  processes and matching warm-ups. This gives 18 pairs on six short
+  controls and 15 additional pairs. Compare parsed JSON, keeping missing
+  results separate. The test initially capped MLX at 8 GiB per process. The
+  separate Qwen memory check used one pass per interpreter at 16 GiB.
+  The 9 GiB process RSS limit stayed the same. RSS and MLX allocations
+  overlap. Never add them together.
+
+A preliminary monitor error left no usable pairs. The recorded series used
+fresh exports. After the first Qwen English stop, the remaining processes
+ran under the original limits. The 3.11 monitor recorded 8.58 GiB
+on the full meeting when it stopped. For 3.12, the monitor retained the
+exit code but no exact peak or per-input result for that process. Cache
+state differed after resuming, so these runs do not measure a startup
+speed change.
+
 ## Rescore without submitting audio
 
 Use the directory printed by a previous run. Match the corpus and meeting
