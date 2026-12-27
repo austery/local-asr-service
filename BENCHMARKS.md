@@ -195,6 +195,12 @@ interview even though the final segment ended 0.52 seconds before the end.
 These results do not test the Python 3.12 gateway. Paraformer remains the
 default. The gateway has no dots alias.
 
+The [Python 3.12 long-audio study](docs/2026-12-27-dots-scribe-python312.md)
+tested the upstream SDK on five complete Mandarin meetings and three
+interviews. Four meetings had matched Paraformer results. It separates
+fresh runs from tail experiments with reused prefixes and records the remaining
+omissions and speaker errors.
+
 ## Historical English results
 
 ### English meetings
