@@ -19,6 +19,12 @@ If a key has leaked, revoke it with its provider.
 - The API has **no authentication**. Keep `HOST=127.0.0.1`. Other local
   processes can still submit files or switch models. Origin checks apply to
   browser requests with an Origin header. A client can omit that header.
+- Check client proxy settings before uploading recordings. Even a request
+  addressed to `127.0.0.1` can send the entire file to an HTTP proxy.
+  Use `curl --noproxy 127.0.0.1` for that address. The Python clients in
+  [examples](examples/README.md) ignore environment proxies. For other
+  clients, including browsers, verify that loopback traffic goes directly
+  to the gateway.
 - Leave `ALLOW_CUSTOM_MODELS=false`. Registered model requests can still
   trigger large downloads. Check the selected weights and upstream terms
   before first use. Only use models and media you trust.

@@ -138,8 +138,7 @@ and `subtitle_check` in the [run data](docs/benchmarks/http.json).
 
 ## Mandarin meetings · December 26, 2026
 
-**Local draft pending publication approval.** This earlier, offline
-experiment used Python 3.11.14. Three held-out AliMeeting
+This earlier offline experiment used Python 3.11.14. Three held-out AliMeeting
 excerpts have human text and speaker annotations. Each starts at zero and
 ends in an annotation gap. Each system ran once per excerpt without a
 speaker-count hint. These are complete local pipelines on Apple Silicon.

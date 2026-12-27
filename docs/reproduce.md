@@ -50,8 +50,11 @@ end-to-end HTTP time directly with isolated inference time.
 
 For your own files, the [existing runner](../benchmarks/run.py) accepts a
 [local sample](../benchmarks/samples/README.md). Use a dedicated port explicitly.
+This runner honors environment proxies. The command below bypasses them
+for the loopback address.
 
 ```sh
+no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 \
 uv run --locked python benchmarks/run.py --base-url http://127.0.0.1:50701 \
   --file speech.wav --models paraformer qwen3-asr --save
 ```

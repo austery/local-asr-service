@@ -174,10 +174,12 @@ versions and timing methods.
 ### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
 
 This experiment compared the former Apple Speech HTTP entry with Paraformer and
-Qwen3-ASR. The command below shows the historical invocation with the private path and
-process ID omitted. It requires an older build that still exposed the retired entry.
+Qwen3-ASR. This historical example omits the private path and process ID
+and adds a loopback proxy exception. It requires an older build that still
+exposed the retired entry.
 
 ```bash
+no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 \
 uv run python benchmarks/phase3_evaluation.py \
   --file "$LOCAL_RECORDING" \
   --language zh-CN \

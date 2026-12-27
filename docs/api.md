@@ -8,9 +8,9 @@ open `/openapi.json` or use `/docs` in a browser.
 
 ```sh
 base=http://127.0.0.1:50701
-curl -fsS "$base/health"
-curl -fsS "$base/v1/models"
-curl -fsS "$base/v1/models/current"
+curl --noproxy 127.0.0.1 -fsS "$base/health"
+curl --noproxy 127.0.0.1 -fsS "$base/v1/models"
+curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 ```
 
 - `/health` returns `status`, startup `engine_type` and startup `model`.
@@ -42,7 +42,7 @@ configured startup model. Retired aliases are listed in [the model reference](..
 ### JSON with speaker turns
 
 ```sh
-curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
+curl --noproxy 127.0.0.1 --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
   -F 'file=@meeting.wav;type=audio/wav' -F model=paraformer \
   -F language=zh -F response_format=verbose_json
 ```
@@ -58,7 +58,7 @@ file only. Cohere segments carry `words` instead of `speaker`.
 `jq` and the local Qwen alias.
 
 ```sh
-curl -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
+curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
   -F 'file=@speech.wav;type=audio/wav' -F model=qwen3-asr \
   -F language=en -F response_format=text | jq -r .text
 ```
@@ -76,7 +76,7 @@ when subtitle export succeeds. Compare cue text with `verbose_json`.
 See the [Mandarin failure case](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ```sh
-curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
+curl --noproxy 127.0.0.1 --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
   -F 'file=@meeting.wav;type=audio/wav' -F model=paraformer \
   -F language=zh -F response_format=srt
 ```

@@ -168,7 +168,7 @@ for channel handling and other constraints.
 
 ```bash
 # Only after operator acceptance and enablement:
-curl http://127.0.0.1:50700/v1/audio/transcriptions \
+curl --noproxy 127.0.0.1 http://127.0.0.1:50700/v1/audio/transcriptions \
   -F file=@conversation.wav -F model=deepgram-nova-3-diarize \
   -F language=en -F response_format=verbose_json
 ```

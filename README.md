@@ -38,7 +38,7 @@ on the Mac, exercises both local models and saves JSON, plain text and SRT
 in a new private directory. See [demo requirements](examples/README.md) for voices.
 
 ```sh
-curl -fsS http://127.0.0.1:50701/health
+curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/health
 uv run --locked python -m examples.demo --port 50701
 ```
 
@@ -61,7 +61,7 @@ For a Mandarin conversation, replace `meeting.wav` with your own file.
 Look for `text` and timed `segments` with recording-local speaker labels.
 
 ```sh
-curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
+curl --noproxy 127.0.0.1 --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
   -F 'file=@meeting.wav;type=audio/wav' \
   -F model=paraformer -F language=zh -F response_format=verbose_json
 ```
@@ -104,9 +104,10 @@ or measure HTTP time on your own Mac using the generated demo.
 
 ## Running locally
 
-- Keep the unauthenticated service on loopback. Local files stay on the Mac
-  with the local models. Review [security and logging](SECURITY.md) before using
-  sensitive recordings.
+- Keep the unauthenticated service on loopback. Connect directly to
+  `127.0.0.1` and select a local model to keep audio on the Mac. The curl
+  examples bypass proxies for this address. Review [security and logging](SECURITY.md)
+  before using sensitive recordings.
 - The gateway runs one Uvicorn worker and one local inference subprocess at
   a time. It reuses upstream models and handles admission, process lifetime
   and response formatting. See [architecture](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md).
