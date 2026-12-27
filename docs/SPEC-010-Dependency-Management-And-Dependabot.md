@@ -4,7 +4,7 @@ title: Dependency Management and Dependabot Configuration Strategy
 status: 🟢 已实施，Phase 3 监控未完成 (Implemented; Phase 3 monitoring open)
 priority: P1 - Core Infrastructure
 creationDate: 2026-03-16
-lastUpdateDate: 2026-11-29
+lastUpdateDate: 2026-12-26
 owner: Copilot (AI-Assisted)
 relatedSpecs:
   - SPEC-001
@@ -46,7 +46,8 @@ Establish a centralized, version-constraint strategy for Python dependencies to 
 
 ### Constraints
 
-- **Python 3.11–3.12**: `requires-python = ">=3.11,<3.13"`
+- **Python 3.12 only**. Set `requires-python = ">=3.12,<3.13"`. CI and uv share
+  the [interpreter pin](../.python-version). Ruff and Mypy target the same version.
 - **Apple Silicon native**: Must support MLX (MPS Metal backend)
 - **macOS+Linux**: PyTorch also required for fallback/Linux deployments
 - **Subprocess architecture (SPEC-009)**: Model worker isolation increases criticality of stable dependencies
@@ -168,7 +169,7 @@ Use these inputs when reviewing the A/B evidence:
   voice activity detection (VAD) change split one speaker into two on the
   300-second clip. Later releases include that change. Listen to the affected
   ranges when the A/B flags a speaker-count change.
-  [Impact radius map](agents/impact-radius.md#dependencies)
+  [Impact radius map](agents/impact-radius.md#upstream-dependencies)
 - For [issue #88](https://github.com/austery/local-asr-service/issues/88),
   the 1.4.29 comparison validated the upstream CIF fix separately from the VAD
   changes. The local patch is retired, so its hardening items no longer apply.
@@ -241,6 +242,7 @@ dependencies = [
 | 2026-12-06 | Owner accepted FunASR 1.4.29 and resolved the runtime A/B REVIEW | Median Paraformer inference time was 1.10× on the 60 s clip and 1.02× on the 300 s clip. Peak RSS rose about 1%. The owner accepted the text and speaker-count changes, including 3 → 4 speakers on the 300 s clip and 2 → 3 on the 52-minute chunk. The upgrade retired the CIF patch. See the [upgrade evidence](2026-12-06-funasr-1429-upgrade.md). |
 | 2026-12-08 | mlx-audio 0.6.10 A/B passed; cold load explained | The owner approved the run. Only mlx-audio changed (0.6.8 to 0.6.10); mlx and mlx-metal stay at 0.32.5. Qwen text changed 0.00% on six inputs, RTF was 0.995–1.033× and RSS 1.009×. The tool reported REVIEW only for the first load in a fresh candidate environment (3.77 s to 25.35 s). Two new clean environments, alternated, loaded equally slowly the first time on 0.6.8 and 0.6.10 (about 28 s) and in about 4 s afterwards, so this is a one-time cost of a new environment, not a 0.6.10 regression. The tool no longer accepts the MOSS alias, so MOSS ran as a standalone comparison on the 180 s AMI excerpt: output was identical on both versions (27 segments, three speakers). 0.6.10 also adds Cohere Transcribe 2.0 support; no alias is added. |
 | 2026-12-18 | MLX runtime update accepted by candidate smoke | The owner approved a candidate-only real-audio smoke for this update. MLX-Audio 0.6.12, MLX 0.33.0 and MLX-Metal 0.33.0 passed on Paraformer, Cohere, Qwen3-ASR and MOSS. On the 60-second mixed-language clip, Cohere produced 11 WebVTT cues with normalized text matching the transcript. PyTorch stays at 2.13.0 because 2.16.0 removes `torch.jit.script`, which FunASR 1.4.29 uses when importing Paraformer. |
+| 2026-12-26 | Python 3.12.x only | The maintainer selected 3.12.x for installation, development, CI, Ruff and Mypy. The lock retains all package versions from the preceding runtime update. See the [interpreter comparison](../BENCHMARKS.md#python-311-and-312-compared) and [upgrade and rollback steps](operations.md#upgrading-to-python-312). |
 
 ## 10. Related
 

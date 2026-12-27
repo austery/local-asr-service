@@ -1,0 +1,4 @@
+meeting,input_sha256,normalized_text_characters,upstream_timed_entries,upstream_unaligned_entries,upstream_alignment_error,gateway_timed_entries,normalized_timed_characters,srt_cues,vtt_cues
+R8008_M8013,8e97ab8350fb0ea5c09dcc9a0914c864094a118b819a5bf585bc80082b91874b,1040,5,994,true,5,6,3,3
+R8009_M8018,29b24850f9f352049b6c35ac00144f021b3f1c82b699ea432c2bd1ce1df053ff,1373,1252,0,false,1252,1373,48,48
+R8007_M8010,bd29592293da667107b3ecfbf49f176875a3937e87bdd9d3a64b67bacbaeef5a,1544,1398,0,false,1398,1544,50,50

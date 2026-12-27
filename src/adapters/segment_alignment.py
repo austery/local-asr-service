@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, SupportsFloat, SupportsIndex, cast
 from src.core.diarization_port import SpeakerTurn
 
 if TYPE_CHECKING:
-    from typing_extensions import Buffer
+    from collections.abc import Buffer
 
 
 def _read_timestamp(segment: dict[str, object], field: str) -> float:

@@ -1,0 +1,60 @@
+{
+  "alimeeting": {
+    "R8009_M8018": {
+      "wav": "R8009_M8018_MS809.wav",
+      "source_sha256": "6534df2cdc7e208c043ef823befaf4cb9b80164fad577915ff7b9eef9ba22e70",
+      "grid_sha256": "be91df9d87f0f988ade6d1b2fdba82f4533a4e994fb22f8935f27b4bd7d0300e",
+      "frames": 4651360,
+      "input_sha256": "29b24850f9f352049b6c35ac00144f021b3f1c82b699ea432c2bd1ce1df053ff",
+      "speakers": 2,
+      "ref_speaker_s": 243.13,
+      "characters": 1447
+    },
+    "R8008_M8013": {
+      "wav": "R8008_M8013_MS807.wav",
+      "source_sha256": "aa22327ef996a60166fe2c4d8a7fa152be8dd5246e24fc38084e61208dbc5feb",
+      "grid_sha256": "b0f938c81b95728bd38f7aec655f6804ca4dcc3182bb0facb8d05a9a84293869",
+      "frames": 4749440,
+      "input_sha256": "8e97ab8350fb0ea5c09dcc9a0914c864094a118b819a5bf585bc80082b91874b",
+      "speakers": 3,
+      "ref_speaker_s": 257.89,
+      "characters": 1113
+    },
+    "R8007_M8010": {
+      "wav": "R8007_M8010_MS803.wav",
+      "source_sha256": "d92169f2c90dde2482ec6f794588a597870f2dff51a1f123e92bcf052a7ca9b2",
+      "grid_sha256": "0ab9ae505fd81a283e645ce9896610c57e34e747e5551144f98f0cbac0604e44",
+      "frames": 5035440,
+      "input_sha256": "bd29592293da667107b3ecfbf49f176875a3937e87bdd9d3a64b67bacbaeef5a",
+      "speakers": 4,
+      "ref_speaker_s": 368.04,
+      "characters": 2357
+    }
+  },
+  "ami": {
+    "ES2004a": {
+      "ref_words": {"no-fillers": 2467, "verbatim": 2578},
+      "input_sha256": "3e2560b19bee6952c7c7ce041b0f1ea8a7ea9468044c4eea79d2a2c67e24ab0f",
+      "rttm_sha256": "9869c6146c2fd9595403edb36c2caeda65c12ffa2c0af4ce48d6814b673fd5a9",
+      "annotations": {
+        "corpusResources/meetings.xml": "8ab6cdcf03ed863e839418f31c7380392397a2eed892d73b9bc1b438c7ec520a",
+        "words/ES2004a.A.words.xml": "3b91765c8985e7c2652f1004832c00840e88bad4c3213296192b9fd741d675cc",
+        "words/ES2004a.B.words.xml": "0e24646b84f2772bb3ca28e666df5f7ba48cde647589f7ae8f85e2724ff5cbc3",
+        "words/ES2004a.C.words.xml": "07c25c4831fdc91cdff736ebf27c1380d0a7ef98e9835e33b15d44797fed7fd1",
+        "words/ES2004a.D.words.xml": "e085188b2f4855808911934c309ba965c283e54371044c9086185f27913d44f8"
+      }
+    },
+    "ES2004b": {
+      "ref_words": {"no-fillers": 6393, "verbatim": 6679},
+      "input_sha256": "ad0cf07c42b1694ccf7bea8f1a37348d9cfab194787abc7d050b29ba56e365c8",
+      "rttm_sha256": "97a04fa14a37249b09581969939e5024324bbe3fc9c7a77e19976af41147ad7d",
+      "annotations": {
+        "corpusResources/meetings.xml": "8ab6cdcf03ed863e839418f31c7380392397a2eed892d73b9bc1b438c7ec520a",
+        "words/ES2004b.A.words.xml": "ad20241dea29b969b793efb75698bb074518e4a4c6328229833ca31e2ed569a1",
+        "words/ES2004b.B.words.xml": "7ad3102b35c57a9f8a9c8aa0b6ac76b84ab3703a5b54d492b26975d734cab3bb",
+        "words/ES2004b.C.words.xml": "b8fdfed824a4e09440c86f4b8e32af04b28b79c0ec9160310e985a4d960f91f8",
+        "words/ES2004b.D.words.xml": "67c2cd59f26df56727d814c3646f693178443e6fc85afee288209a69ea4ad777"
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@ and where guard removal has been tested.
 
 ## Test lanes
 
-GitHub Actions runs the `validate` job on `ubuntu-latest` with Python 3.11 and
+GitHub Actions runs the `validate` job on `ubuntu-latest` with [Python 3.12](../../.python-version) and
 ffmpeg on pushes to `main` and pull requests targeting any branch
 (`.github/workflows/ci.yml:3-23,32-36`). The pytest step selects by path
 (`.github/workflows/ci.yml:50-51`). Before it, the job runs Ruff, Tach, `uv run mypy src`
@@ -18,10 +18,10 @@ uv run pytest tests/unit tests/reliability/test_worker_session_process.py tests/
 
 | Lane | Selection and evidence | Who runs it and when |
 | --- | --- | --- |
-| **CI unit** | `tests/unit` in the workflow command. The local command is `uv run python -m pytest tests/unit` (`README.md:293-299`). Keep unit tests model-free and retain the documented minimum (`AGENTS.md`, Verification). | GitHub Actions on those events. The author runs it locally before requesting review. |
+| **CI unit** | `tests/unit` in the [workflow command](../../CONTRIBUTING.md#run-the-checks). The local command is `uv run python -m pytest tests/unit`. Keep unit tests model-free and retain the documented minimum (`AGENTS.md`, Verification). | GitHub Actions on those events. The author runs it locally before requesting review. |
 | **CI worker lifetime** | `tests/reliability/test_worker_session_process.py` in the workflow command. The local command is `uv run python -m pytest tests/reliability/test_worker_session_process.py`. Each case launches a probe with a fake worker and a 15-second outer watchdog (`tests/reliability/test_worker_session_process.py:9-22`, `tests/helpers/session_worker.py:1-13`). | GitHub Actions on those events. The author runs it for worker, shutdown, and process transport changes and when the offline test-only policy applies. |
 | **CI integration** | `tests/integration` and `tests/reliability/test_concurrency.py` in the workflow command. The local command is `uv run python -m pytest tests/integration tests/reliability/test_concurrency.py`. The HTTP tests use in-process clients and mock services or worker transports. The concurrency tests use the fake worker harness (`tests/integration/test_api.py:52-73`, `tests/integration/test_request_execution.py:33-101`, `tests/reliability/test_concurrency.py:9-51`). | GitHub Actions on those events. The author runs affected modules locally for HTTP, request admission, or concurrency changes. |
-| **Manual real-model** | `uv run python -m pytest tests/e2e` or `uv run python -m pytest -m e2e` (`README.md:293-299`, `pyproject.toml:126-130`). The workflow has no selector for these tests (`.github/workflows/ci.yml:50-51`). | The author runs applicable checks on an isolated model-capable host for model execution changes, using the acceptance scope in `AGENTS.md` and the impact radius map. The owner reviews the required real-run evidence. |
+| **Manual real-model** | `uv run python -m pytest tests/e2e` or `uv run python -m pytest -m e2e`. Check the [fixtures](../../tests/fixtures/README.md) and [test configuration](../../pyproject.toml). The workflow has no selector for these tests (`.github/workflows/ci.yml:50-51`). | The author runs applicable checks on an isolated model-capable host for model execution changes, using the acceptance scope in `AGENTS.md` and the impact radius map. The owner reviews the required real-run evidence. |
 | **Manual Swift** | `swift run --package-path apple-speech-worker apple-speech-worker-contract-tests` (`apple-speech-worker/Package.swift:7-16,24-27`, `docs/_archive/SPEC-014-Apple-SpeechAnalyzer-Integration.md:572`). The executable checks CLI contracts with a fake runtime and queries live framework capabilities (`apple-speech-worker/Sources/AppleSpeechWorkerContractTests/main.swift:15-30,64-74`). CI has no Swift step (`.github/workflows/ci.yml:16-51`). | The author runs it on macOS 26 or later for standalone Apple Speech CLI contract or runtime changes. A CI lane would require a compatible macOS runner with the Speech framework and approval for the workflow change. |
 
 Plain `uv run python -m pytest` discovers all Python lanes, including real-model
@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 53 modules, including 43 unit-test modules. The initial
+The suite has 59 modules, including 49 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -57,6 +57,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_architecture_fitness.py` | CI unit |
 | `tests/unit/test_audio_chunking.py` | CI unit |
 | `tests/unit/test_benchmark_plans.py` | CI unit. Validates the benchmark plan templates and suite registry. Exercises deliberately broken plans and sample entries without models. |
+| `tests/unit/test_benchmark_samples.py` | CI unit. Exercises local sample selection and the empty sample directory. |
 | `tests/unit/test_check_doc_links.py` | CI unit |
 | `tests/unit/test_cohere_engine.py` | CI unit with fake MLX inference |
 | `tests/unit/test_cohere_output.py` | CI unit, model-free output and timestamp fault injection |
@@ -72,8 +73,11 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_cif_timestamps.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
+| `tests/unit/test_latency_example.py` | CI unit. Checks audio preparation off the event loop, the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
+| `tests/unit/test_local_examples.py` | CI unit. Uses fake speech and HTTP responses to check loopback, private output, model selection and subtitle export. |
 | `tests/unit/test_longform_offline_tools.py` | CI unit |
 | `tests/unit/test_longform_word_scoring.py` | CI unit |
+| `tests/unit/test_meeting_examples.py` | CI unit. Checks reference digests, scoring, response replay, the MOSS duration limit and all six [benchmark tables](../../BENCHMARKS.md). |
 | `tests/unit/test_mlx_engine.py` | CI unit |
 | `tests/unit/test_mlx_output_cleanup.py` | CI unit |
 | `tests/unit/test_mlx_qwen_forced_aligner.py` | CI unit |
@@ -88,6 +92,8 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_security.py` | CI unit |
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
+| `tests/unit/test_text_meetings.py` | CI unit. Checks Qwen and Cohere text-only scoring, incompatible models and silent omissions in Cohere subtitles. |
+| `tests/unit/test_tracked_audio.py` | CI unit. Checks the Git index for tracked audio files. |
 | `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
@@ -111,7 +117,7 @@ separately from guard removal.
 | Guard and location | Protecting pytest nodes | Fault injection |
 | --- | --- | --- |
 | Import directions and cycle rejection (`tach.toml:13-38`, `.github/workflows/ci.yml:41-42`) | `tests/unit/test_architecture_fitness.py::test_tach_architecture_boundaries` | No |
-| Complexity, nesting, and suppression limits (`pyproject.toml:61-67,72-106`, `tests/unit/test_architecture_fitness.py:317-374`) | `tests/unit/test_architecture_fitness.py::test_src_functions_max_nesting_depth`, `tests/unit/test_architecture_fitness.py::test_ruff_complexity_suppression_allowlist`, `tests/unit/test_architecture_fitness.py::test_max_block_depth_elif_vs_else_if` | No |
+| Complexity, nesting, and suppression limits ([Ruff configuration](../../pyproject.toml) under `tool.ruff.lint`, including `mccabe`, `pylint` and `per-file-ignores`, and [architecture tests](../../tests/unit/test_architecture_fitness.py)) | `tests/unit/test_architecture_fitness.py::test_src_functions_max_nesting_depth`, `tests/unit/test_architecture_fitness.py::test_ruff_complexity_suppression_allowlist`, `tests/unit/test_architecture_fitness.py::test_max_block_depth_elif_vs_else_if` | No |
 | Documented aliases, registered defaults, gated experiments, and transcription-only gateway jobs (`tests/unit/test_architecture_fitness.py:137-295,416`, `src/services/transcription.py`) | `tests/unit/test_architecture_fitness.py::test_models_md_documents_all_aliases`, `tests/unit/test_architecture_fitness.py::test_config_defaults_do_not_point_to_pipeline_profiles`, `tests/unit/test_architecture_fitness.py::test_pipeline_profiles_declare_requestable_explicitly`, `tests/unit/test_architecture_fitness.py::test_engine_adapters_and_diarization_are_gated`, `tests/unit/test_architecture_fitness.py::test_gateway_only_submits_transcription_jobs` | Yes for default model membership (Paraformer and Qwen ID changes, [round 2 G4](#round-2)). No for the other rules. |
 | Retired Qwen–Sortformer profile and probe (`src/core/pipeline_registry.py:17-29`, `scripts/probe_qwen3_sortformer_longform.py:8-18`) | `tests/unit/test_pipeline_registry.py::test_should_reject_retired_qwen3_sortformer_profile`, `tests/unit/test_pipeline_registry.py::test_retired_probe_exits_before_reading_media_or_writing_output` | No |
 | Retired Apple Speech HTTP entry and startup ID (`src/core/model_registry.py`, `src/api/routes.py`, `src/main.py`) | `tests/integration/test_request_execution.py::test_retired_models_cannot_interrupt_in_flight_paraformer`, `tests/integration/test_model_api.py::test_retired_model_id_fails_startup_before_constructing_service` | No for Apple Speech in isolation. |
@@ -197,6 +203,25 @@ separately from guard removal.
 | Experiment process ownership and memory budget (`benchmarks/diarization_poc.py:78-121,131-140,166-228`) | `tests/unit/test_diarization_poc.py::test_production_inference_prevents_starting_a_model`, `tests/unit/test_diarization_poc.py::test_memory_reserve_drop_stops_only_owned_group_and_retains_diagnostics`, `tests/unit/test_diarization_poc.py::test_mlx_guard_terminates_owned_child_when_allocations_exceed_budget`, `tests/unit/test_diarization_poc.py::test_sigterm_reaps_detached_worker_even_during_spawn` | No |
 
 ## Evidence records
+
+### Public examples · December 26, 2026
+
+On `473a663`, 82 example tests passed on Python 3.12.15, then passed again
+after 46 isolated fault injections. Each injection changed one guard or
+calculation and caused the selected test to fail. All edits were confined to
+a temporary copy. The local `final-faults.log` records each mutation and
+test ID. These checks exercise the clients and reporting code with fakes.
+See the [gateway measurements](../../BENCHMARKS.md) for actual inference.
+
+| Example modules | Faults detected | Examples of tested failures |
+| --- | ---: | --- |
+| `gateway.py`, `demo.py` | 10 | Default service port accepted, queue check missing, wrong model accepted, requested English subtitles missing |
+| `latency.py` | 5 | Other server allowed, worker changed, first load counted as warm |
+| `corpus.py`, `meetings.py`, `meeting_metrics.py` | 12 | Input digest ignored, mid-turn cut allowed, MOSS duration cap relaxed, text-only output scored as diarized |
+| `report.py` | 12 | Invalid duration, wrong input, inconsistent reference count, incorrect median or RTF |
+| `subtitle_check.py` | 7 | Invalid cue counted, transcript compared only with timed words, changed repeat missed |
+
+### Earlier inventory
 
 The review bundle dated 2026-11-29 holds the raw evidence outside this
 repository. Use the filenames and sections below to find commands, full node
