@@ -13,7 +13,7 @@ from benchmarks.ami_reference_words import ReferenceWord
 from examples import meetings
 from examples.corpus import CORPUS, Meeting, Segment, read_grid, verify
 from examples.meeting_metrics import characters, mandarin_scores, read_segments, score
-from examples.report import DATA, tables
+from examples.report import DATA, latency_table, recognition_table, tables
 
 FIRST = Segment(0, 1, "A", "你好")
 SECOND = Segment(1.5, 3, "B", "再见")
@@ -167,6 +167,56 @@ def test_generated_tables_match_documentation() -> None:
     assert len(rendered) == 4
     for table in rendered:
         assert table in report
+
+
+def test_latency_table_matches_documentation() -> None:
+    report = (DATA.parents[1] / "BENCHMARKS.md").read_text()
+    assert latency_table() in report
+    assert recognition_table() in report
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("input_sha256", "wrong", "mismatched"),
+        ("reference_characters", 1, "reference"),
+        ("cer", 0.000001, "whole number"),
+    ],
+)
+def test_gateway_text_comparison_requires_matching_references(
+    tmp_path: Path, field: str, value: object, reason: str
+) -> None:
+    data = json.loads((DATA / "http.json").read_text())
+    data["meeting_scores"]["cohere-transcribe-2b"]["R8009_M8018"][field] = value
+    (tmp_path / "http.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=reason):
+        recognition_table(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("index", "field", "value", "reason"),
+    [
+        (0, "model", "qwen3-asr", "reordered"),
+        (0, "same_worker", False, "resident"),
+        (0, "repeat_s", [1, 1], "three"),
+        (0, "duration_s", 0, "positive"),
+        (0, "worker_peak_rss_bytes", -1, "positive"),
+        (0, "repeat_median_s", 42, "median"),
+        (0, "repeat_median_rtf", 42, "RTF"),
+        (0, "input_sha256", "unknown", "digest"),
+        (1, "input_sha256", "0" * 64, "digest"),
+        (1, "duration_s", 7.0, "duration"),
+        (4, "input_sha256", "0" * 64, "digest"),
+    ],
+)
+def test_inconsistent_http_evidence(
+    tmp_path: Path, index: int, field: str, value: object, reason: str
+) -> None:
+    data = json.loads((DATA / "http.json").read_text())
+    data["latency"][index][field] = value
+    (tmp_path / "http.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=reason):
+        latency_table(tmp_path)
 
 
 @pytest.mark.parametrize("lang", ["mandarin", "english"])

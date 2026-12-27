@@ -70,9 +70,10 @@ async def transcribe(
         files={"file": ("sample.wav", audio, "audio/wav")},
     )
     response.raise_for_status()
-    if fmt == "srt":
-        if not response.text.startswith("1\n") or " --> " not in response.text:
-            raise ValueError("Expected nonempty SRT cues.")
+    if fmt in {"srt", "vtt"}:
+        header = "WEBVTT\n\n" if fmt == "vtt" else "1\n"
+        if not response.text.startswith(header) or " --> " not in response.text:
+            raise ValueError(f"Expected nonempty {fmt.upper()} cues.")
         return response.text
     obj = object_body(response)
     text = obj.get("text")

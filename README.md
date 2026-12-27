@@ -15,6 +15,8 @@ You need an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), Git and
 if you already run the service.
 Use a fresh directory and a free port. Local transcription needs no API key.
 First use can download gigabytes of weights from ModelScope or Hugging Face.
+On a slower connection, [download the demo models first](docs/operations.md#download-the-demo-models)
+after `uv sync`. The worker has a 120-second startup timeout.
 
 ```sh
 git clone https://github.com/austery/local-asr-service.git
@@ -39,6 +41,14 @@ worker. The example uses **50701** for a dedicated instance. The normal
 default is **50700**. Do not point the demo at a busy server. Switching models
 can interrupt other requests. Stop your test instance with Ctrl+C.
 
+### Example output
+
+[![Two Mandarin speakers in four turns, followed by an English transcription](examples/demo.png)](examples/output.md)
+
+This [recorded run](examples/output.md) shows the gateway's actual output
+on synthetic speech. It groups adjacent segments by speaker for display.
+Open the example to inspect JSON, subtitles and text, including word errors.
+
 ### Bring your own audio
 
 For a Mandarin conversation, replace `meeting.wav` with your own file.
@@ -62,7 +72,7 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 | Mandarin meetings and podcasts | `paraformer` (default) | FunASR with CAM++ speaker labels |
 | English, Chinese or mixed speech | `qwen3-asr` | MLX transcription without speaker labels |
 | English conversations up to 30 minutes | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=en`. |
-| Verbatim text with word times | `cohere-transcribe-2b` | Experimental. Select explicitly. No speaker labels. |
+| Verbatim transcription | `cohere-transcribe-2b` | Experimental, explicit only. No speaker labels. [Mandarin word times and subtitles can be incomplete](BENCHMARKS.md#cohere-subtitle-coverage). |
 
 See [model limits and revisions](MODELS.md) before processing a long recording.
 `whisper-1` means passthrough. It does not load Whisper or call OpenAI.
@@ -71,11 +81,17 @@ paid, external option, disabled by default pending acceptance.
 
 ## Benchmark
 
-On two held-out English AMI meetings, MOSS scored **9.3% and 9.0%**
-speaker-attributed word error with fillers removed. The longer meeting
-ran in an offline experiment beyond the gateway's 30-minute MOSS limit.
-[See the evidence](BENCHMARKS.md) for Mandarin meetings, English interviews,
-inference cost and where the systems lost speech.
+On an M4 Pro with 64 GiB and Python 3.12, Paraformer transcribed a **4 min
+51 s Mandarin meeting excerpt** in **33.88 s** with cached weights and no
+worker loaded. The next three requests took a median of **16.50 s**.
+It recognized two speakers on that excerpt. On a harder four-speaker
+excerpt it returned only three, with a character error rate of 53.71%.
+
+On a 17.5-minute English AMI meeting, MOSS returned four speakers and
+scored **9.3%** speaker-attributed word error with fillers removed.
+[See the individual runs](BENCHMARKS.md) and the separate
+[full-length Mandarin study](docs/2026-12-26-dots-scribe-mandarin.md)
+for accuracy, memory use and observed omissions.
 
 [Reproduce the measurements](docs/reproduce.md) with public corpus inputs,
 or measure HTTP time on your own Mac using the generated demo.

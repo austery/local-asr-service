@@ -27,6 +27,44 @@ transcripts, speaker labels and subtitles before switching a client.
 For rollback, keep the previous checkout, lock and environment together.
 Never run two model workers side by side on the same Mac.
 
+## Download the demo models
+
+The default worker [waits up to 120 seconds](../src/services/worker_session.py)
+for [model loading](../src/workers/model_worker.py). That includes first-use
+downloads. On a slow connection, download the files before starting the
+gateway. Use the same account and cache locations as the server. Run these
+commands from a fresh checkout after `uv sync --locked --dev`.
+The files occupy several gigabytes. Run only the section you need.
+
+For Mandarin, Paraformer uses four ModelScope components. The `master`
+revision can move. Compare local files with the
+[measured weights](benchmarks/http.json) before comparing scores.
+
+```sh
+(
+  for model in \
+    iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch \
+    iic/speech_fsmn_vad_zh-cn-16k-common-pytorch \
+    iic/punc_ct-transformer_cn-en-common-vocab471067-large \
+    iic/speech_campplus_sv_zh-cn_16k-common
+  do
+    uv run --locked modelscope download --model "$model" --revision master --max-workers 1 || exit 1
+  done
+)
+```
+
+For English, the demo uses the Qwen checkpoint pinned in the
+[registry](../src/core/model_registry.py).
+
+```sh
+uv run --locked hf download mlx-community/Qwen3-ASR-1.7B-8bit \
+  --revision a8379a2e2f9e313c9292cdf1af4055ab56d50d55 --max-workers 1
+```
+
+Check each download before returning to the [quick start](../README.md#quick-start).
+These commands cache files only. The first request still loads a model into
+memory. Model libraries may contact the registries to check cached files.
+
 ## Configuration
 
 ```bash
@@ -142,7 +180,7 @@ Python process's RSS alone misses some device allocations.
 
 | Mac configuration | Guidance |
 | --- | --- |
-| 64 GB M4 Pro | [Historical measurements](../BENCHMARKS.md) are available for this host. They describe individual workloads. |
+| 64 GiB M4 Pro | [Measured worker memory](../BENCHMARKS.md#http-latency) is available for short examples and two public meetings. These observations cover one worker at a time. |
 | Other chips or memory sizes | No validated minimum. Keep the idle timeout, close memory-intensive jobs and start with one short clip. Check pressure before longer files. |
 
 ## Troubleshooting
@@ -150,7 +188,7 @@ Python process's RSS alone misses some device allocations.
 | Observation | First check |
 | --- | --- |
 | Connection refused or address in use | Confirm which port **your** terminal bound. Pick an unused loopback port for a new test and change the client too. Do not stop an unrelated process. |
-| Health succeeds but first upload fails | Inspect worker logs for missing weights, disk space or a registry error. Check `ffmpeg -version` and `ffprobe -version` in the launch shell. |
+| Health succeeds but first upload fails | Inspect worker logs for missing weights, disk space or a registry error. For a startup timeout, [download the demo models](#download-the-demo-models) separately. Check `ffmpeg -version` and `ffprobe -version` in the launch shell. |
 | A model loads unexpectedly | Inspect `/v1/models/current` and send the intended model explicitly. Check overrides in the environment and `.env`. |
 | 400 or 415 | Check the model, language, format, nonempty file and MIME type against the [API](api.md). |
 | 403 or 413 | Check browser origin and upload limits. Avoid opening all origins to work around a port mismatch. |

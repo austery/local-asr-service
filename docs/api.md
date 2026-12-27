@@ -67,6 +67,13 @@ curl -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 
 `srt` returns a plain SRT document. `vtt` returns WebVTT on supported paths.
 MOSS accepts JSON, text and SRT only. The command prints subtitles to stdout.
+If Qwen returns speech text without any valid cue times for a chunk, the
+server rejects subtitle export with HTTP 422. Use `verbose_json` or `text`
+to inspect the transcript.
+
+With experimental Cohere, missing word times can leave large gaps even
+when subtitle export succeeds. Compare cue text with `verbose_json`.
+See the [Mandarin failure case](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ```sh
 curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
@@ -74,5 +81,5 @@ curl --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \
   -F language=zh -F response_format=srt
 ```
 
-See [captured examples](../examples/README.md) and
+See [captured examples](../examples/output.md) and
 [troubleshooting](operations.md#troubleshooting) for errors.

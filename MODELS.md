@@ -112,9 +112,11 @@ is loaded and uses the configured startup model after that worker exits.
 - Set `language` to `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`.
   Use the known language for short clips. With `auto`, the model does not
   report the detected language.
-- Decoding uses verbatim mode and word timestamps. JSON includes words in
-  each segment, with times relative to the recording. SRT and WebVTT build
-  cues from those words. Plain text is also available.
+- Decoding uses verbatim mode and requests word timestamps relative to the
+  recording. SRT and WebVTT build cues from the words in JSON. A segment can
+  contain text but no timed words. In [one Mandarin check](BENCHMARKS.md#cohere-subtitle-coverage)
+  both subtitle formats contained only six of 1,040 normalized characters.
+  Inspect `verbose_json` and compare text before using the subtitles.
 - Use it for long multi-speaker Mandarin recordings or retry a request
   explicitly after a Qwen repetition-loop rejection. The raw model benchmark
   measured about 5 GB peak MLX memory. See the
@@ -162,6 +164,12 @@ The project registers models by runtime contract, not by vendor name.
 ---
 
 ## Performance Benchmarks
+
+Start with [the current HTTP measurements](BENCHMARKS.md#gateway-on-python-312)
+for repeat timings, memory and accuracy on public recordings. The
+[full-length Mandarin study](docs/2026-12-26-dots-scribe-mandarin.md)
+compares offline pipelines. The older probes below use different inputs,
+versions and timing methods.
 
 ### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
 
@@ -282,16 +290,21 @@ Models that were evaluated and removed. Kept here as a performance review record
 
 ## Model Storage Paths
 
+The two [demo models](docs/operations.md#download-the-demo-models) occupy
+about 4.7 GB in the measured caches, excluding the Python environment.
+Sizes below use decimal GB and MB. Revisions, extra files and shared blobs
+can change actual disk usage.
+
 ### FunASR (ModelScope cache)
 
 ```
 ~/.cache/modelscope/hub/models/iic/
 
 Paraformer pipeline (all required):
-├─ speech_seaco_paraformer_large_...  (ASR main model, ~950MB)
-├─ speech_fsmn_vad_zh-cn-16k-...     (VAD, ~4MB)
-├─ punc_ct-transformer_cn-en-...     (Punctuation, ~1.1GB)
-└─ speech_campplus_sv_zh-cn-...      (CAM++ speaker diarization, ~28MB)
+├─ speech_seaco_paraformer_large_...  (ASR, ~1.00 GB)
+├─ speech_fsmn_vad_zh-cn-16k-...     (VAD, ~4 MB)
+├─ punc_ct-transformer_cn-en-...     (Punctuation, ~1.19 GB)
+└─ speech_campplus_sv_zh-cn-...      (CAM++ speaker diarization, ~29 MB)
 ```
 
 ```bash
@@ -303,23 +316,22 @@ du -sh ~/.cache/modelscope/hub/models/iic/*
 ```
 ~/.cache/huggingface/hub/
 
-Active:
-└─ models--mlx-community--Qwen3-ASR-1.7B-8bit   (~2.3GB)
+Local checkpoints:
+├─ models--mlx-community--Qwen3-ASR-1.7B-8bit   (~2.47 GB)
+├─ models--OpenMOSS-Team--MOSS-Transcribe-Diarize (~1.83 GB)
+└─ models--CohereLabs--cohere-transcribe-2.0    (~4.30 GB)
 ```
 
 ```bash
-du -sh ~/.cache/huggingface/hub/models--mlx-community*
+du -sh ~/.cache/huggingface/hub/models--*
 ```
 
-### Cleanup
+### Inspect shared caches
+
+Multiple environments and applications can use the same files. Stopping a
+worker frees memory without removing the weights. Check for other consumers
+and make sure you can recover the exact revision before removing any files.
 
 ```bash
-# Remove the retired SenseVoice cache if it is no longer in use
-rm -rf ~/.cache/modelscope/hub/models/iic/SenseVoiceSmall
-
-# Remove a specific MLX model
-rm -rf ~/.cache/huggingface/hub/models--mlx-community--Qwen3-ASR-1.7B-8bit
-
-# Check total cache size
 du -sh ~/.cache/modelscope ~/.cache/huggingface
 ```

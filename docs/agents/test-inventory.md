@@ -18,10 +18,10 @@ uv run pytest tests/unit tests/reliability/test_worker_session_process.py tests/
 
 | Lane | Selection and evidence | Who runs it and when |
 | --- | --- | --- |
-| **CI unit** | `tests/unit` in the workflow command. The local command is `uv run python -m pytest tests/unit` (`README.md:293-299`). Keep unit tests model-free and retain the documented minimum (`AGENTS.md`, Verification). | GitHub Actions on those events. The author runs it locally before requesting review. |
+| **CI unit** | `tests/unit` in the [workflow command](../../CONTRIBUTING.md#run-the-checks). The local command is `uv run python -m pytest tests/unit`. Keep unit tests model-free and retain the documented minimum (`AGENTS.md`, Verification). | GitHub Actions on those events. The author runs it locally before requesting review. |
 | **CI worker lifetime** | `tests/reliability/test_worker_session_process.py` in the workflow command. The local command is `uv run python -m pytest tests/reliability/test_worker_session_process.py`. Each case launches a probe with a fake worker and a 15-second outer watchdog (`tests/reliability/test_worker_session_process.py:9-22`, `tests/helpers/session_worker.py:1-13`). | GitHub Actions on those events. The author runs it for worker, shutdown, and process transport changes and when the offline test-only policy applies. |
 | **CI integration** | `tests/integration` and `tests/reliability/test_concurrency.py` in the workflow command. The local command is `uv run python -m pytest tests/integration tests/reliability/test_concurrency.py`. The HTTP tests use in-process clients and mock services or worker transports. The concurrency tests use the fake worker harness (`tests/integration/test_api.py:52-73`, `tests/integration/test_request_execution.py:33-101`, `tests/reliability/test_concurrency.py:9-51`). | GitHub Actions on those events. The author runs affected modules locally for HTTP, request admission, or concurrency changes. |
-| **Manual real-model** | `uv run python -m pytest tests/e2e` or `uv run python -m pytest -m e2e` (`README.md:293-299`, `pyproject.toml:126-130`). The workflow has no selector for these tests (`.github/workflows/ci.yml:50-51`). | The author runs applicable checks on an isolated model-capable host for model execution changes, using the acceptance scope in `AGENTS.md` and the impact radius map. The owner reviews the required real-run evidence. |
+| **Manual real-model** | `uv run python -m pytest tests/e2e` or `uv run python -m pytest -m e2e`. Check the [fixtures](../../tests/fixtures/README.md) and [test configuration](../../pyproject.toml). The workflow has no selector for these tests (`.github/workflows/ci.yml:50-51`). | The author runs applicable checks on an isolated model-capable host for model execution changes, using the acceptance scope in `AGENTS.md` and the impact radius map. The owner reviews the required real-run evidence. |
 | **Manual Swift** | `swift run --package-path apple-speech-worker apple-speech-worker-contract-tests` (`apple-speech-worker/Package.swift:7-16,24-27`, `docs/_archive/SPEC-014-Apple-SpeechAnalyzer-Integration.md:572`). The executable checks CLI contracts with a fake runtime and queries live framework capabilities (`apple-speech-worker/Sources/AppleSpeechWorkerContractTests/main.swift:15-30,64-74`). CI has no Swift step (`.github/workflows/ci.yml:16-51`). | The author runs it on macOS 26 or later for standalone Apple Speech CLI contract or runtime changes. A CI lane would require a compatible macOS runner with the Speech framework and approval for the workflow change. |
 
 Plain `uv run python -m pytest` discovers all Python lanes, including real-model
@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 53 modules, including 43 unit-test modules. The initial
+The suite has 59 modules, including 49 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -57,6 +57,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_architecture_fitness.py` | CI unit |
 | `tests/unit/test_audio_chunking.py` | CI unit |
 | `tests/unit/test_benchmark_plans.py` | CI unit. Validates the benchmark plan templates and suite registry. Exercises deliberately broken plans and sample entries without models. |
+| `tests/unit/test_benchmark_samples.py` | CI unit. Exercises local sample selection and the empty sample directory. |
 | `tests/unit/test_check_doc_links.py` | CI unit |
 | `tests/unit/test_cohere_engine.py` | CI unit with fake MLX inference |
 | `tests/unit/test_cohere_output.py` | CI unit, model-free output and timestamp fault injection |
@@ -72,8 +73,11 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_cif_timestamps.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
+| `tests/unit/test_latency_example.py` | CI unit. Simulates the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
+| `tests/unit/test_local_examples.py` | CI unit. Uses fake speech and HTTP responses to check loopback, private output, model selection and subtitle export. |
 | `tests/unit/test_longform_offline_tools.py` | CI unit |
 | `tests/unit/test_longform_word_scoring.py` | CI unit |
+| `tests/unit/test_meeting_examples.py` | CI unit. Checks reference digests, scoring, response replay, the MOSS duration limit and all six [benchmark tables](../../BENCHMARKS.md). |
 | `tests/unit/test_mlx_engine.py` | CI unit |
 | `tests/unit/test_mlx_output_cleanup.py` | CI unit |
 | `tests/unit/test_mlx_qwen_forced_aligner.py` | CI unit |
@@ -88,6 +92,8 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_security.py` | CI unit |
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
+| `tests/unit/test_text_meetings.py` | CI unit. Checks Qwen and Cohere text-only scoring, incompatible models and silent omissions in Cohere subtitles. |
+| `tests/unit/test_tracked_audio.py` | CI unit. Checks the Git index for tracked audio files. |
 | `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |

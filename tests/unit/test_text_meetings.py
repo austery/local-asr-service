@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from benchmarks.ami_reference_words import ReferenceWord
-from examples import latency, meetings
+from examples import latency, meetings, subtitle_check
 from examples.corpus import CORPUS, Meeting, Segment
 
 
@@ -106,3 +106,89 @@ def test_cohere_latency_uses_the_same_demo(language: str) -> None:
         audio, duration = latency.sample_audio(language, "cohere-transcribe-2b", None)
     synth.assert_called_once_with(latency.SCRIPTS[language])
     assert audio == buffer.getvalue() and duration == 1
+
+
+@pytest.mark.parametrize(("partial", "changed"), [(False, False), (True, False), (False, True)])
+async def test_subtitles_can_omit_text_despite_successful_requests(
+    partial: bool, changed: bool
+) -> None:
+    meeting = Meeting("synthetic", b"audio", 4, [Segment(0, 3, "A", "你好再见")])
+    words = "你好" if partial else "你好再见"
+    formats: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "healthy"})
+        if request.url.path == "/v1/models/current":
+            return httpx.Response(200, json={"queue_size": 0})
+        assert request.method == "POST" and request.url.path == "/v1/audio/transcriptions"
+        for value in ("audio", "zh", "cohere-transcribe-2b"):
+            assert f"\r\n{value}\r\n".encode() in request.content
+        for fmt in ("srt", "vtt"):
+            if f"\r\n{fmt}\r\n".encode() in request.content:
+                formats.append(fmt)
+                cue = f"1\n00:00:00,000 --> 00:00:02,000\n{words}！\n"
+                if fmt == "vtt":
+                    cue = "WEBVTT\n\n" + cue.replace(",", ".")
+                return httpx.Response(200, text=cue)
+        assert b"\r\nverbose_json\r\n" in request.content
+        formats.append("verbose_json")
+        segments = [
+            {"text": "你好，", "words": [{"word": "你好"}]},
+            {"text": "再见！", "words": [] if partial else [{"word": "再见"}]},
+        ]
+        text = "您好，再见！" if changed and len(formats) == 4 else "你好，再见！"
+        return httpx.Response(
+            200, json={"model": "cohere-transcribe-2b", "text": text, "segments": segments}
+        )
+
+    client = httpx.AsyncClient(
+        base_url="http://127.0.0.1:50701", transport=httpx.MockTransport(serve)
+    )
+    with patch.object(httpx, "AsyncClient", return_value=client):
+        result = await subtitle_check.check(meeting, 50701)
+    assert formats == ["verbose_json", "srt", "vtt", "verbose_json"]
+    assert result["normalized_characters"] == 4
+    assert result["word_entries"] == (1 if partial else 2)
+    assert result["text_segments_without_words"] == int(partial)
+    assert result["repeat_matches"] is not changed
+    assert result["review_required"] is (partial or changed)
+    for fmt in ("srt", "vtt"):
+        assert result[fmt] == {
+            "cues": 1,
+            "normalized_characters": len(words),
+            "matches_text": not partial,
+            "matches_words": True,
+        }
+    assert "你好" not in json.dumps(result, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "body"),
+    [
+        ("vtt", "1\n00:00:00.000 --> 00:00:01.000\n你好"),
+        ("srt", "1\n00:00:00,000 --> 00:00:01,000\n"),
+        ("srt", "2\n00:00:00,000 --> 00:00:01,000\n你好"),
+    ],
+)
+def test_reject_malformed_subtitle_check(fmt: str, body: str) -> None:
+    with pytest.raises(ValueError, match="cue|WebVTT"):
+        subtitle_check.cue_text(fmt, body)
+
+
+def test_subtitle_check_does_not_count_markup_or_timestamps() -> None:
+    vtt = "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n&lt;noise&gt;再见！"
+    assert subtitle_check.cue_text("vtt", vtt) == (1, "再见")
+    with pytest.raises(ValueError, match="Mandarin"):
+        subtitle_check.transcript(json.dumps({"text": "[noise]", "segments": []}))
+
+
+async def test_subtitle_check_rejects_non_vtt_response() -> None:
+    def unexpected(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="1\n00:00:00,000 --> 00:00:01,000\n你好")
+
+    async with httpx.AsyncClient(
+        base_url="http://127.0.0.1:50701", transport=httpx.MockTransport(unexpected)
+    ) as client:
+        with pytest.raises(ValueError, match="VTT"):
+            await subtitle_check.transcribe(client, b"audio", subtitle_check.MODEL, "zh", "vtt")

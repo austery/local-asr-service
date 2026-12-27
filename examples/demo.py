@@ -70,7 +70,12 @@ def synthesize(lines: Sequence[tuple[str, str]]) -> bytes:
 
 
 async def demonstrate(
-    client: httpx.AsyncClient, output: Path, language: str, measure: bool
+    client: httpx.AsyncClient,
+    output: Path,
+    language: str,
+    measure: bool,
+    *,
+    english_srt: bool = False,
 ) -> None:
     audio = await asyncio.to_thread(synthesize, SCRIPTS[language])
     with wave.open(io.BytesIO(audio)) as source:
@@ -109,17 +114,17 @@ async def demonstrate(
     text = await transcribe(client, audio, model, language, "text")
     (output / f"{language}.txt").write_text(text, encoding="utf-8")
     # Qwen can return text without valid cue times. Do not invent subtitles.
-    if language == "zh":
+    if language == "zh" or english_srt:
         srt = await transcribe(client, audio, model, language, "srt")
-        (output / "zh.srt").write_text(srt, encoding="utf-8")
+        (output / f"{language}.srt").write_text(srt, encoding="utf-8")
 
 
-async def run(port: int, language: str, measure: bool) -> None:
+async def run(port: int, language: str, measure: bool, *, english_srt: bool = False) -> None:
     async with gateway(port) as client:
         output = private_run("demo-")
         print(f"Output directory: {output}", flush=True)
         for code in MODELS if language == "both" else [language]:
-            await demonstrate(client, output, code, measure)
+            await demonstrate(client, output, code, measure, english_srt=english_srt)
 
 
 def main() -> None:
@@ -129,9 +134,14 @@ def main() -> None:
     parser.add_argument(
         "--measure", action="store_true", help="Time a first request and three repeats"
     )
+    parser.add_argument(
+        "--english-srt", action="store_true", help="Also request English cues from Qwen"
+    )
     args = parser.parse_args()
+    if args.english_srt and args.language == "zh":
+        parser.error("--english-srt requires --language en or both")
     try:
-        asyncio.run(run(args.port, args.language, args.measure))
+        asyncio.run(run(args.port, args.language, args.measure, english_srt=args.english_srt))
     except (httpx.HTTPError, ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Demo failed: {exc}. Check the test gateway and installed voices.\n")
 

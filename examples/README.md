@@ -27,7 +27,19 @@ machine is free. Check your own server window before starting. The default
 demo makes three Paraformer requests and two Qwen requests, in that order.
 The second model replaces the first and remains selected after the demo.
 
+To see all three output formats for English as well, add `--english-srt`.
+This sends one more request. If Qwen returns text without usable timestamps,
+the server can reject subtitle export with HTTP 422. The demo exits with an
+error and leaves the completed JSON and text files in place.
+
+```sh
+uv run --locked python -m examples.demo --port 50701 --english-srt
+```
+
 ## Inspect the output
+
+[View one recorded run](output.md) with a screenshot, the original responses
+and a comparison with the spoken lines.
 
 The command prints a fresh private directory below `~/asr-bench-runs/`.
 Set `ASR_BENCH_ROOT` to choose another parent outside Git.
@@ -38,6 +50,7 @@ Set `ASR_BENCH_ROOT` to choose another parent outside Git.
 | `zh.txt` | Speaker-labeled text extracted from the JSON response. |
 | `zh.srt` | Subtitles returned by the server. Compare the cue order with the JSON. |
 | `en.json` and `en.txt` | English transcription. Qwen may return text without usable cue timings. |
+| `en.srt` | Optional English cues from the server. A single cue can span the entire recording. |
 | `zh.timing.json` and `en.timing.json` | Optional [HTTP measurements](../docs/reproduce.md#measure-a-running-instance) with `--measure`. |
 
 These are separate requests. A later error leaves completed files in the

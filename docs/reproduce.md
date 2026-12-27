@@ -8,13 +8,22 @@ dedicated, idle instance. First use can download model files.
 ## Recalculate the published tables
 
 ```sh
-python3 -m examples.report
+python3.12 -m examples.report
 ```
 
-This reconstructs the four meeting tables in [the report](../BENCHMARKS.md)
-from [Mandarin](benchmarks/mandarin.csv) and [English](benchmarks/english.csv)
-error counts. It checks the arithmetic without audio, transcripts or model
-inference. Divide `edits` or `speaker_edits` by reference characters or words.
+If uv manages Python in a fresh development copy, use `uv run --locked python -m examples.report`.
+The command rebuilds six tables in [the report](../BENCHMARKS.md) without
+audio, transcripts or model inference. It recalculates the three-request
+median, range, real-time factor and GiB from [HTTP observations](benchmarks/http.json).
+It checks which model served each sample, the input digests, worker reuse
+and the reported medians. The current text comparison also checks the
+reference lengths and requires a whole number of edits for each score.
+This checks arithmetic and consistency. Raw
+recognition and memory measurements need an actual run.
+
+The four historical meeting tables use [Mandarin](benchmarks/mandarin.csv) and
+[English](benchmarks/english.csv) counts. Divide `edits` or `speaker_edits`
+by reference characters or words.
 For DER, divide the sum of missed, extra and confused speaker seconds by
 reference speaker seconds. Mandarin means give each meeting equal weight.
 
@@ -55,10 +64,21 @@ files in `~/asr-bench-runs/results/` can contain transcript previews.
 ### Verify worker reuse and memory
 
 For a measured run use [the latency client](../examples/latency.py) on macOS.
-Start `python -m src.main` through uv as in the quick start. Copy the **server**
-PID from Uvicorn's `Started server process [12345]` line. Use cached weights.
-Wait for the previous model to exit before **each** invocation. The default
-idle timeout is 60 seconds. Do not send other requests during the run.
+Use cached weights. Start one dedicated server. The recorded timing run used
+a 15-second idle timeout to shorten the wait between samples. The default
+is 60 seconds. Leave the default for the demo and the meeting scoring runs.
+
+```sh
+export PYTHONHASHSEED=0 PYTORCH_ENABLE_MPS_FALLBACK=1
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+HOST=127.0.0.1 PORT=50701 MODEL_IDLE_TIMEOUT_SEC=15 uv run --locked python -m src.main
+```
+
+In a second terminal, copy the **server** PID from Uvicorn's
+`Started server process [12345]` line. Wait for the previous model worker
+to exit before **each** invocation, even for two samples with the same model.
+Do not send other requests during the run.
 
 ```sh
 SERVER_PID=12345  # replace with your dedicated Uvicorn PID
@@ -68,10 +88,19 @@ uv run --locked python -m examples.latency --port 50701 --server-pid "$SERVER_PI
 
 | Sample | Input | Model options |
 | --- | --- | --- |
-| `zh` | Mandarin demo | `paraformer`, `qwen3-asr` |
-| `en` | English demo | `qwen3-asr`, `moss-transcribe-diarize` |
-| `R8009_M8018` | Add `--root "$ALI"` after [AliMeeting setup](#mandarin--alimeeting) | `paraformer`, `qwen3-asr` |
-| `ES2004a` | Add `--root "$AMI"` after [AMI setup](#english--ami) | `qwen3-asr`, `moss-transcribe-diarize` |
+| `zh` | Mandarin demo | `paraformer`, `qwen3-asr`, `cohere-transcribe-2b` |
+| `en` | English demo | `qwen3-asr`, `moss-transcribe-diarize`, `cohere-transcribe-2b` |
+| `R8009_M8018` | Add `--root "$ALI"` after [AliMeeting setup](#mandarin--alimeeting) | `paraformer`, `qwen3-asr`, `cohere-transcribe-2b` |
+| `ES2004a` | Add `--root "$AMI"` after [AMI setup](#english--ami) | `qwen3-asr`, `moss-transcribe-diarize`, `cohere-transcribe-2b` |
+
+For the complete timing table, work down the rows with the first two models
+from left to right. Then repeat all four samples with the experimental
+Cohere alias. After setting `ALI` and `AMI` as below, a meeting run looks like this.
+
+```sh
+uv run --locked python -m examples.latency --port 50701 --server-pid "$SERVER_PID" \
+  --sample R8009_M8018 --model paraformer --root "$ALI"
+```
 
 The client checks the checkout, command line and loopback listener. It refuses
 a resident worker at the start and checks that the same worker handles all four
@@ -118,8 +147,17 @@ uv run --locked python -m examples.meetings alimeeting "$ALI" --meeting R8009_M8
 uv run --locked python -m examples.meetings alimeeting "$ALI" --port 50701
 ```
 
-This exercises `paraformer` with `language=zh`. The December 26 measurements
-used fresh processes with no speaker hints. The HTTP path can reuse workers.
+This exercises `paraformer` with `language=zh`. The first excerpt study used
+fresh processes with no speaker hints. The HTTP scoring run used one worker
+in manifest order. To check variation on the four-speaker excerpt, start
+with the model unloaded, then run this command three times before idle exit.
+
+```sh
+uv run --locked python -m examples.meetings alimeeting "$ALI" --meeting R8007_M8010 --port 50701
+```
+
+Compare `cpcer` and `der_0.25` as well as `cer`. The speaker assignments
+can change even when the text and segment boundaries stay the same.
 The [recorded model files and versions](benchmarks/versions.json) include
 ModelScope hashes because its `master` can move. The dots conversions were a
 separate [speech.cpp experiment](https://github.com/nemoramo/speech.cpp/tree/a25de98e03b7a4e26e3b46c58c22d773dc350401)
@@ -158,10 +196,56 @@ on a fresh copy in `CANDIDATE/MEETING.json` with `--annotations-root` and
 `--references-root` pointing at the two reference directories above. This
 adds a `.words.json` sidecar. See the [original evaluation](plans/2026-12-02-longform-english-benchmark-results.md).
 
+### Compare models without speaker labels
+
+Once the inputs above pass validation, give `--model` with `--port` to
+measure a different local model. The examples below score the text of
+Qwen and Cohere on the same four inputs as the speaker-aware systems.
+Run one command at a time. Each request can switch models.
+
+```sh
+uv run --locked python -m examples.meetings alimeeting "$ALI" --model qwen3-asr --port 50701
+uv run --locked python -m examples.meetings ami "$AMI" --meeting ES2004a --model qwen3-asr --port 50701
+uv run --locked python -m examples.meetings alimeeting "$ALI" --model cohere-transcribe-2b --port 50701
+uv run --locked python -m examples.meetings ami "$AMI" --meeting ES2004a --model cohere-transcribe-2b --port 50701
+```
+
+These models receive the same normalized character or word comparison.
+The scorer omits speaker counts, speaker attribution, DER and speaker
+tail measurements for both. It never treats all speakers as one.
+Only the explicitly selected local alias is used. A failed batch records
+the failed meeting in `summary.json` and exits. Keep that record and list
+any later meetings that did not run.
+
+### Compare Mandarin subtitles
+
+Use the same `ALI` directory and a dedicated, idle test instance. The
+[comparison](../examples/subtitle_check.py) sends the verified excerpt
+four times to `cohere-transcribe-2b`. It requests `verbose_json`, SRT,
+WebVTT and a second `verbose_json` in that order. It prints counts and
+comparisons without saving transcripts. To repeat the
+[observed cases](../BENCHMARKS.md#cohere-subtitle-coverage), start with
+no resident model and run the following commands in one session.
+
+```sh
+uv run --locked python -m examples.subtitle_check "$ALI" --port 50701 --meeting R8008_M8013
+uv run --locked python -m examples.subtitle_check "$ALI" --port 50701 --meeting R8009_M8018
+uv run --locked python -m examples.subtitle_check "$ALI" --port 50701 --meeting R8007_M8010
+```
+
+Inspect `review_required` even if the command succeeds. It flags a mismatch
+in normalized Mandarin text, a text segment with no word entries, or a
+change in the repeated JSON comparison. `matches_text` compares cue content
+with the first transcript. `matches_words` compares it with the joined word
+entries. The checks exclude numbering, timestamps and markup. They do not
+measure alignment error against human timestamps. A failed request stops
+the comparison and exits nonzero.
+
 ## Rescore without submitting audio
 
 Use the directory printed by a previous run. Match the corpus and meeting
-selection. A different audio digest fails the check.
+selection. A different audio digest fails the check. Omit `--model` during
+replay. The saved response identifies the model that served the request.
 
 ```sh
 SAVED="$HOME/asr-bench-runs/meetings-REPLACE_WITH_RUN_ID"

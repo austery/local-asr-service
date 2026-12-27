@@ -1,13 +1,14 @@
-"""Rebuild the meeting tables from counts alone, without audio or a gateway."""
+"""Rebuild the timing and meeting tables without audio, a gateway or dependencies."""
 
 import csv
 import json
 import math
+import re
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
-from statistics import mean
-from typing import TYPE_CHECKING
+from statistics import mean, median
+from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
     from examples.corpus import Corpus, EnglishInput, MandarinInput
@@ -19,6 +20,128 @@ EN = {
     "qwen+sherpa-en-t0.90": "Qwen3-ASR + aligner + Sherpa",
     "whisper+sherpa-en-t0.90": "Whisper large-v3-turbo + Sherpa",
 }
+WARM_RUNS = 3
+TIMING_PAIRS = {
+    "zh": ("paraformer", "qwen3-asr"),
+    "en": ("qwen3-asr", "moss-transcribe-diarize"),
+    "R8009_M8018": ("paraformer", "qwen3-asr"),
+    "ES2004a": ("qwen3-asr", "moss-transcribe-diarize"),
+}
+
+
+class Measurement(TypedDict):
+    sample: str
+    model: str
+    input_sha256: str
+    duration_s: float
+    first_s: float
+    repeat_s: list[float]
+    repeat_median_s: float
+    repeat_median_rtf: float
+    worker_peak_rss_bytes: int
+    same_worker: bool
+
+
+def _timing_row(entry: Measurement) -> str:
+    warm = entry["repeat_s"]
+    duration, first = entry["duration_s"], entry["first_s"]
+    peak = entry["worker_peak_rss_bytes"]
+    if (
+        entry["same_worker"] is not True
+        or len(warm) != WARM_RUNS
+        or any(
+            isinstance(n, bool) or not math.isfinite(n) or n <= 0
+            for n in (first, duration, peak, *warm)
+        )
+    ):
+        raise ValueError(
+            "Expected a first request and three resident repeats with positive measurements"
+        )
+    mid = median(warm)
+    rtf = mid / duration
+    if mid != entry["repeat_median_s"] or not math.isclose(rtf, entry["repeat_median_rtf"]):
+        raise ValueError("Recorded median or RTF differs from the request times")
+    return (
+        f"| {entry['sample']} | {entry['model']} | {duration:.2f} | {first:.2f} | "
+        f"{mid:.2f} | {min(warm):.2f}–{max(warm):.2f} | {rtf:.3f} | {peak / 2**30:.2f} |"
+    )
+
+
+def _manifest() -> "Corpus":
+    manifest: Corpus = json.loads(Path(__file__).with_name("corpus.json").read_text())
+    return manifest
+
+
+def latency_table(data: Path = DATA) -> str:
+    cases: list[Measurement] = json.loads((data / "http.json").read_text())["latency"]
+    expected = [(s, m) for s, models in TIMING_PAIRS.items() for m in models]
+    expected.extend((s, "cohere-transcribe-2b") for s in TIMING_PAIRS)
+    if [(r["sample"], r["model"]) for r in cases] != expected:
+        raise ValueError("Incomplete or reordered HTTP measurements")
+    manifest = _manifest()
+    inputs = {name: zh["input_sha256"] for name, zh in manifest["alimeeting"].items()}
+    inputs.update({name: en["input_sha256"] for name, en in manifest["ami"].items()})
+    lengths: dict[str, float] = {}
+    lines = [
+        "| Sample | Model | Audio s | First s | Warm s | Warm range s | RTF | RSS GiB |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for row in cases:
+        name, digest = row["sample"], row["input_sha256"]
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or inputs.setdefault(name, digest) != digest:
+            raise ValueError("Mismatched input digest in HTTP measurements")
+        if lengths.setdefault(name, row["duration_s"]) != row["duration_s"]:
+            raise ValueError("Mismatched recording duration in HTTP measurements")
+        lines.append(_timing_row(row))
+    return "\n".join(lines)
+
+
+def _error_cell(record: dict[str, object], count: int, mode: str | None) -> str:
+    scores = record[mode] if mode else record
+    if (
+        not isinstance(scores, dict)
+        or scores.get("reference_words" if mode else "reference_characters") != count
+    ):
+        raise ValueError("Mismatched HTTP reference length")
+    rate = scores.get("wer" if mode else "cer")
+    if (
+        isinstance(rate, bool)
+        or not isinstance(rate, int | float)
+        or not math.isfinite(rate)
+        or rate < 0
+        or not math.isclose(rate * count, round(rate * count))
+    ):
+        raise ValueError("Expected a whole number of recognition errors")
+    return f"{rate:.2%}"
+
+
+def recognition_table(data: Path = DATA) -> str:
+    scores: dict[str, dict[str, dict[str, object]]] = json.loads((data / "http.json").read_text())[
+        "meeting_scores"
+    ]
+    manifest = _manifest()
+    rows: list[tuple[str, str, int, str | None]] = [
+        (name, zh["input_sha256"], zh["characters"], None)
+        for name, zh in manifest["alimeeting"].items()
+    ]
+    en = manifest["ami"]["ES2004a"]
+    for mode in ("verbatim", "no-fillers"):
+        rows.append(("ES2004a", en["input_sha256"], en["ref_words"][mode], mode))
+    lines = [
+        "| Recording | Text error | Paraformer or MOSS | Qwen | Cohere |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    for name, digest, count, normalization in rows:
+        alias = "moss-transcribe-diarize" if normalization else "paraformer"
+        cells = []
+        for model in (alias, "qwen3-asr", "cohere-transcribe-2b"):
+            item = scores.get(model, {}).get(name)
+            if not item or item.get("model") != model or item.get("input_sha256") != digest:
+                raise ValueError(f"Missing or mismatched HTTP result for {name}, {model}")
+            cells.append(_error_cell(item, count, normalization))
+        metric = f"WER ({normalization})" if normalization else "CER"
+        lines.append(f"| {name} | {metric} | {' | '.join(cells)} |")
+    return "\n".join(lines)
 
 
 def _read(path: Path) -> list[dict[str, str]]:
@@ -108,10 +231,12 @@ def _english(data: Path, en: dict[str, "EnglishInput"]) -> Iterator[str]:
 
 
 def tables(data: Path = DATA) -> Iterator[str]:
-    manifest: Corpus = json.loads(Path(__file__).with_name("corpus.json").read_text())
+    manifest = _manifest()
     yield from _mandarin(data, manifest["alimeeting"])
     yield from _english(data, manifest["ami"])
 
 
 if __name__ == "__main__":
+    print(latency_table(), end="\n\n")
+    print(recognition_table(), end="\n\n")
     print("\n".join(tables()))

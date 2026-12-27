@@ -3,6 +3,7 @@
 import io
 import json
 import subprocess
+import sys
 import wave
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -120,6 +121,59 @@ async def test_mandarin_demo_needs_timed_speakers(
         with pytest.raises(ValueError, match="timed speaker"):
             await demo.demonstrate(client, tmp_path, "zh", True)
     assert not (tmp_path / "zh.timing.json").exists()
+
+
+@pytest.mark.parametrize("status", [200, 422])
+def test_english_subtitles_use_the_server_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    monkeypatch.setenv("ASR_BENCH_ROOT", str(tmp_path))
+    monkeypatch.setattr(subprocess, "run", _voice)
+    monkeypatch.setattr(
+        sys, "argv", ["demo", "--port", "50701", "--language", "en", "--english-srt"]
+    )
+    cue = "1\n00:00:00,200 --> 00:00:00,850\nHello!\n\n"
+    formats = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "healthy"})
+        if request.url.path == "/v1/models/current":
+            return httpx.Response(200, json={"queue_size": 0})
+        assert b"qwen3-asr" in request.content
+        fmt = next(
+            k for k in ("verbose_json", "text", "srt") if f"\r\n{k}\r\n".encode() in request.content
+        )
+        formats.append(fmt)
+        if fmt == "srt":
+            return httpx.Response(status, text=cue if status == 200 else "No timestamps")
+        return httpx.Response(200, json={"model": "qwen3-asr", "text": "Hello!"})
+
+    with patch.object(httpx, "AsyncClient", return_value=_client(httpx.MockTransport(serve))):
+        if status == 200:
+            demo.main()
+        else:
+            with pytest.raises(SystemExit) as error:
+                demo.main()
+            assert error.value.code == 1
+    assert formats == ["verbose_json", "text", "srt"]
+    (directory,) = tmp_path.glob("demo-*")
+    assert (directory / "en.txt").read_text() == "Hello!"
+    assert json.loads((directory / "en.json").read_text())["model"] == "qwen3-asr"
+    if status == 200:
+        assert (directory / "en.srt").read_text() == cue
+    else:
+        assert not (directory / "en.srt").exists()
+
+
+def test_english_subtitles_require_english_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys, "argv", ["demo", "--port", "50701", "--language", "zh", "--english-srt"]
+    )
+    with patch.object(httpx, "AsyncClient") as client, pytest.raises(SystemExit) as error:
+        demo.main()
+    assert error.value.code == 2
+    client.assert_not_called()
 
 
 def test_demo_rejects_output_in_a_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
