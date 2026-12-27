@@ -204,6 +204,25 @@ separately from guard removal.
 
 ## Evidence records
 
+### Public examples · December 26, 2026
+
+On `473a663`, 82 example tests passed on Python 3.12.15, then passed again
+after 46 isolated fault injections. Each injection changed one guard or
+calculation and caused the selected test to fail. All edits were confined to
+a temporary copy. The local `final-faults.log` records each mutation and
+test ID. These checks exercise the clients and reporting code with fakes.
+See the [gateway measurements](../../BENCHMARKS.md) for actual inference.
+
+| Example modules | Faults detected | Examples of tested failures |
+| --- | ---: | --- |
+| `gateway.py`, `demo.py` | 10 | Default service port accepted, queue check missing, wrong model accepted, requested English subtitles missing |
+| `latency.py` | 5 | Other server allowed, worker changed, first load counted as warm |
+| `corpus.py`, `meetings.py`, `meeting_metrics.py` | 12 | Input digest ignored, mid-turn cut allowed, MOSS duration cap relaxed, text-only output scored as diarized |
+| `report.py` | 12 | Invalid duration, wrong input, inconsistent reference count, incorrect median or RTF |
+| `subtitle_check.py` | 7 | Invalid cue counted, transcript compared only with timed words, changed repeat missed |
+
+### Earlier inventory
+
 The review bundle dated 2026-11-29 holds the raw evidence outside this
 repository. Use the filenames and sections below to find commands, full node
 IDs, and results.

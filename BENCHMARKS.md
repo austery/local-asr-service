@@ -117,6 +117,15 @@ text but no words. SRT and WebVTT both succeeded, yet each contained just
 The [subtitle renderer](src/adapters/cohere_output.py) builds cues from
 those words. Valid times alone cannot establish coverage.
 
+We also [checked the model output directly](docs/benchmarks/cohere-alignment.csv)
+on the same three inputs. Before gateway processing, MLX Audio 0.6.12
+reported **994 unaligned entries** and five timed entries on R8008_M8013.
+The other two recordings had no unaligned entries. The gateway preserved
+the transcript and all available timed words in each case. Its JSON omits
+the upstream alignment warning. A word entry can contain more than one
+character. This comparison locates the missing timings before subtitle
+rendering. It does not explain why the aligner failed.
+
 To check this separately, we sent four requests per excerpt to one fresh
 worker in the order `verbose_json`, `srt`, `vtt`, `verbose_json`. Both JSON
 responses agreed on normalized text and timed word content for each file.

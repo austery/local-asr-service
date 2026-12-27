@@ -241,6 +241,17 @@ entries. The checks exclude numbering, timestamps and markup. They do not
 measure alignment error against human timestamps. A failed request stops
 the comparison and exits nonzero.
 
+The [alignment counts](benchmarks/cohere-alignment.csv) include a separate
+offline diagnostic. To check this in an isolated inference process, use
+the Cohere revision in [the run data](benchmarks/http.json) and the same
+mono WAV bytes from `examples.corpus.alimeeting`. Follow the
+[engine call](../src/core/mlx_engine.py) with `language="zh"`,
+`transcript_mode="verbatim"` and `word_timestamps=True`. Count the word
+entries in all segments, `len(result.unaligned_words)` and whether
+`result.alignment_error` is present **before** passing the result to
+[the adapter](../src/adapters/cohere_output.py). The HTTP response alone
+cannot reproduce those two upstream fields. Keep text and audio private.
+
 ## Rescore without submitting audio
 
 Use the directory printed by a previous run. Match the corpus and meeting
