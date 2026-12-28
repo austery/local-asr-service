@@ -67,7 +67,8 @@ baseline". No result had been scored at that point.
 CER, cpCER and DER are defined in the
 [previous study](2026-12-27-dots-scribe-python312.md#matched-results). English
 scores remove fillers from both sides. An **omission** is a 5 to 10 s stretch of
-reference speech of which the output recovers under half the words within 5 s.
+reference speech of which the output recovers under half the words. The search
+covers any speaker within 5 s and a stretch at most 1.3 times the piece's length.
 Adjacent stretches of one speaker count once. An **incomplete timeline** is a
 failed run, or 30 s without output that contains at least 5 s of speech.
 
@@ -148,6 +149,19 @@ only to the criteria files.
 | Interview | dots | 18.98% | | | 5/4 | 3 | 6.4 | 3.38 |
 | Interview | MOSS | 11.09% | | | 5/4 | 2 | 11.9 | 10.92 |
 
+Both normalizations, with collar-free DER. The frozen criteria use no-fillers.
+The filler-free columns repeat the table above.
+
+| Recording | Engine | Verbatim WER | No-fillers WER | Verbatim cpWER | No-fillers cpWER | DER, 0 s collar |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| IS1009a | dots | 27.57% | 25.71% | 18.72% | 17.74% | 15.93% |
+| ES2004a | dots | 21.10% | 18.24% | 10.51% | 9.36% | 13.46% |
+| ES2004a | MOSS | 14.86% | 12.93% | 21.45% | 19.78% | 25.83% |
+| ES2004b | dots | 18.19% | 16.52% | 10.14% | 9.85% | 9.14% |
+| ES2004b | MOSS | 13.98% | 12.81% | 10.03% | 9.10% | 13.47% |
+| Interview | dots | 21.09% | 18.98% |  |  |  |
+| Interview | MOSS | 11.10% | 11.09% |  |  |  |
+
 ### MOSS on Mandarin, incomplete
 
 | Meeting | CER | cpCER | DER | People | Omissions | Time | Memory |
@@ -181,7 +195,13 @@ English recordings that dots and MOSS finished (2 h 26 min) it took 7.14 and
 13.98 for MOSS over all runs. Background activity was not controlled.
 
 Three dots runs each on R8007_M8011, ES2004b and the interview gave identical
-normalized text and speaker counts.
+normalized text and speaker counts. The tables above show the first run.
+
+| dots, three runs | Median min per audio hour | Range | Peak memory range, GiB |
+| --- | ---: | ---: | ---: |
+| R8007_M8011 | 12.22 | 11.86 to 12.45 | 3.23 to 3.24 |
+| ES2004b | 8.49 | 8.14 to 8.56 | 3.23 to 3.23 |
+| Interview | 6.40 | 6.27 to 6.61 | 3.38 to 3.42 |
 
 ## Post-hoc diagnostics
 
@@ -200,17 +220,18 @@ These checks ran after scoring. They change no verdict above.
   the smallest fix. It is not applied or tested. One of 101 chunks was affected.
 - **MOSS on ES2004a.** cpWER was 19.78% here and
   [9.28% in earlier runs](../BENCHMARKS.md#recognition-through-the-endpoint), and
-  DER 21.39% against 16.28%. The MP3 round trip is the cause by elimination.
-  The same MLX Audio, MLX and prompt gave the old score on the original WAV, and
-  this scorer reproduces it from the saved output. No separate control was run.
+  DER 21.39% against 16.28%. The MP3 round trip is the most likely cause, not a
+  proven one. The same MLX Audio, MLX and prompt gave the old score on the
+  original WAV, and this scorer reproduces it from the saved output. This round
+  ran no WAV control under its own conditions.
   Text changed by 4.1%, but one participant was split into two labels. With the
   older MOSS outputs for both files B1 (9.72% against 9.10%) and B3 (7.26%
   against 11.46%) still pass. PureSubs sends MP3, so the WAV scores flatter MOSS.
 - **Extra dots words on the interview.** dots inserted 1,148 words, 13.3% of the
   8,611 caption words. MOSS inserted 5.3%. By text pattern 35% are immediate
   repeats or word fragments, 7% reordered, 4% discourse markers, 2% shared by two
-  speakers and 52% none of these. None repeat across a chunk join. In the first
-  30 minutes MOSS, Whisper or Qwen also has 54% to 59% of the 536 extra words.
+  speakers and 52% none of these. No run of three or more words repeats across a
+  chunk join. In the first 30 minutes MOSS, Whisper or Qwen also has 54% to 59% of the 536 extra words.
   Only MOSS covers the full recording, and it supports 33% to 37%. A third of
   the extra words fall in overlapping speech, which the other models often drop.
   **It remains unresolved whether the rest was spoken.**
@@ -239,9 +260,10 @@ These checks ran after scoring. They change no verdict above.
 
 ## Input fingerprints
 
-SHA-256 of the source audio, then of the decoded PCM16 WAV that every engine
-read. AliMeeting sources are channel zero of the far-field recordings. AMI
-sources are the Mix-Headset files. V3 to V5 sources are the original WebM files.
+SHA-256 of the source audio, then of the decoded PCM16 WAV that the engines
+read. For the interview MOSS read two parts, cut at sample frame 27,465,717.
+AliMeeting sources are channel zero of the far-field recordings. AMI sources
+are the Mix-Headset files. V3 to V5 sources are the original WebM files.
 
 ```text
 ID          Source SHA-256
@@ -275,6 +297,8 @@ IS1009a     2bba6504c6966d6944cdce60802017d6771d40d7c4ba00da39868eccd38fe7e3
 ES2004a     94ab5b98b6526e2ead8770b2f3b4ae1b78b3ab118bbc4209fee6eaacef7ba063
 ES2004b     040f40fa53b7cf7f86a6c9e29baec512186864e0c29badc6267b707784658327
 Interview   6d3de06a36fa195a6ee7651f0af98f7c3289e50465222bddebd5ee806cbb0492
+  part 1    6faacb4cc2125ee313500976314c0d9c615359c17f5275dc333b7cbd3af29c70
+  part 2    ea8beb29a0e2fc11cd66200de4d0a615684892e0535459becd72d488d761b95d
 Podcast     311584cde208ac5022681d1fb713c133266db935283d3d2308fb08cf32ede5c7
 V3          f5185ce267a309444e766e485b1145864caaf6d34d7d915ba33ba914f71689bc
 V4          2886d0a75d77be34b32c546ee88d648534603a9c6651476bcb81ced9caf8e205
