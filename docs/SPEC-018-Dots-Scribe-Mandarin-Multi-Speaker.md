@@ -1,8 +1,8 @@
 ---
 specId: SPEC-018
-title: dots.scribe-mini for Mandarin multi-speaker audio, and Paraformer retirement
-status: Draft (awaiting owner approval)
-priority: P1
+title: dots.scribe-mini for Mandarin multi-speaker audio (deferred design)
+status: Deferred (not approved)
+priority: P3
 creationDate: 2026-12-28
 relatedSpecs:
   - ADR-002
@@ -14,19 +14,33 @@ relatedSpecs:
 
 # SPEC-018: dots.scribe-mini for Mandarin multi-speaker audio
 
-## 1. Decision and stages
+## 1. Status and stages
 
-The owner decided on 2026-12-28 that dots.scribe-mini Q8 replaces Paraformer for
-Mandarin with several speakers, and that its longer run time is acceptable.
-Qwen3-ASR stays for one speaker and MOSS for English with several. The evidence is
-[round 4](2026-12-28-moss-dots-mandarin-round4.md): 16.87% pooled cpCER against
-52.73% on eight meetings, 24 omissions against 88, and a 3.32 GiB peak.
+**Deferred on 2026-12-28. Nothing here is approved for implementation.** Paraformer stays
+the Mandarin engine for several speakers, with no retirement date. dots.scribe-mini Q8 is a
+tracked candidate. This document keeps the design and pins for later.
+
+[Round 4](2026-12-28-moss-dots-mandarin-round4.md) supports dots on meetings: 16.87% pooled
+cpCER against 52.73%, 24 omissions against 88 and a 3.32 GiB peak on eight recordings. It
+does not on interviews, the owner's main use. There dots dropped speech that the other
+engines had, the owner preferred Paraformer on most selected clips, and no human reference
+exists.
+
+**Work resumes only when both hold.**
+
+1. On whole interviews of the kind the owner listens to, dots has no more omissions than
+   Paraformer, and the owner prefers it.
+2. Metal support is merged into speech.cpp main or supported by `mlx-audio`, or the owner
+   explicitly accepts the fork pin.
+
+MOSS stays in that comparison as the other possible answer. If work resumes, these are the
+stages.
 
 | Stage | Change | Gate |
 | --- | --- | --- |
 | 1 | Add the opt-in alias `dots-scribe-mini`. Paraformer and all defaults stay. The live service leaves `DOTS_SCRIBE_DIR` unset, so the alias is listed but not requestable | Model-free tests, lifetime tests and a minimal real HTTP run on an isolated instance (section 8), then review |
 | 2 | Accept it fully over HTTP, then enable it on the live service | Owner accepts the result |
-| 3 | Retire the `paraformer` alias (section 9) | Stage 2 passed, PureSubs moved, corrected listening page heard by the owner, section 9 gap settled |
+| 3 | Optional: retire the `paraformer` alias (section 9) | A separate owner decision after stage 2, with PureSubs moved and the section 9 gap settled |
 
 Mandarin with several speakers always has a working engine. Merging and deploying
 each stage needs the owner. This document changes no code.
@@ -239,7 +253,9 @@ chunk leave no process or file, and memory returns after idle exit.
 **Rollback.** Stage 1 and 2: stop sending the alias, or unset `DOTS_SCRIBE_DIR`. Stage 3:
 revert the retirement commit and restart. Stored transcripts keep their labels.
 
-## 9. Stage 3: retire Paraformer
+## 9. Stage 3, reference only: retiring Paraformer
+
+No retirement is planned. This section records what one would involve.
 
 Follow the existing pattern. Remove the entry from `_REGISTRY` and add the alias and its
 model ID to `_RETIRED_MODELS`. The registry is searched first, so the second step alone has
@@ -280,9 +296,9 @@ with speakers has no engine above the dots limit. Subtitles are not a reason to 
   candidate build restores the registry entry, and its HTTP output must equal its own offline
   run. The owner then decides whether to merge the reverted retirement.
 
-## 10. Open owner decisions
+## 10. Decisions needed if work resumes
 
-1. Approve the ADR-002 amendment in section 2, with its exit condition and review date.
+1. The ADR-002 amendment in section 2, with its exit condition and review date.
 2. Duration limit: 2,240 s, or 3,070 s to cover the 51-minute interview on completion
-   evidence alone. Recommended: 2,240 s for stage 1, then decide after stage 2.
-3. Recordings above the limit after stage 3: reject them, or delay stage 3.
+   evidence alone.
+3. Whether to retire Paraformer at all, and what happens to recordings above the limit.

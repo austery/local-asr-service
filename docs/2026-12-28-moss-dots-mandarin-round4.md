@@ -1,12 +1,14 @@
 # MOSS, dots.scribe-mini and Paraformer on Mandarin, round 4
 
-**dots.scribe-mini Q8 is the choice for Mandarin with several speakers.** MOSS
-passed three of four frozen rules, with a slightly better pooled speaker error
-than dots. It failed the fourth, on both memory and speed. The upstream fix for
-the lost dots meeting then passed all its conditions on eight meetings. These
-were offline runs. The gateway is unchanged, and dots has no HTTP acceptance.
+**No engine was switched. Paraformer stays, and dots.scribe-mini Q8 is a tracked
+candidate.** On meetings the frozen rules chose dots: MOSS passed three of four,
+with a slightly better pooled speaker error, and failed the fourth on memory and
+speed. With the upstream timestamp fix dots finished all eight meetings. On
+interviews dots dropped speech that the other engines had, and the owner preferred
+Paraformer on most selected clips. These were offline runs, and the gateway is
+unchanged.
 
-[Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [Integration proposal](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
+[Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [Deferred design](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
 
 ## Question and setup
 
@@ -184,6 +186,24 @@ reference speaker talks for more than 0.2 s of it.
 | Overlapped | 1,097 | 70.1% | 41.6% |
 | Not overlapped | 617 | 92.4% | 95.6% |
 
+## Interviews, post hoc
+
+V3 to V5 are the owner's usual material. **None has a human reference**, so nothing
+here is an error rate.
+
+- **Speech one engine lacks.** Each interview was cut into 8 s pieces. A piece counts
+  as lacking when the two other engines share at least 70% of its characters and this
+  one recovers under half. dots lacked three pieces, all in V5, at 7:52, 9:28 and 9:36.
+  MOSS and Paraformer lacked none.
+- **Blind listening.** The owner heard eight 24 s clips and preferred Paraformer on
+  five, dots on one, and called two ties. The clips were chosen for the largest
+  disagreement between dots and Paraformer, so they do not represent the recordings.
+  Clip 3, a vote for Paraformer, is void: the page cut a 132 s dots segment at the wrong
+  place. That leaves four, one and two.
+- **The three meeting clips have references.** dots had the lower cpCER on each: 27.0%
+  against 43.7%, 38.2% against 87.5%, and 6.1% against 29.0%. The owner preferred
+  Paraformer on the first two and called the third a tie.
+
 ## Deviations
 
 - The unit time limit was raised from 25 to 60 minutes before the plan was frozen,
@@ -204,9 +224,11 @@ reference speaker talks for more than 0.2 s of it.
 - The longest scored recording is 37.3 minutes. dots also finished a 51-minute
   interview in round 3, without a reference.
 - dots segments can be long. The median was 21.3 s and the longest 146 s on V4.
-- Blind listening is not done. The first listening page was faulty: it interleaved
-  overlapping speech character by character, so dots looked fragmented. Remarks made
-  on it are void. A corrected page awaits the owner.
+- The first listening page was faulty: it interleaved overlapping speech character by
+  character, so dots looked fragmented. Remarks made on it are void. The listening result
+  above comes from the corrected page.
+- Meetings have references and interviews do not. A comparison of the whole interviews by
+  the owner is still open.
 - HTTP acceptance has not been done.
 
 ## Fingerprints

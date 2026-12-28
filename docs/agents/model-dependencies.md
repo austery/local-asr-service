@@ -85,11 +85,11 @@ stops there. It does not change a pin, download weights or run an A/B. The
 
 ## Not dependencies
 
-- `dots-studio/dots.scribe-mini` is the chosen candidate for Mandarin with several
-  speakers. The gateway does not load it yet. See the
+- `dots-studio/dots.scribe-mini` is a tracked candidate for Mandarin with several
+  speakers. The gateway does not load it, and Paraformer stays. See the
   [latest study](../2026-12-28-moss-dots-mandarin-round4.md) and the
-  [proposal](../SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md#3-pins), which holds the
-  pins. The check command does not cover them. Look at these by hand:
+  [deferred design](../SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md#3-pins), which holds
+  the pins and the conditions to resume. The check command does not cover them. Look at these by hand:
   - Is dots.scribe merged into
     [speech.cpp main](https://github.com/nyosegawa/speech.cpp), or supported by
     `mlx-audio`? Either one ends the need for the fork.
