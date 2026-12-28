@@ -201,6 +201,12 @@ interviews. Four meetings had matched Paraformer results. It separates
 fresh runs from tail experiments with reused prefixes and records the remaining
 omissions and speaker errors.
 
+[Round 3](docs/2026-12-27-dots-moss-paraformer-round3.md) compared dots Q8 with
+Paraformer on eight Mandarin meetings and with MOSS on English recordings, all
+from client-encoded MP3. dots had clearly lower speaker errors than Paraformer
+but lost one whole meeting to a timestamp check. It missed two English criteria
+against MOSS. No model was switched.
+
 ## Historical English results
 
 ### English meetings
