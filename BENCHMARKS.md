@@ -208,11 +208,13 @@ but lost one whole meeting to a timestamp check. It missed two English criteria
 against MOSS. No model was switched.
 
 [Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) compared MOSS with dots on
-Mandarin. MOSS had a slightly lower pooled speaker error but exceeded the memory
-and speed limits. With the upstream timestamp fix, dots finished all eight meetings
-at 16.87% pooled cpCER against 52.73% for Paraformer. On one of three
-interviews dots dropped speech, and interviews have no reference to settle the
-comparison. Paraformer stays, and dots is a tracked candidate with a
+Mandarin. Pooled cpCER on seven meetings was 15.84% for MOSS, 16.90% for dots and
+49.32% for Paraformer. MOSS first exceeded the memory and speed limits. An MLX cache
+limit then cut its peak on a 51-minute interview from 17.45 to 10.54 GiB with identical
+output. One listener preferred it on two of three whole interviews and called the third
+a tie. MOSS is recommended, pending the
+[gateway change](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md) and live acceptance.
+Paraformer stays until then, and dots is a tracked candidate with a
 [deferred design](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md).
 
 ## Historical English results

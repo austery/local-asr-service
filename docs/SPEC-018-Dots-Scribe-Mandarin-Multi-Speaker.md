@@ -21,10 +21,9 @@ the Mandarin engine for several speakers, with no retirement date. dots.scribe-m
 tracked candidate. This document keeps the design and pins for later.
 
 [Round 4](2026-12-28-moss-dots-mandarin-round4.md) supports dots on meetings: 16.87% pooled
-cpCER against 52.73%, 24 omissions against 88 and a 3.32 GiB peak on eight recordings. Interviews,
-the owner's main use, are not settled. dots dropped speech on one of three, the owner's
-listening on four valid clips was two for Paraformer, one for dots and one tie, and no
-human reference exists.
+cpCER against 52.73% and a 3.32 GiB peak on eight recordings. On whole interviews, the
+owner's main use, it dropped speech on one of three and found an extra person on another.
+MOSS was preferred there and is [proposed instead](SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
 
 **Work resumes only when both hold.**
 
@@ -33,7 +32,7 @@ human reference exists.
 2. Metal support is merged into speech.cpp main or supported by `mlx-audio`, or the owner
    explicitly accepts the fork pin.
 
-MOSS stays in that comparison as the other possible answer. If work resumes, these are the
+If work resumes, these are the
 stages.
 
 | Stage | Change | Gate |

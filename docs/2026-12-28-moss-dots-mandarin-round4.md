@@ -1,14 +1,16 @@
 # MOSS, dots.scribe-mini and Paraformer on Mandarin, round 4
 
-**No engine was switched. Paraformer stays, and dots.scribe-mini Q8 is a tracked
-candidate.** On meetings the frozen rules chose dots: MOSS passed three of four,
-with a slightly better pooled speaker error, and failed the fourth on memory and
-speed. With the upstream timestamp fix dots finished all eight meetings. On
-one interview dots dropped speech that the other engines had. In a small blind test on
-clips chosen for disagreement, the owner preferred Paraformer on four of seven valid
-clips and dots on one. These were offline runs, and the gateway is unchanged.
+**MOSS is the recommended engine for Mandarin with several speakers, pending a
+gateway change and live acceptance.** Nothing was switched. Paraformer stays in
+service until then, and dots.scribe-mini Q8 is a tracked candidate.
 
-[Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [Deferred design](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
+The frozen rules first chose dots, because MOSS failed the limits on memory and
+speed. Two later results changed the recommendation. A cache limit cut MOSS's peak on
+the longest interview from 17.45 to 10.54 GiB with identical output. On three whole
+interviews, one listener ranked MOSS first twice and called the third a tie. The speed
+rule is still missed on the densest meeting.
+
+[Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [MOSS proposal](SPEC-019-MOSS-Mandarin-Multi-Speaker.md) · [Deferred dots design](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
 
 ## Question and setup
 
@@ -85,9 +87,52 @@ kept from encoding add to it. Over all 11 units the footprint follows 2.73 GiB p
 0.216 GiB per 1,000 prompt and output tokens (R² 0.995). It passes 16 GiB near
 61,400 tokens. This fit was made after the runs.
 
-**Half of that growth is unexplained.** The key-value cache needs about 0.107 GiB
-per 1,000 tokens. We did not find what holds the rest. The peak size of the MLX
-buffer cache during generation was not measured, and a cache limit was not tried.
+MLX's active memory grew by 0.12 GiB per 1,000 tokens, close to the 0.107 GiB that a
+16-bit key-value cache needs. The other half was memory that MLX had freed and kept.
+MLX Audio's cache grows every 256 tokens by copying each layer into a larger buffer.
+The old buffers are too small to reuse and are cleared only every 256 tokens.
+
+### Cache limit
+
+`mx.set_cache_limit` was set to 1 GiB in the harness, with the same prompt and options.
+The pass conditions were fixed first: identical output, at most 14 GiB and at most 10%
+more inference time.
+
+| Recording | Peak without, GiB | Peak with, GiB | Text, times, speakers | Inference time | Result |
+| --- | ---: | ---: | --- | ---: | --- |
+| V5, 51.2 min | 17.45 | 10.54 | identical | +9.2% | pass |
+| R8007_M8010, densest | 14.25 | 9.67 | identical | +10.1% | **time missed** |
+
+Splash was in use during the second run, so its time is not a clean measurement. It is
+still recorded as a miss. A planned 2 GiB comparison was dropped for the same reason.
+Over the five runs with the limit, the peak follows 5.06 GiB plus 0.082 GiB per 1,000
+tokens, with a worst residual of 0.2 GiB. Another project,
+[speech-swift](https://github.com/soniqo/speech-swift/pull/525), reports the same remedy
+for MOSS on MLX.
+
+### Output length
+
+An open upstream issue describes MOSS ending by itself near 16,384 output tokens on
+long recordings. Our 20 earlier runs did not show it. Eleven passed that count, and
+every run ended with the end token. The largest uncovered tail was 33 s, on IS1009a,
+without reference speech in it. We do not know why our runs differ. The weight file is
+the same as upstream's current one.
+
+### Official prompt
+
+Upstream does ship a Mandarin prompt, as its default. Our reports said it did not. Three
+recordings were rerun with it, under the cache limit.
+
+| Recording | Official cpCER | Our cpCER | Official DER | Our DER | People | Validator |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| R8009_M8019 | 9.43% | 9.39% | 2.31% | 2.50% | 2/2 | order, 0.14 s |
+| R8007_M8011 | 15.18% | 15.02% | 7.38% | 7.27% | 4/4 | accepted |
+| V3 | | | | | 3 | accepted |
+
+Pooled over the two meetings, cpCER was 12.73% with the official prompt and 12.62% with
+ours. On V3 the texts differ by 0.2%. The rule fixed beforehand was to use the official
+prompt unless it was more than 1.0 point worse, so the proposal uses it. All MOSS
+Mandarin scores elsewhere in this report come from our prompt.
 
 ## Lossless input
 
@@ -207,6 +252,25 @@ here is an error rate.
   against 43.7%, 38.2% against 87.5%, and 6.1% against 29.0%. The owner preferred
   Paraformer on the first two and called the third a tie.
 
+### Whole interviews
+
+The owner then compared the complete transcripts side by side, with aligned audio and
+hidden engine names. The column order changed for each interview.
+
+| Interview | Order | Main reasons given |
+| --- | --- | --- |
+| V3, three hosts, informal | MOSS, dots, Paraformer | Paraformer had many wrong words. dots found a fourth person |
+| V4, professional | no essential difference | The few speaker errors were Paraformer's |
+| V5, many interjections | MOSS, Paraformer, dots | dots dropped speech. Paraformer had many wrong words |
+
+The remarks that could be checked against the outputs held. On V3 dots had four speaker
+labels and the others three. MOSS wrote the product name Opus correctly all five times,
+dots once and Paraformer never. On V5 dots lacked 12.5 s from 7:50. dots alone
+wrote TikTok correctly on V3.
+
+This is one listener, and V5 was sampled, not heard in full. Segment length can hint at the
+engine. No reference exists, so no error rate follows.
+
 ## Deviations
 
 - The unit time limit was raised from 25 to 60 minutes before the plan was frozen,
@@ -216,6 +280,8 @@ here is an error rate.
   stop. It enters no rule.
 - The first plan for the dots rerun waited for Splash to be idle. A fallback that
   would run beside a busy Splash was added and never needed.
+- The cache limit, the official prompt and the whole-interview listening came after the frozen
+  rules. They change the recommendation, not the recorded rule results.
 - An interim score was computed after nine of eleven MOSS units, with the frozen
   scorer. Nothing was changed after it.
 
@@ -223,15 +289,14 @@ here is an error rate.
 
 - Seven meetings decide rule 1. AliMeeting contributed to upstream speaker tuning
   of dots, and five of the meetings were used in earlier rounds.
-- The MOSS Mandarin prompt is our own translation. Upstream ships none.
+- Most MOSS Mandarin runs used our own prompt, not the official one.
 - The longest scored recording is 37.3 minutes. dots also finished a 51-minute
   interview in round 3, without a reference.
 - dots segments can be long. The median was 21.3 s and the longest 146 s on V4.
 - The first listening page was faulty: it interleaved overlapping speech character by
   character, so dots looked fragmented. Remarks made on it are void. The listening result
   above comes from the corrected page.
-- Meetings have references and interviews do not. A comparison of the whole interviews by
-  the owner is still open.
+- Meetings have references and interviews do not.
 - HTTP acceptance has not been done.
 
 ## Fingerprints

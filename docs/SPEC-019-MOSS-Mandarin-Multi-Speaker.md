@@ -1,0 +1,162 @@
+---
+specId: SPEC-019
+title: MOSS for Mandarin multi-speaker audio
+status: Draft (awaiting owner approval)
+priority: P1
+creationDate: 2026-12-28
+relatedSpecs:
+  - ADR-002
+  - SPEC-016
+  - SPEC-018
+---
+
+# SPEC-019: MOSS for Mandarin multi-speaker audio
+
+## 1. Goal
+
+Let the existing `moss-transcribe-diarize` alias accept Mandarin recordings with several
+speakers. MOSS already serves English. [Round 4](2026-12-28-moss-dots-mandarin-round4.md)
+gives the evidence: 15.84% pooled cpCER on seven meetings against 49.32% for Paraformer, and
+first place or a tie on three whole interviews with one listener.
+
+- **English does not change** in any way (section 6).
+- **Paraformer stays** in service and stays the default. Its future is a separate owner
+  decision after live acceptance.
+- Qwen3-ASR stays for one speaker. No model, weight or package changes.
+
+This document changes no code. Merging and deploying each need the owner.
+
+## 2. What changes
+
+One policy per language replaces the fixed English values. Anything not listed is shared.
+
+| Item | `en`, unchanged | `zh`, new |
+| --- | --- | --- |
+| Accepted `language` | `en`, `en-us`, `en_us`, `eng`, `english` | `zh`, `zh-cn`, `zh_cn`, `cn`, `chinese` |
+| Prompt | Fixed English prompt | Official upstream default (section 3) |
+| Duration limit | 1,800 s | 3,100 s |
+| Inference deadline | 900 s | 60 min per audio hour, at least 900 s |
+| MLX cache limit | None | 1 GiB during the job |
+| Start order | Strict | A step back of at most 0.5 s is sorted |
+| `language` in the result | `en` | `zh` |
+
+`auto` and other languages still fail with 400. The alias, model ID and response fields stay,
+so no stored name changes.
+
+**Files:** `model_registry.py`, `execution.py`, `mlx_engine.py`, `moss_output.py`,
+`model_worker.py`, `routes.py` (descriptions), `MODELS.md`, `docs/api.md`, README and tests.
+Radius is Trunk and Structure is touched.
+
+## 3. Design
+
+- **Prompt.** `DEFAULT_PROMPT` from the
+  [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py)
+  at `79c675f`, copied exactly and covered by a test. It scored 12.73% against 12.62% for our
+  own prompt on two meetings.
+- **Cache limit.** The engine calls `mx.set_cache_limit` before a `zh` job and restores the
+  previous value in `finally`. This is a public MLX call and needs no upstream patch. It cut
+  the V5 peak from 17.45 to 10.54 GiB with identical output and 9.2% more time.
+- **Memory.** Five limited runs fit 5.06 GiB plus 0.082 GiB per 1,000 tokens. A 3,100 s
+  recording that also reaches the output cap would need about 11.1 GiB. That is an estimate.
+  A 16 GB Mac would have little room left, and this proposal does not claim to support one.
+- **Duration limit.** 3,100 s covers the longest recording tested, V5 at 3,069 s. The longest
+  one with a human reference is 2,240 s. A 45-minute limit would exclude V4 and V5, the
+  owner's usual material.
+- **Deadline.** The present 900 s alarm would kill V5, which needed 904 s without the cache
+  limit and 988 s with it. The densest meeting took 28 minutes per audio hour with the limit,
+  and a busy Splash slowed MOSS by 1.85. The product, about 52 minutes, is an estimate. The
+  parent already probes the duration before enqueue. It passes the value in the existing job
+  parameters, and the worker sets the alarm from it.
+- **Order tolerance.** The validator rejected 2 of 11 Mandarin runs for a start 0.04 s early.
+  Other runs reached 0.14 s. Segments within 0.5 s are sorted by start. Text and times are
+  never edited.
+
+## 4. Failure behavior
+
+**A partial transcript is never returned.** Each case fails the whole request.
+
+| Case | Status |
+| --- | --- |
+| Language, format or unreadable audio | 400 before enqueue |
+| Longer than the limit | 422 before enqueue |
+| Output reaches 32,768 tokens | 422 |
+| Uncovered tail over 30 s, which is how an early stop shows | 422 |
+| No segment markers, as [upstream issue 61](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/61) reports after near-silence | 422 |
+| A larger step back in time, a bad label, empty text, text and segments that disagree | 422 |
+| Deadline reached | 500. The worker exits and queued jobs fail, as today |
+
+- **Dense speech.** The densest meeting used 29,465 tokens in 31 minutes and would reach the
+  cap at about 34. V5's density would reach it at about 63.
+- **Early stop.** Upstream users report MOSS ending near 16,384 tokens on long recordings. None
+  of our runs did, and we cannot explain the difference. Each job logs output tokens, whether
+  the cap was reached, the covered end and the duration, without text. A stop inside the last
+  30 s would not be caught.
+
+**Fallback above the limit or after a 422**
+
+| Option | Assessment |
+| --- | --- |
+| **(a) Reject with a clear error, and the caller resubmits to `paraformer`** | **Recommended.** One explicit model per request, as in SPEC-017. Paraformer has no duration limit |
+| (b) The gateway switches to Paraformer by itself | Hides which model answered and holds the queue for two jobs |
+| (c) Chunks with speaker matching | Ruled out here. ADR-002 excludes speaker reconciliation across chunks. Others do run MOSS in short windows on 16 GB Macs, by their own reports |
+
+Earlier text must never be placed in the prompt. Another project reports silently lost
+sentences from that.
+
+## 5. Boundary and callers
+
+**ADR-002** limits MOSS to English and 30 minutes, so it needs an owner-approved amendment
+before the code merges. The amendment adds Mandarin with the limits above. No new engine,
+dependency or speaker logic is added, so its other rules hold.
+
+**PureSubs brief**, for its own project:
+
+- Send `moss-transcribe-diarize` with `language=zh` for Mandarin with two or more speakers.
+- Send the whole file up to 3,100 s. The 29-minute split stays for English only. V5 as a
+  64 kbit/s MP3 is about 23.4 MiB, just under the present 24 MiB split.
+- Allow the deadline plus queue time. Do not retry a 422 unchanged. Resubmit to `paraformer`.
+- Speaker labels are `S01`, `S02`, not `Speaker 0`.
+- **Lossless input is an option to test.** MP3 raised cpWER on one English meeting from 9.28%
+  to 19.78% and cpCER on one Mandarin meeting from 14.53% to 16.62%. FLAC is already accepted.
+
+## 6. Verification
+
+**Model-free, with each guard shown to fail when removed**
+
+- Both policies: languages, limits at the boundary, prompt text, deadline from duration.
+- The cache limit is set for `zh`, restored after success, failure and rejection, and never
+  touched for `en`.
+- Every row of the failure table, a step back of 0.5 s and just over it, and a real alarm.
+
+**English unchanged**
+
+- The existing MOSS tests pass without edits, except for tests that reject `zh`.
+- A test records the full upstream call for `en`: prompt, budget, temperature, step size, no
+  cache-limit call and a 900 s alarm.
+- One real run of ES2004a from the original WAV over HTTP equals the saved output.
+
+**HTTP acceptance on an isolated instance, then live with approval**
+
+1. R8009_M8019, R8007_M8011 and V3 equal the saved official-prompt output in text, times and
+   speakers.
+2. V4, V5 and the other six meetings complete or fail with the documented status. Score the
+   meetings. No meeting is worse than Paraformer on cpCER.
+3. Peak process tree is at most 14 GiB, and memory returns after idle exit.
+4. V5 and the densest meeting once with Splash idle and once with it generating. Both finish
+   inside the deadline, and available memory stays above 6 GiB.
+5. One request over the limit, one cancelled and one worker kill. The next request works.
+6. The owner reviews one new interview.
+
+**Rollback.** Revert the change and restart. PureSubs sends Mandarin to `paraformer` again.
+Stored transcripts keep their labels.
+
+## 7. Open owner decisions
+
+1. Approve this change and the ADR-002 amendment.
+2. Duration limit for `zh`: 3,100 s as tested, or 3,600 s without evidence above 51 minutes.
+   Recommended: 3,100 s.
+3. Fallback: PureSubs resubmits to Paraformer, as recommended, or the job simply fails.
+4. Whether PureSubs tests lossless input now or later.
+
+After acceptance, a separate decision covers Paraformer. It is the fallback here, so it should
+not be retired while option (a) is in use.

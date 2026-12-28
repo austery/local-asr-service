@@ -28,8 +28,9 @@ December 27, 2026, with no paid calls.
 - **Paraformer.** The gateway engine at `77cc062`, FunASR 1.4.29 on MPS.
 - **MOSS.** `OpenMOSS-Team/MOSS-Transcribe-Diarize` at `704aa4a9`, BF16, through
   MLX Audio 0.6.12 and MLX 0.33.0, with the gateway's English prompt, options
-  and output validator. For Mandarin the prompt was our own translation, because
-  upstream ships none.
+  and output validator. For Mandarin the prompt was our own translation. We
+  wrote then that upstream ships none, which was wrong. See the
+  [prompt comparison](2026-12-28-moss-dots-mandarin-round4.md#official-prompt).
 
 The [Mini checkpoint](https://huggingface.co/dots-studio/dots.scribe-mini/tree/4bff64777bedc9154346bfe188262676272f6906),
 WeSpeaker ResNet34-LM and Community-1 PLDA revisions match the previous study.
