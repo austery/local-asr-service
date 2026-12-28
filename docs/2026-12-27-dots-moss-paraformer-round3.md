@@ -245,7 +245,7 @@ These checks ran after scoring. They change no verdict above.
 
 - The sample is small. AliMeeting contributed to upstream speaker tuning of dots,
   and the three AMI meetings appeared in earlier MOSS studies.
-- Blind listening has not been done. Sixteen short clips are prepared.
+- Blind listening has not been done.
 - Accuracy is unknown for the podcast and V3 to V5. The interview has no speaker
   scores. F16, a live HTTP request and retries of failed units were not run.
 - The three Mandarin criteria files exceed the gateway's 30-minute MOSS limit.

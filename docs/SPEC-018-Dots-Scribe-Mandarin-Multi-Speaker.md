@@ -24,9 +24,9 @@ Qwen3-ASR stays for one speaker and MOSS for English with several. The evidence 
 
 | Stage | Change | Gate |
 | --- | --- | --- |
-| 1 | Add the opt-in alias `dots-scribe-mini`. Paraformer and all defaults stay | Model-free tests, review |
-| 2 | Accept it over HTTP on the Mac (section 8) | Owner accepts the result |
-| 3 | Retire the `paraformer` alias (section 9) | Stage 2 passed, PureSubs moved, section 9 gaps settled |
+| 1 | Add the opt-in alias `dots-scribe-mini`. Paraformer and all defaults stay. The live service leaves `DOTS_SCRIBE_DIR` unset, so the alias is listed but not requestable | Model-free tests, lifetime tests and a minimal real HTTP run on an isolated instance (section 8), then review |
+| 2 | Accept it fully over HTTP, then enable it on the live service | Owner accepts the result |
+| 3 | Retire the `paraformer` alias (section 9) | Stage 2 passed, PureSubs moved, corrected listening page heard by the owner, section 9 gap settled |
 
 Mandarin with several speakers always has a working engine. Merging and deploying
 each stage needs the owner. This document changes no code.
@@ -61,7 +61,10 @@ fork disappears.
 | `dots-studio/dots.scribe-mini` | `4bff64777bedc9154346bfe188262676272f6906` |
 | Q8_0 GGUF, SHA-256 | `f327cbb2ff1e989a363ea0e88820e700c1381103a87be5d011460d7431ce973c` |
 | `pyannote/wespeaker-voxceleb-resnet34-LM` (CC-BY-4.0) | `837717ddb9ff5507820346191109dc79c958d614` |
-| `pyannote/speaker-diarization-community-1`, PLDA (CC-BY-4.0) | `3533c8cf8e369892e6b79ff1bf80f7b0286a54ee` |
+| its `pytorch_model.bin`, SHA-256 | `366edf44f4c80889a3eb7a9d7bdf02c4aede3127f7dd15e274dcdb826b143c56` |
+| `pyannote/speaker-diarization-community-1` (CC-BY-4.0) | `3533c8cf8e369892e6b79ff1bf80f7b0286a54ee` |
+| its `plda/plda.npz`, SHA-256 | `9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255` |
+| its `plda/xvec_transform.npz`, SHA-256 | `325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f` |
 
 - **Build.** A script checks out both commits and runs CMake in Release mode for the
   `speech-cli` target. `GGML_NATIVE` is on, so the binary targets this Mac and a
@@ -70,7 +73,8 @@ fork disappears.
 - **Install.** `DOTS_SCRIBE_DIR` names a directory with the binary and GGUF. The
   gateway never downloads or builds them. The Hugging Face files load offline from
   the pinned cache.
-- **Startup.** `load()` compares the binary and all weight hashes with the pins.
+- **Startup.** `load()` compares the binary, the GGUF and the three speaker files with the
+  hashes above.
   Hashing the 2.5 GB GGUF took 1 to 5 s here. A mismatch is a `LOAD_ERROR`.
 
 ## 4. Runtime design
@@ -97,40 +101,58 @@ that environment. `mypy` and `tach` with the new package are unverified.
 SDK and the small speaker model. The serial queue still runs one job at a time.
 
 **Child processes need a new rule.** `ProcessTransport` sends SIGTERM and then SIGKILL
-to the worker alone. In a model-free probe on macOS the native child survived both and
-would keep its memory. With the worker in its own process group, signaling the group
-ended both.
+to the worker alone. In a model-free probe on macOS a native child survived both and
+would keep its memory. Signaling a process group from the service is not safe either,
+because a crashed worker may already be reaped and the group ID reused.
 
-- For engine type `dots` the worker calls `setpgid(0, 0)` before it starts a child.
-- The worker and its children hold the write end of a lifetime pipe. The parent reads
-  EOF only when all of them are gone.
-- `ProcessTransport.close` signals the group only while that pipe is open. A live member
-  keeps the group ID reserved, so the signal cannot reach another process. This matters
-  when the worker crashed, because `is_alive` may already have reaped it.
-- Disposal then waits for EOF. Without it, disposal fails and keeps ownership, as today.
-- Children inherit the lifetime pipe and no queue descriptor, so result EOF stays valid.
-- The pipe is a design from this review. Stage 1 must prove it. The probe covered only
-  the group signal.
-- If the service itself is killed with SIGKILL, a running child can live until its
-  chunk ends. This remains a known limit.
+- **Guard.** The worker starts a small guard process, and the guard starts `speech`. The
+  guard holds the read end of an ownership pipe whose only write end is in the worker.
+  When the worker ends for any reason, the guard reads EOF and kills `speech`. That is
+  its own unreaped child, so the process ID cannot have been reused.
+- **Proof of disposal.** Worker, guard and `speech` hold the write end of a lifetime
+  pipe. `ProcessTransport.close` waits for its EOF after reaping the worker. Without EOF,
+  disposal fails and keeps ownership, as today. No replacement starts earlier.
+- **Service death.** The current worker does not notice when the service dies, and with
+  an idle timeout of zero it would stay. A `dots` worker watches its parent process and
+  exits, which triggers the guard.
+- **Guard death.** The job fails and the worker exits. `speech` may finish its chunk, but it
+  holds the lifetime pipe open, so disposal fails and no replacement starts until it ends.
+- Children inherit these two descriptors only, so result EOF stays valid.
 
-**Other lifetime cases.**
+A second probe used a shell that ignores SIGTERM in place of `speech`. After SIGTERM or
+SIGKILL of the worker, the parent saw EOF within 0.7 s and no process was left. After
+SIGKILL of the service all three were gone. The probe is not the real transport. Stage 1
+must prove the same there.
 
-- *Cancellation* releases the waiter, not the inference, as for every engine.
-- *Idle exit* happens only between jobs, when no child exists.
-- *A crashed or stuck child* fails the job. The engine kills it after 1,200 s and the
-  worker survives.
-- *Job deadline.* 60 minutes per audio hour, at least 10 minutes. The slowest meeting
-  took 18.5 minutes per audio hour, and a busy Splash slowed another by 2.42, so 30
-  minutes would not cover both. That product, about 45 minutes, is an estimate.
-- *Temporary audio.* The SDK writes chunk files to the temporary directory, and a
-  killed worker cannot delete them. The engine must place them in the request's upload
-  directory, which the service removes in `finally`.
+**Audio lifetime.** On cancellation or a model switch the service deletes the upload
+directory before inference stops. dots reads files across many chunks, so it cannot use
+that directory.
+
+- The transport creates one private scratch directory per worker and removes it only
+  after the lifetime EOF.
+- The engine first decodes the upload into a job directory there. The SDK's temporary
+  files go to the same place. The engine removes the job directory when the job ends.
+- If the upload is already gone, the job fails and nobody is waiting for it.
+- After SIGKILL of the service the scratch directory stays, as uploads do today.
+
+**Deadlines.**
+
+- *Job:* 60 minutes per audio hour, at least 10 minutes. The slowest meeting took 18.5
+  minutes per audio hour, and a busy Splash slowed another by 2.42. That product, about
+  45 minutes, is an estimate, and 30 minutes would not cover it.
+- *Native call:* 1,200 s or the time left for the job, whichever is shorter. On expiry
+  the engine kills the child and the job fails. The worker and queued jobs continue.
+- *Backstop:* an OS alarm 60 s after the job deadline, as MOSS has, for a hang outside the
+  native call. It ends the worker, and queued jobs fail.
+
+**Other cases.** Cancellation releases the waiter, not the inference, as for every engine.
+Idle exit happens only between jobs, when no child exists.
 
 ## 5. Request contract
 
-Explicit selection only, like MOSS. Passthrough never selects it, and it cannot be the
-startup model.
+Explicit selection only, like MOSS. Passthrough never selects it, and `main.py` rejects it
+as the startup model. `GET /v1/models` lists it with `configured` and `requestable` false
+and a reason while `DOTS_SCRIBE_DIR` is unset.
 
 | Input | Result |
 | --- | --- |
@@ -146,10 +168,10 @@ startup model.
 - **Limit: 2,240 s (37 min 20 s)**, the longest recording with a human reference. A
   51-minute interview finished whole in round 3 but was never scored. See section 10.
 - **Whole file.** The caller must not split a recording. Labels hold for one upload.
-- **Decoding.** The engine first decodes the upload to mono 16 kHz PCM16 WAV with the
-  round 3 ffmpeg options. The CLI reads only WAV.
-- **No subtitles at first.** Segments can last 146 s, with a 21.5 s median on one
-  interview, so SRT or VTT cues would be unusable.
+- **Decoding.** The engine decodes to mono 16 kHz PCM16 WAV with the round 3 ffmpeg
+  options. The CLI reads only WAV.
+- **No subtitles in the first version.** Segments can last 146 s, with a 21.3 s median on
+  one interview, so SRT or VTT cues would be unusable. Support would be a separate change.
 
 ## 6. Response mapping
 
@@ -160,15 +182,19 @@ added.
 
 **PureSubs** stores `paraformer` in job and channel settings and hard-codes it for
 podcasts. It must send the new alias, `language=zh`, one whole file and a client timeout
-above the job deadline. That is a brief for the PureSubs project.
+above the job deadline. dots returned 1.3 segments per speaker turn on eight meetings and
+Paraformer 5.9, or 5.0 without the meeting where it found one speaker. PureSubs can check
+whether it still needs to merge segments. That is a brief for the PureSubs project.
 
 ## 7. Files touched in stage 1
 
 `model_registry.py` (alias, revision, limit), `execution.py` (validation), `factory.py`,
-`config.py`, `transcription.py` (duration check beyond MOSS), `model_worker.py` (process
-group, deadline), `transport.py` (group disposal), the two new modules,
-`pyproject.toml`, `uv.lock`, the adapter allowlist in the fitness tests, `MODELS.md` and
-the dependency page. The radius is Trunk and Structure is touched.
+`config.py`, `main.py` (startup rejection), `routes.py` (model discovery),
+`transcription.py` (duration check beyond MOSS), `model_worker.py` (parent watch,
+backstop), `transport.py` (lifetime pipe, scratch directory), the two new modules and the
+guard, `pyproject.toml`, `uv.lock`, the adapter allowlist in the fitness tests,
+`scripts/upstream_ab.py` and `test_model_dependencies_doc.py` (a new engine type),
+`MODELS.md` and the dependency page. The radius is Trunk and Structure is touched.
 
 ## 8. Verification
 
@@ -177,9 +203,15 @@ the dependency page. The radius is Trunk and Structure is touched.
 - Request table above, passthrough and startup rejection, both alias and model ID.
 - Validator: missing times, empty list, reversed or late start, overrun, bad speaker.
 - Lifetime with a fake native binary: close during a chunk, child that ignores SIGTERM,
-  child crash, timeout, worker SIGKILL, idle exit, switch to another model and back. No
-  process and no temporary audio may remain.
-- Wrong hash and missing files.
+  child crash, guard crash, both deadlines, worker SIGKILL, service SIGKILL, idle exit,
+  switch to another model and back. No process may remain.
+- Cancellation and a model switch between two chunks: the job still reads its files, and
+  no scratch audio remains after disposal.
+- Wrong hash and missing files. Discovery with and without `DOTS_SCRIBE_DIR`.
+
+**Stage 1, minimal real run before merge.** On an isolated instance: R8008_M8013 and
+R8007_M8011 equal the round 4 output, one cancellation and one worker SIGKILL during a
+chunk leave no process or file, and memory returns after idle exit.
 
 **Stage 2, isolated instance on the Mac, then the live service with approval**
 
@@ -190,33 +222,35 @@ the dependency page. The radius is Trunk and Structure is touched.
 4. Soak: 20 requests in a row, mixed with Qwen and MOSS switches and three forced worker
    kills. No leftover process, port, file or memory growth.
 5. One request while Splash generates.
-6. The owner listens to the prepared clips.
+6. Repeat the short-interjection check of round 4 on the HTTP output and review misses.
 
 **Rollback.** Stage 1 and 2: stop sending the alias, or unset `DOTS_SCRIBE_DIR`. Stage 3:
 revert the retirement commit and restart. Stored transcripts keep their labels.
 
 ## 9. Stage 3: retire Paraformer
 
-Follow the existing pattern: add the alias and its model ID to `_RETIRED_MODELS`, so both
-fail with 400 before submission and at startup.
+Follow the existing pattern. Remove the entry from `_REGISTRY` and add the alias and its
+model ID to `_RETIRED_MODELS`. The registry is searched first, so the second step alone has
+no effect. Requests then fail with 400 before submission, and startup fails with
+`ValueError`. Test the alias, the full ID, startup and discovery.
 
 | Dependency | Stage 3 |
 | --- | --- |
 | Alias `paraformer`, its model ID, the retirement message | Rejected. The message names `dots-scribe-mini` and `qwen3-asr` |
 | Startup default (`ENGINE_TYPE=funasr`, `FUNASR_MODEL_ID`) and passthrough | Change to `mlx` and `qwen3-asr`. Passthrough then has no speaker labels |
-| `funasr_engine.py`, its tests, FunASR 1.4.29 in the lock | Stay, unreachable by request. Removal is a later owner decision |
+| `funasr_engine.py`, its tests, FunASR 1.4.29 in the lock | Stay. Reachable only for custom paths. Removal is a later owner decision |
 | FunASR patches | No local CIF or `distribute_spk` patch exists. The regression tests stay |
-| Other FunASR model paths through `ALLOW_CUSTOM_MODELS` | Unchanged, off by default |
+| Custom FunASR paths through `ALLOW_CUSTOM_MODELS` | Unchanged. Off by default, and still able to load the engine when on |
 | Tests that use `paraformer` as the ordinary alias | Move to `qwen3-asr`. Assertions stay as strong |
 | `examples/`, README, `docs/api.md`, `docs/operations.md`, API descriptions | Use `dots-scribe-mini` for Mandarin speakers |
 | `MODELS.md` | Entry moves to Retired Profiles, in that change only |
-| Dependency page, `model-manifest.json` | The four ModelScope rows leave "Models in use". The manifest stays |
-| Monthly upstream check and Dependabot hold | Keep watching FunASR and the four models, reported as re-evaluation input |
+| Dependency page, `model-manifest.json` | The four ModelScope rows move from "Models in use" to a watch list. The manifest stays |
+| `upstream_ab.py`, its table test, the monthly check, the Dependabot hold | Keep watching FunASR and the four models. The test must compare models in use and the watch list separately |
 | Benchmarks, upgrade records, cached weights | Stay |
 | PureSubs stored alias and hard-coded value | Must change first. Old rows keep their text |
 
-**Gaps to settle before stage 3.** Paraformer has no duration limit and renders SRT and
-VTT. After it goes, Mandarin with speakers has neither beyond the dots limits.
+**Gap to settle before stage 3.** Paraformer has no duration limit. After it goes, Mandarin
+with speakers has no engine above the dots limit. Subtitles are not a reason to keep it.
 
 ### Re-evaluating or re-adopting Paraformer
 
@@ -226,14 +260,17 @@ VTT. After it goes, Mandarin with speakers has neither beyond the dots limits.
   [round 3](2026-12-27-dots-moss-paraformer-round3.md) and
   [round 4](2026-12-28-moss-dots-mandarin-round4.md).
 - **Numbers to beat, dots:** cpCER 16.87%, CER 21.08%, 24 omissions, no lost meeting.
-  Paraformer 1.4.29 had 52.73%, 28.45% and 88. It took 4 minutes per audio hour.
-- **To re-adopt,** revert the retirement commit, run stage 2 for Paraformer and get the
-  owner's approval.
+  Paraformer 1.4.29 had 52.73%, 28.45% and 88.
+- **Its advantages to remember:** speed, about 4 minutes per audio hour against 10, and
+  short interjections without overlap, 95.6% found against 92.4%.
+- **To re-adopt,** it must beat dots on pooled cpCER and omissions, lose no meeting, and
+  give the same output over HTTP as in its own offline run. Its peak was 12.14 GiB, so the
+  owner sets a memory limit first. Then revert the retirement commit with the owner's
+  approval.
 
 ## 10. Open owner decisions
 
 1. Approve the ADR-002 amendment in section 2, with its exit condition and review date.
 2. Duration limit: 2,240 s, or 3,070 s to cover the 51-minute interview on completion
    evidence alone. Recommended: 2,240 s for stage 1, then decide after stage 2.
-3. Subtitles: none, or a later change that splits long segments.
-4. Recordings above the limit after stage 3: reject them, or delay stage 3.
+3. Recordings above the limit after stage 3: reject them, or delay stage 3.

@@ -77,8 +77,9 @@ short clip gave identical text with and without that instrumentation.
 | V4 | 53,925 | 12.01 | 14.44 | 8.05 |
 | V5 | 67,208 | 13.07 | 17.45 | 9.61 |
 
-Every unit peaked during generation, near its end. Encoding in small batches
-would not lower the peak. Over all 11 units the footprint follows 2.73 GiB plus
+Every unit peaked during generation, near its end. Smaller encoding batches alone
+are therefore unlikely to lower the peak. We did not test that, or whether buffers
+kept from encoding add to it. Over all 11 units the footprint follows 2.73 GiB plus
 0.216 GiB per 1,000 prompt and output tokens (R² 0.995). It passes 16 GiB near
 61,400 tokens. This fit was made after the runs.
 
@@ -152,7 +153,36 @@ All three conditions, frozen before the eight-meeting rerun, passed.
 Pooled over eight meetings, cpCER was 16.87% for dots and 52.73% for Paraformer,
 CER 21.08% and 28.45%, and omissions 24 and 88. No meeting took over 20 minutes
 per audio hour. Splash loaded its model during R8007_M8010, so that time is marked.
-On R8008_M8013, which enters no rule, MOSS scored 16.62% and dots 16.68%.
+On R8008_M8013, which is outside the rule 1 pool because dots lost it in round 3,
+MOSS scored 16.62% and dots 16.68%.
+
+## Segments and short interjections, post hoc
+
+These figures come from the saved outputs and enter no rule. A **turn** is a run of
+consecutive segments of one speaker in start order.
+
+| Recording | dots segments | Paraformer segments | dots per turn | Paraformer per turn |
+| --- | ---: | ---: | ---: | ---: |
+| Eight meetings | 3,854 | 6,576 | 1.3 | 5.9 |
+| R8009_M8019 | 242 | 730 | 1.6 | 6.5 |
+| V3 | 307 | 1,231 | 1.6 | 10.5 |
+| V4 | 82 | 1,207 | 1.3 | 20.8 |
+| V5 | 774 | 1,415 | 1.8 | 8.2 |
+
+Paraformer found one speaker on R8007_M8010, so that whole meeting counts as one
+turn. Without it the meetings give 1.3 and 5.0. dots also returns overlapping
+segments, which shortens its turns.
+
+An **interjection** is a reference segment of at most 1.5 s with at least two
+normalized characters. It counts as found when the output within 1 s on either side
+recovers at least half of its characters in order, from any speaker. Output
+characters are spread evenly over their segment. It is overlapped when another
+reference speaker talks for more than 0.2 s of it.
+
+| Interjections in eight meetings | Count | dots | Paraformer |
+| --- | ---: | ---: | ---: |
+| Overlapped | 1,097 | 70.1% | 41.6% |
+| Not overlapped | 617 | 92.4% | 95.6% |
 
 ## Deviations
 
@@ -173,8 +203,11 @@ On R8008_M8013, which enters no rule, MOSS scored 16.62% and dots 16.68%.
 - The MOSS Mandarin prompt is our own translation. Upstream ships none.
 - The longest scored recording is 37.3 minutes. dots also finished a 51-minute
   interview in round 3, without a reference.
-- dots segments can be long. The median was 21.5 s and the longest 146 s on V4.
-- Blind listening and HTTP acceptance have not been done.
+- dots segments can be long. The median was 21.3 s and the longest 146 s on V4.
+- Blind listening is not done. The first listening page was faulty: it interleaved
+  overlapping speech character by character, so dots looked fragmented. Remarks made
+  on it are void. A corrected page awaits the owner.
+- HTTP acceptance has not been done.
 
 ## Fingerprints
 
