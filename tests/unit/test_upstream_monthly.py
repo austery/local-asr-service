@@ -180,9 +180,15 @@ class FakeRun:
                 (output / "check.md").unlink()
             case "invalid JSON":
                 (output / "check.json").write_text("{", encoding="utf-8")
+            case "unknown status":
+                rows = [{"kind": "ms", "name": "vad", "status": "renamed"}]
+                (output / "check.json").write_text(
+                    json.dumps({"checked_at": CHECKED_AT, "items": rows}), encoding="utf-8"
+                )
             case "invalid schema":
                 (output / "check.json").write_text(
-                    '{"items":[{"status":"candidate"}]}', encoding="utf-8"
+                    json.dumps({"checked_at": CHECKED_AT, "items": [{"status": "candidate"}]}),
+                    encoding="utf-8",
                 )
         return result
 
@@ -250,7 +256,11 @@ def test_candidate_issue_and_reports(fake: FakeRun) -> None:
 def test_quiet_success_and_default_append_log(
     fake: FakeRun, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake.items = [{"kind": "ms", "name": "vad", "status": "docs-only"}]
+    fake.items = [
+        {"kind": "ms", "name": "vad", "status": "docs-only"},
+        {"kind": "hf", "name": "owner/model", "status": "unchanged"},
+        {"kind": "pkg", "name": "mlx", "status": "lock-ahead"},
+    ]
     log = fake.home / "Library/Logs/local-asr-service/upstream-check" / f"{DAY}.log"
     log.parent.mkdir(parents=True)
     log.write_text("previous run\n")
@@ -277,6 +287,7 @@ def test_quiet_success_and_default_append_log(
         ("", "missing markdown", "report", "0"),
         ("", "invalid JSON", "report", "0"),
         ("", "invalid schema", "report", "0"),
+        ("", "unknown status", "report", "0"),
         ("", "timeout", "check", "unavailable (timeout)"),
         ("", "error row", "check", "0"),
     ],

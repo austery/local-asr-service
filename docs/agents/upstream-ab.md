@@ -58,7 +58,10 @@ checks each selected clip against the recorded SHA-256.
 A per-user LaunchAgent on the owner's Mac runs at 09:00 on the first day
 of each month. It runs `uv run --no-project python scripts/upstream_monthly.py`
 with the primary checkout as its working directory. It uses an absolute
-`uv` path and keeps its own stdout and stderr outside the repository.
+`uv` path and keeps its own stdout and stderr outside the repository. Update
+the primary checkout before pointing the LaunchAgent at the script. If GitHub
+is unreachable, the run exits nonzero and leaves only the local log. Run it
+again by hand.
 
 ## Isolation
 
