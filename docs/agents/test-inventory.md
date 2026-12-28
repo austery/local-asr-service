@@ -82,6 +82,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_mlx_output_cleanup.py` | CI unit |
 | `tests/unit/test_mlx_qwen_forced_aligner.py` | CI unit |
 | `tests/unit/test_mlx_sortformer_diarizer.py` | CI unit |
+| `tests/unit/test_model_dependencies_doc.py` | CI unit. Compares the model dependency table with the registry and the models the upstream check covers. |
 | `tests/unit/test_model_registry.py` | CI unit |
 | `tests/unit/test_moss_engine.py` | CI unit. Stubs MLX generation and loading. Checks the pinned revision, English prompt, output validation, and worker alarm. |
 | `tests/unit/test_openapi_descriptions.py` | CI unit |

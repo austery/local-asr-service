@@ -12,6 +12,8 @@ for the product boundary.
   and determine design approval, verification, and review requirements. Check
   PureSubs compatibility for changes to its stored aliases or transcript contracts.
 - Use the [test inventory](docs/agents/test-inventory.md) to select test lanes and find guard evidence.
+- Use the [model dependency list](docs/agents/model-dependencies.md) for scheduled upstream
+  checks. Update it when a model is added, replaced or retired.
 - A Trunk change that is Two-way, leaves Structure untouched, is proven by
   model-free tests with recorded fault injection, passes CI and has converged
   review may merge without an owner decision. See the
