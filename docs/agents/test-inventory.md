@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 59 modules, including 49 unit-test modules. The initial
+The suite has 60 modules, including 50 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -82,6 +82,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_mlx_output_cleanup.py` | CI unit |
 | `tests/unit/test_mlx_qwen_forced_aligner.py` | CI unit |
 | `tests/unit/test_mlx_sortformer_diarizer.py` | CI unit |
+| `tests/unit/test_model_dependencies_doc.py` | CI unit. Compares the model dependency table with the registry and the models the upstream check covers. |
 | `tests/unit/test_model_registry.py` | CI unit |
 | `tests/unit/test_moss_engine.py` | CI unit. Stubs MLX generation and loading. Checks the pinned revision, English prompt, output validation, and worker alarm. |
 | `tests/unit/test_openapi_descriptions.py` | CI unit |

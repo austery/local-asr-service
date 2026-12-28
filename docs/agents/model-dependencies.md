@@ -1,0 +1,91 @@
+# Model dependencies and update checks
+
+This page lists the model weights and runtime packages the service depends on.
+Use it for a scheduled update check, from a cloud session or on the Mac.
+[Model reference](../../MODELS.md) covers what each model is for.
+
+## Models in use
+
+Versions are left out here so that they cannot go stale. The "Version record"
+column says where each one is kept.
+
+The table covers the built-in models. With `ALLOW_CUSTOM_MODELS=true` or a custom
+startup model, the service can load others, which the check does not cover.
+
+| Model ID | Source | Used for | Runtime | Version record |
+| --- | --- | --- | --- | --- |
+| `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ModelScope | `paraformer`: speech recognition | `funasr` | [Manifest](model-manifest.json) |
+| `iic/speech_fsmn_vad_zh-cn-16k-common-pytorch` | ModelScope | `paraformer`: voice activity detection | `funasr` | [Manifest](model-manifest.json) |
+| `iic/punc_ct-transformer_cn-en-common-vocab471067-large` | ModelScope | `paraformer`: punctuation | `funasr` | [Manifest](model-manifest.json) |
+| `iic/speech_campplus_sv_zh-cn_16k-common` | ModelScope | `paraformer`: speaker labels (CAM++) | `funasr` | [Manifest](model-manifest.json) |
+| `mlx-community/Qwen3-ASR-1.7B-8bit` | Hugging Face | `qwen3-asr` | `mlx-audio` | [Registry](../../src/core/model_registry.py) |
+| `OpenMOSS-Team/MOSS-Transcribe-Diarize` | Hugging Face | `moss-transcribe-diarize` | `mlx-audio` | [Registry](../../src/core/model_registry.py) |
+| `CohereLabs/cohere-transcribe-2.0` | Hugging Face | `cohere-transcribe-2b` | `mlx-audio` | [Registry](../../src/core/model_registry.py) |
+
+The registry pins Hugging Face models to a commit. FunASR loads its models
+from the ModelScope `master` branch, which cannot be pinned to a commit. The
+manifest records the known-good files. The check compares them with the file
+sizes, hashes and commits that ModelScope returns.
+
+[A unit test](../../tests/unit/test_model_dependencies_doc.py) compares this
+table with the registry and with the models the check covers. Update the table
+in the same change that adds, replaces or retires a model.
+
+## Run the check
+
+```sh
+python3.12 scripts/upstream_ab.py check
+```
+
+The check needs Python 3.12 and no installed packages. It reads metadata
+only, so it downloads no weights and leaves the service running. It writes
+`check.md` and `check.json` to a new temporary directory and prints their
+paths. Read both:
+
+- A `candidate` row has an upstream change to assess.
+- An `error` row was not checked, and the command then exits with a nonzero
+  status. Report the row as unknown.
+- `unavailable_sha256` in `check.json` lists files for which ModelScope returned
+  no usable SHA-256. New content of the same size could go unnoticed there, even
+  in an `unchanged` row. Report those files as unverified.
+
+The environment must allow `huggingface.co`, `modelscope.cn` and `pypi.org`.
+On 2026-12-27 a cloud session with the default network list reached only
+`pypi.org`, and all seven model rows returned `error`.
+
+## What the check leaves out
+
+- **Other packages that can affect model output:** `transformers`,
+  `huggingface-hub`, `modelscope`, `torch` and `torchaudio`. Compare the
+  versions in [`uv.lock`](../../uv.lock) with PyPI. Dependabot proposes
+  updates for some of them, and the A/B tool does not accept them as candidates.
+- **New models:** the check compares each listed repository with itself. It
+  cannot see a successor published under another name. Look for newer releases
+  from the publishers of the models above, including Qwen, whose model the
+  `mlx-community` repository converts. Confirm that the listed runtime
+  supports a new model before proposing it.
+- **Deepgram Nova-3:** a hosted service that is off by default. It has no
+  weights to track.
+
+## Decide whether an update matters
+
+| Finding | Report as |
+| --- | --- |
+| Only docs, images or examples changed | No action |
+| A Hugging Face commit differs from the pin | Compare the changed files first. The check does not separate a README edit from new weights |
+| Weights, config or tokenizer changed for `paraformer` or `qwen3-asr` | Candidate for an A/B |
+| The same for `moss-transcribe-diarize` or `cohere-transcribe-2b` | Needs a separate evaluation. The A/B tool does not support these two, so the `ab` command printed in the report fails |
+| New `funasr`, `mlx-audio`, `mlx` or `mlx-metal` release | Candidate for an A/B. Say whether the release notes touch a model in use |
+| A security fix in a dependency | Say whether this service uses the affected code |
+| A new model that could replace one in use | Major update. Propose an evaluation under the [model A/B process](model-ab-evaluation.md) |
+
+Report the finding, the evidence link and a recommendation. A scheduled check
+stops there. It does not change a pin, download weights or run an A/B. The
+[upstream A/B guide](upstream-ab.md) has the approval rule and the next steps.
+
+## Not dependencies
+
+- `dots-studio/dots.scribe-mini` is a candidate under evaluation. The gateway
+  does not load it. See the [latest study](../2026-12-27-dots-scribe-python312.md).
+- [Retired models](../../MODELS.md#retired-profiles) need no update check. The
+  manifest still holds a SenseVoice Small snapshot, which the check skips.
