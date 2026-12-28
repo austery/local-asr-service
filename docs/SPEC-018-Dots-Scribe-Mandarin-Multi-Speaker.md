@@ -46,9 +46,9 @@ each stage needs the owner. This document changes no code.
 
 ## 2. Boundary exceptions
 
-[ADR-002](ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) needs an
-owner-approved amendment before stage 1 merges. The
-[impact map](agents/impact-radius.md) treats these points as owner decisions.
+[ADR-002](ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) does not allow this today. A new
+ADR needs the owner's approval before stage 1 merges. The [impact map](agents/impact-radius.md)
+treats these points as owner decisions.
 
 - **Rule 1, stable upstream API: not met.** Metal support is two commits on one
   fork branch, `nemoramo/speech.cpp` `dots-scribe-mini-tm2s`. None of the 100 most
@@ -297,7 +297,7 @@ with speakers has no engine above the dots limit. Subtitles are not a reason to 
 
 ## 10. Decisions needed if work resumes
 
-1. The ADR-002 amendment in section 2, with its exit condition and review date.
+1. A new ADR for the exceptions in section 2, with the exit condition and review date.
 2. Duration limit: 2,240 s, or 3,070 s to cover the 51-minute interview on completion
    evidence alone.
 3. Whether to retire Paraformer at all, and what happens to recordings above the limit.

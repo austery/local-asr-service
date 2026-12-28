@@ -6,9 +6,10 @@ service until then, and dots.scribe-mini Q8 is a tracked candidate.
 
 The frozen rules first chose dots, because MOSS failed the limits on memory and
 speed. Two later results changed the recommendation. A cache limit cut MOSS's peak on
-the longest interview from 17.45 to 10.54 GiB with identical output. On three whole
-interviews, one listener ranked MOSS first twice and called the third a tie. The speed
-rule is still missed on the densest meeting.
+the longest interview from 17.45 to 10.54 GiB with identical output. One listener
+compared three interviews without a reference and ranked MOSS first on two, one of them
+only sampled. The third showed no essential difference. The speed rule is still missed on
+the densest meeting.
 
 [Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [MOSS proposal](SPEC-019-MOSS-Mandarin-Multi-Speaker.md) · [Deferred dots design](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
 
@@ -131,7 +132,9 @@ recordings were rerun with it, under the cache limit.
 
 Pooled over the two meetings, cpCER was 12.73% with the official prompt and 12.62% with
 ours. On V3 the texts differ by 0.2%. The rule fixed beforehand was to use the official
-prompt unless it was more than 1.0 point worse, so the proposal uses it. All MOSS
+prompt unless it was more than 1.0 point worse, found a wrong number of people where ours
+was right, or returned output that no relaxation covers. None applied, so the proposal
+uses it. All MOSS
 Mandarin scores elsewhere in this report come from our prompt.
 
 ## Lossless input
