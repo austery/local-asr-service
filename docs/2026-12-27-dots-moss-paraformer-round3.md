@@ -220,10 +220,10 @@ These checks ran after scoring. They change no verdict above.
   the smallest fix. It is not applied or tested. One of 101 chunks was affected.
 - **MOSS on ES2004a.** cpWER was 19.78% here and
   [9.28% in earlier runs](../BENCHMARKS.md#recognition-through-the-endpoint), and
-  DER 21.39% against 16.28%. The MP3 round trip is the most likely cause, not a
-  proven one. The same MLX Audio, MLX and prompt gave the old score on the
-  original WAV, and this scorer reproduces it from the saved output. This round
-  ran no WAV control under its own conditions.
+  DER 21.39% against 16.28%. The MP3 round trip is the cause. This was the
+  likely explanation when round 3 ended. A
+  [control on the original WAV](2026-12-28-moss-dots-mandarin-round4.md#lossless-input)
+  under the same conditions confirmed it on December 28.
   Text changed by 4.1%, but one participant was split into two labels. With the
   older MOSS outputs for both files B1 (9.72% against 9.10%) and B3 (7.26%
   against 11.46%) still pass. PureSubs sends MP3, so the WAV scores flatter MOSS.
@@ -231,7 +231,8 @@ These checks ran after scoring. They change no verdict above.
   8,611 caption words. MOSS inserted 5.3%. By text pattern 35% are immediate
   repeats or word fragments, 7% reordered, 4% discourse markers, 2% shared by two
   speakers and 52% none of these. No run of three or more words repeats across a
-  chunk join. In the first 30 minutes MOSS, Whisper or Qwen also has 54% to 59% of the 536 extra words.
+  chunk join. In the first 30 minutes MOSS, Whisper or Qwen also has 54% to 59%
+  of the 536 extra words.
   Only MOSS covers the full recording, and it supports 33% to 37%. A third of
   the extra words fall in overlapping speech, which the other models often drop.
   **It remains unresolved whether the rest was spoken.**

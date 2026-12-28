@@ -85,7 +85,18 @@ stops there. It does not change a pin, download weights or run an A/B. The
 
 ## Not dependencies
 
-- `dots-studio/dots.scribe-mini` is a candidate under evaluation. The gateway
-  does not load it. See the [latest study](../2026-12-27-dots-moss-paraformer-round3.md).
+- `dots-studio/dots.scribe-mini` is the chosen candidate for Mandarin with several
+  speakers. The gateway does not load it yet. See the
+  [latest study](../2026-12-28-moss-dots-mandarin-round4.md) and the
+  [proposal](../SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md#3-pins), which holds the
+  pins. The check command does not cover them. Look at these by hand:
+  - Is dots.scribe merged into
+    [speech.cpp main](https://github.com/nyosegawa/speech.cpp), or supported by
+    `mlx-audio`? Either one ends the need for the fork.
+  - New commits on the fork branch
+    [`dots-scribe-mini-tm2s`](https://github.com/nemoramo/speech.cpp/tree/dots-scribe-mini-tm2s)
+    after `12b82bf7`.
+  - New commits in the [dots SDK](https://github.com/studio-dots-ai/dots.scribe) after
+    `3caf5215`, and new revisions of the model, the WeSpeaker model and Community-1.
 - [Retired models](../../MODELS.md#retired-profiles) need no update check. The
   manifest still holds a SenseVoice Small snapshot, which the check skips.

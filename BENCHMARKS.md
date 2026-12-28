@@ -207,6 +207,13 @@ from client-encoded MP3. dots had clearly lower speaker errors than Paraformer
 but lost one whole meeting to a timestamp check. It missed two English criteria
 against MOSS. No model was switched.
 
+[Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) compared MOSS with dots on
+Mandarin. MOSS had a slightly lower pooled speaker error but exceeded the memory
+and speed limits. With the upstream timestamp fix, dots finished all eight meetings
+at 16.87% pooled cpCER against 52.73% for Paraformer. dots is the choice for
+Mandarin with several speakers. The [proposal](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
+covers the integration. The gateway is unchanged.
+
 ## Historical English results
 
 ### English meetings
