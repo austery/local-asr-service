@@ -210,9 +210,9 @@ against MOSS. No model was switched.
 [Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) compared MOSS with dots on
 Mandarin. MOSS had a slightly lower pooled speaker error but exceeded the memory
 and speed limits. With the upstream timestamp fix, dots finished all eight meetings
-at 16.87% pooled cpCER against 52.73% for Paraformer. On interviews without a
-reference, dots dropped some speech and the owner preferred Paraformer on most selected
-clips. Paraformer stays, and dots is a tracked candidate with a
+at 16.87% pooled cpCER against 52.73% for Paraformer. On one of three
+interviews dots dropped speech, and interviews have no reference to settle the
+comparison. Paraformer stays, and dots is a tracked candidate with a
 [deferred design](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md).
 
 ## Historical English results

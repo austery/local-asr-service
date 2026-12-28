@@ -21,10 +21,10 @@ the Mandarin engine for several speakers, with no retirement date. dots.scribe-m
 tracked candidate. This document keeps the design and pins for later.
 
 [Round 4](2026-12-28-moss-dots-mandarin-round4.md) supports dots on meetings: 16.87% pooled
-cpCER against 52.73%, 24 omissions against 88 and a 3.32 GiB peak on eight recordings. It
-does not on interviews, the owner's main use. There dots dropped speech that the other
-engines had, the owner preferred Paraformer on most selected clips, and no human reference
-exists.
+cpCER against 52.73%, 24 omissions against 88 and a 3.32 GiB peak on eight recordings. Interviews,
+the owner's main use, are not settled. dots dropped speech on one of three, the owner's
+listening on four valid clips was two for Paraformer, one for dots and one tie, and no
+human reference exists.
 
 **Work resumes only when both hold.**
 

@@ -4,9 +4,9 @@
 candidate.** On meetings the frozen rules chose dots: MOSS passed three of four,
 with a slightly better pooled speaker error, and failed the fourth on memory and
 speed. With the upstream timestamp fix dots finished all eight meetings. On
-interviews dots dropped speech that the other engines had, and the owner preferred
-Paraformer on most selected clips. These were offline runs, and the gateway is
-unchanged.
+one interview dots dropped speech that the other engines had. In a small blind test on
+clips chosen for disagreement, the owner preferred Paraformer on four of seven valid
+clips and dots on one. These were offline runs, and the gateway is unchanged.
 
 [Benchmark index](../BENCHMARKS.md) · [Round 3](2026-12-27-dots-moss-paraformer-round3.md) · [Deferred design](SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md)
 
@@ -191,15 +191,18 @@ reference speaker talks for more than 0.2 s of it.
 V3 to V5 are the owner's usual material. **None has a human reference**, so nothing
 here is an error rate.
 
-- **Speech one engine lacks.** Each interview was cut into 8 s pieces. A piece counts
-  as lacking when the two other engines share at least 70% of its characters and this
-  one recovers under half. dots lacked three pieces, all in V5, at 7:52, 9:28 and 9:36.
+- **Speech one engine lacks.** Each interview was cut into 8 s pieces, and pieces with
+  under 10 normalized characters were left out. A piece counts as lacking when one other
+  engine supplies it, the third recovers at least 70% of its characters and this one under
+  half. The search covers at least 12 s on either side, and more where dots returned long
+  segments. dots lacked three pieces, all in V5, at 7:52, 9:28 and 9:36.
   MOSS and Paraformer lacked none.
 - **Blind listening.** The owner heard eight 24 s clips and preferred Paraformer on
   five, dots on one, and called two ties. The clips were chosen for the largest
   disagreement between dots and Paraformer, so they do not represent the recordings.
   Clip 3, a vote for Paraformer, is void: the page cut a 132 s dots segment at the wrong
-  place. That leaves four, one and two.
+  place. That leaves four, one and two. On the four valid interview clips it is two, one
+  and one, so this is weak evidence about interviews.
 - **The three meeting clips have references.** dots had the lower cpCER on each: 27.0%
   against 43.7%, 38.2% against 87.5%, and 6.1% against 29.0%. The owner preferred
   Paraformer on the first two and called the third a tie.
