@@ -147,8 +147,9 @@ added, so the other rules of ADR-002 hold.
 - Both policies: languages, limits at the boundary, prompt text, deadline from duration.
 - The cache limit is set for `zh`, restored after success, failure and rejection, and never
   touched for `en`.
-- The probed duration reaches the worker's alarm through the real job path, also when the request
-  is cancelled during the probe.
+- The probed duration reaches the worker's alarm through the real job path.
+- A request cancelled during the probe waits for the probe, removes its upload and frees its slot.
+  It starts no worker and enqueues nothing, as today.
 - Every row of the failure table, a step back of 0.5 s and just over it, a tail of 15 s and just
   over it, and a real alarm. Sorting never changes which text belongs to which speaker.
 
@@ -181,10 +182,13 @@ This takes about five hours of machine time by estimate.
 
 **Rollback**
 
-1. PureSubs sends Mandarin to `paraformer` again.
-2. Wait until no job is pending.
-3. Start the previous commit in its retained environment. The lock does not change.
+1. PureSubs stops sending local jobs. Changing the route earlier could switch the worker and fail
+   pending English jobs.
+2. Wait until no job is pending, then stop the service.
+3. Start the previous commit in its retained environment. The lock does not change. Confirm that
+   the running process is the old version: a `language=zh` MOSS request must return 400.
 4. Check one English MOSS request and one `paraformer` request.
+5. PureSubs routes Mandarin to `paraformer` and resumes.
 
 Stored transcripts keep their labels.
 
