@@ -105,24 +105,30 @@ to the worker alone. In a model-free probe on macOS a native child survived both
 would keep its memory. Signaling a process group from the service is not safe either,
 because a crashed worker may already be reaped and the group ID reused.
 
-- **Guard.** The worker starts a small guard process, and the guard starts `speech`. The
-  guard holds the read end of an ownership pipe whose only write end is in the worker.
-  When the worker ends for any reason, the guard reads EOF and kills `speech`. That is
-  its own unreaped child, so the process ID cannot have been reused.
-- **Proof of disposal.** Worker, guard and `speech` hold the write end of a lifetime
+- **Guard.** The worker starts every external command for a job, the ffmpeg decode and each
+  `speech` call, through a small guard process. One ownership pipe belongs to each call. Its
+  only write end is in the worker, and the guard holds the read end. At EOF the guard kills
+  the command and reaps it. The command is the guard's own unreaped child, so its process ID
+  cannot have been reused. A dead worker closes the pipe. To end a stuck call, the engine
+  closes it and waits for the guard to exit.
+- **Proof of disposal.** Worker, guard and command hold the write end of a lifetime
   pipe. `ProcessTransport.close` waits for its EOF after reaping the worker. Without EOF,
   disposal fails and keeps ownership, as today. No replacement starts earlier.
 - **Service death.** The current worker does not notice when the service dies, and with
   an idle timeout of zero it would stay. A `dots` worker watches its parent process and
   exits, which triggers the guard.
-- **Guard death.** The job fails and the worker exits. `speech` may finish its chunk, but it
-  holds the lifetime pipe open, so disposal fails and no replacement starts until it ends.
+- **Guard death.** The job fails and the worker exits. The guard also gives each command an
+  OS alarm that survives `exec`, 60 s after the limit of that call. It ends a stuck command
+  without a guard. Until then the command holds the lifetime pipe, disposal fails and no
+  replacement starts. This double failure can block every resident model for up to 21
+  minutes.
 - Children inherit these two descriptors only, so result EOF stays valid.
 
-A second probe used a shell that ignores SIGTERM in place of `speech`. After SIGTERM or
-SIGKILL of the worker, the parent saw EOF within 0.7 s and no process was left. After
-SIGKILL of the service all three were gone. The probe is not the real transport. Stage 1
-must prove the same there.
+Model-free probes used a command that ignores SIGTERM in place of `speech`. After SIGTERM or
+SIGKILL of the worker, the parent saw EOF within 0.7 s and no process was left. After SIGKILL
+of the service all three were gone. Closing the ownership pipe ended a stuck command while the
+caller went on. After SIGKILL of the guard, the alarm ended the command and EOF followed. The
+probes do not use the real transport. Stage 1 must prove the same there.
 
 **Audio lifetime.** On cancellation or a model switch the service deletes the upload
 directory before inference stops. dots reads files across many chunks, so it cannot use
@@ -140,10 +146,15 @@ that directory.
 - *Job:* 60 minutes per audio hour, at least 10 minutes. The slowest meeting took 18.5
   minutes per audio hour, and a busy Splash slowed another by 2.42. That product, about
   45 minutes, is an estimate, and 30 minutes would not cover it.
+- The clock starts when the worker takes the job, so queue time is extra. The engine checks one
+  absolute deadline before decoding, before each native call, before speaker matching and
+  before it returns. A late result is an error, never a success. Speaker matching and process
+  start took 10 to 17 s in round 4.
 - *Native call:* 1,200 s or the time left for the job, whichever is shorter. On expiry
-  the engine kills the child and the job fails. The worker and queued jobs continue.
-- *Backstop:* an OS alarm 60 s after the job deadline, as MOSS has, for a hang outside the
-  native call. It ends the worker, and queued jobs fail.
+  the engine closes the ownership pipe and the job fails. The worker and queued jobs continue.
+- *Backstop:* an OS alarm 60 s after the job deadline, as MOSS has, for a hang outside an
+  external command. It ends the worker, and queued jobs fail. No job runs longer than its
+  deadline plus 60 s.
 
 **Other cases.** Cancellation releases the waiter, not the inference, as for every engine.
 Idle exit happens only between jobs, when no child exists.
@@ -182,7 +193,7 @@ added.
 
 **PureSubs** stores `paraformer` in job and channel settings and hard-codes it for
 podcasts. It must send the new alias, `language=zh`, one whole file and a client timeout
-above the job deadline. dots returned 1.3 segments per speaker turn on eight meetings and
+above the job deadline plus 60 s and queue time. dots returned 1.3 segments per speaker turn on eight meetings and
 Paraformer 5.9, or 5.0 without the meeting where it found one speaker. PureSubs can check
 whether it still needs to merge segments. That is a brief for the PureSubs project.
 
@@ -203,8 +214,9 @@ guard, `pyproject.toml`, `uv.lock`, the adapter allowlist in the fitness tests,
 - Request table above, passthrough and startup rejection, both alias and model ID.
 - Validator: missing times, empty list, reversed or late start, overrun, bad speaker.
 - Lifetime with a fake native binary: close during a chunk, child that ignores SIGTERM,
-  child crash, guard crash, both deadlines, worker SIGKILL, service SIGKILL, idle exit,
-  switch to another model and back. No process may remain.
+  child crash, both deadlines, worker SIGKILL during decoding and during a chunk, service
+  SIGKILL, guard SIGKILL with a hung child, idle exit, switch to another model and back. No
+  process may remain. A job that passes its deadline during speaker matching must fail.
 - Cancellation and a model switch between two chunks: the job still reads its files, and
   no scratch audio remains after disposal.
 - Wrong hash and missing files. Discovery with and without `DOTS_SCRIBE_DIR`.
@@ -263,10 +275,10 @@ with speakers has no engine above the dots limit. Subtitles are not a reason to 
   Paraformer 1.4.29 had 52.73%, 28.45% and 88.
 - **Its advantages to remember:** speed, about 4 minutes per audio hour against 10, and
   short interjections without overlap, 95.6% found against 92.4%.
-- **To re-adopt,** it must beat dots on pooled cpCER and omissions, lose no meeting, and
-  give the same output over HTTP as in its own offline run. Its peak was 12.14 GiB, so the
-  owner sets a memory limit first. Then revert the retirement commit with the owner's
-  approval.
+- **To re-adopt,** it must first beat dots offline on pooled cpCER and omissions and lose no
+  meeting. Its peak was 12.14 GiB, so the owner sets a memory limit first. Next, an isolated
+  candidate build restores the registry entry, and its HTTP output must equal its own offline
+  run. The owner then decides whether to merge the reverted retirement.
 
 ## 10. Open owner decisions
 
