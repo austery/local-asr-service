@@ -86,6 +86,6 @@ stops there. It does not change a pin, download weights or run an A/B. The
 ## Not dependencies
 
 - `dots-studio/dots.scribe-mini` is a candidate under evaluation. The gateway
-  does not load it. See the [latest study](../2026-12-27-dots-scribe-python312.md).
+  does not load it. See the [latest study](../2026-12-27-dots-moss-paraformer-round3.md).
 - [Retired models](../../MODELS.md#retired-profiles) need no update check. The
   manifest still holds a SenseVoice Small snapshot, which the check skips.
