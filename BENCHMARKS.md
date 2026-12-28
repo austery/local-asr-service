@@ -207,6 +207,16 @@ from client-encoded MP3. dots had clearly lower speaker errors than Paraformer
 but lost one whole meeting to a timestamp check. It missed two English criteria
 against MOSS. No model was switched.
 
+[Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) compared MOSS with dots on
+Mandarin. Pooled cpCER on seven meetings was 15.84% for MOSS, 16.90% for dots and
+49.32% for Paraformer. MOSS first exceeded the memory and speed limits. An MLX cache
+limit then cut its peak on a 51-minute interview from 17.45 to 10.54 GiB with identical
+output. One listener compared three interviews without a reference and preferred MOSS on
+two, one of them only sampled. MOSS is recommended, pending the
+[gateway change](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md) and live acceptance.
+Paraformer stays until then, and dots is a tracked candidate with a
+[deferred design](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md).
+
 ## Historical English results
 
 ### English meetings
