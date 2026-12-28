@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 59 modules, including 49 unit-test modules. The initial
+The suite has 60 modules, including 50 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -95,6 +95,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_text_meetings.py` | CI unit. Checks Qwen and Cohere text-only scoring, incompatible models and silent omissions in Cohere subtitles. |
 | `tests/unit/test_tracked_audio.py` | CI unit. Checks the Git index for tracked audio files. |
 | `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |
+| `tests/unit/test_upstream_monthly.py` | CI unit. Uses fake commands and a temporary local Git origin to check export isolation, reports and issue handling. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
 | `tests/unit/test_youtube_word_scoring.py` | CI unit |

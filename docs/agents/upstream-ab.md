@@ -4,11 +4,15 @@ Use this tool to find and test upstream runtime and model-weight updates.
 Follow the decision policy in
 [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
 
-1. The automatic monthly check runs
-   `uv run --no-sync python scripts/upstream_ab.py check --out CHECK_DIR`.
-   Read `check.md` and `check.json`. The check reads upstream metadata with
-   GET requests and writes only the reports.
-   A failed request produces an error for that item and a nonzero exit status.
+1. The scheduled job runs `scripts/upstream_monthly.py`. It checks upstream
+   metadata from a fresh export of `origin/main` using GET requests.
+   It opens `Upstream candidates YYYY-MM` for candidates and
+   `Upstream check failed YYYY-MM` for failures. A failed request produces an
+   error for that item and a nonzero exit status.
+   Read the dated JSON and Markdown reports and the run log in
+   `~/Library/Logs/local-asr-service/upstream-check`.
+   Use `--dry-run` to run the check and list open issues, then print any
+   issue that would be opened.
    ModelScope reports additions, removals and changes in file size, SHA-256
    or per-file commit. The report lists paths whose upstream SHA-256 is
    unavailable. Both manifest generation and the ModelScope check exclude
@@ -48,6 +52,13 @@ The clip list uses `zh-` and `en-` prefixes for language. The committed clips
 are Mandarin. To compare on English audio, supply an owner-approved clip list
 with `--clip-manifest` using the same fields and `en-` file names. The runner
 checks each selected clip against the recorded SHA-256.
+
+## Schedule
+
+A per-user LaunchAgent on the owner's Mac runs at 09:00 on the first day
+of each month. It runs `uv run --no-project python scripts/upstream_monthly.py`
+with the primary checkout as its working directory. It uses an absolute
+`uv` path and keeps its own stdout and stderr outside the repository.
 
 ## Isolation
 
