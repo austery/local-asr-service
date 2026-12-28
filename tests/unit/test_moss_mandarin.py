@@ -179,6 +179,15 @@ def test_mandarin_sorts_a_small_step_back(runtime: Runtime, start: float, accept
     ]
 
 
+@pytest.mark.parametrize(("latest", "start"), [(1.10, 0.60), (16.01, 15.51), (1024.13, 1023.63)])
+def test_a_step_back_of_exactly_half_a_second_survives_rounding(
+    runtime: Runtime, latest: float, start: float,
+) -> None:
+    runtime.set_duration(latest + 2)
+    runtime.generate.return_value = _result((latest, latest + 1, "S01", "一。"), (start, latest + 2, "S02", "二。"))
+    assert _run(runtime)["text"] == "二。 一。"
+
+
 def test_equal_starts_keep_the_model_order(runtime: Runtime) -> None:
     runtime.generate.return_value = _result((1.0, 2.0, "S02", "甲。"), (1.0, 1.5, "S01", "乙。"))
     assert _run(runtime)["text"] == "甲。 乙。"
@@ -212,6 +221,15 @@ def test_each_language_has_its_own_tail_limit(
         limit = {"zh": 15, "en": 30}[language]
         with pytest.raises(TranscriptionOutputError, match=f"tail over {limit} seconds"):
             _run(runtime, language)
+
+
+@pytest.mark.parametrize(("duration", "covered"), [(16.01, 1.01), (25.01, 10.01), (1024.13, 1009.13)])
+def test_a_tail_of_exactly_fifteen_seconds_survives_rounding(
+    runtime: Runtime, duration: float, covered: float,
+) -> None:
+    runtime.set_duration(duration)
+    runtime.generate.return_value = _result((0.0, covered, "S01", "好。"))
+    assert _run(runtime)["duration"] == duration
 
 
 def _no_marker() -> SimpleNamespace:

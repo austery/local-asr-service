@@ -43,7 +43,7 @@ _WorkerMessage = (
 )
 
 
-def _moss_timeout(params: dict[str, Any]) -> float:
+def _moss_timeout(params: dict[str, object]) -> float:
     """Return the fixed alarm for English and one that grows with the audio for Mandarin."""
     per_second = moss_policy(params.get("language")).deadline_per_audio_second
     if per_second is None:
@@ -57,7 +57,7 @@ def _moss_timeout(params: dict[str, Any]) -> float:
 
 
 @contextmanager
-def _inference_deadline(model_id: str, params: dict[str, Any] | None = None) -> Iterator[None]:
+def _inference_deadline(model_id: str, params: dict[str, object] | None = None) -> Iterator[None]:
     """Bound MOSS inference inside this isolated worker, including native calls."""
     if model_id != MOSS_MODEL_ID:
         yield

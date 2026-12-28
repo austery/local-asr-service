@@ -6,6 +6,7 @@ The API layer (routes.py) is tested in isolation; subprocess worker logic is cov
 by unit tests.
 """
 
+import pickle
 import subprocess
 import wave
 from io import BytesIO
@@ -26,7 +27,7 @@ from src.main import app
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerRemoteError
-from src.workers.model_worker import WorkerJob
+from src.workers.model_worker import WorkerJob, _transcribe_with_deadline
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 
@@ -450,15 +451,22 @@ def test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded(model:
     assert transport.config.model_id == MOSS_MODEL_ID
 
 
-@pytest.mark.parametrize(("duration_ms", "status"), [(3_100_000, 200), (3_100_001, 422)])
-def test_mandarin_moss_duration_reaches_the_worker_job(duration_ms: int, status: int) -> None:
+@pytest.mark.parametrize(("duration_ms", "status"), [(1_200_000, 200), (3_100_000, 200), (3_100_001, 422)])
+def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: int) -> None:
+    """From the upload through the real probe and job to the value the worker arms."""
     harness = WorkerHarness()
-    jobs: list[WorkerJob] = []
+    alarms: list[object] = []
 
     def configure(transport: FakeTransport) -> None:
         def send(job: WorkerJob) -> None:
-            jobs.append(job)
-            transport.messages.put(("RESULT", job.uid, {"text": "你好。", "language": "zh", "segments": []}))
+            engine = MagicMock()
+            engine.transcribe_file.return_value = {"text": "你好。", "language": "zh", "segments": []}
+            # The test client is not on the main thread, where a real alarm would be allowed.
+            with patch("src.workers.model_worker.signal") as signals:
+                received = pickle.loads(pickle.dumps(job))
+                result = _transcribe_with_deadline(engine, received, MOSS_MODEL_ID)
+            alarms.append(signals.setitimer.call_args_list[0].args[1])
+            transport.messages.put(("RESULT", job.uid, result))
 
         transport.on_send = send
 
@@ -475,7 +483,7 @@ def test_mandarin_moss_duration_reaches_the_worker_job(duration_ms: int, status:
         assert harness.transports == [] and service.queue_size == 0
         return
     assert response.json()["language"] == "zh"
-    assert [job.params["duration_seconds"] for job in jobs] == [3100.0]
+    assert alarms == [duration_ms / 1000]
 
 
 @pytest.mark.parametrize("language", ["en", "en-US", "en_US", "eng", "English"])
@@ -514,13 +522,13 @@ def test_english_moss_bodies_for_every_alias_and_format(language: str, response_
     if response_format == "srt":
         assert response.text == "1\n00:00:00,000 --> 00:00:01,000\n[S01]: Hello.\n"
         return
-    body = response.json()
-    assert body["model"] == "moss-transcribe-diarize"
     if response_format == "text":
-        assert (body["text"], body["language"], body["segments"]) == ("[S01]: Hello.", language, None)
+        expected = {"text": "[S01]: Hello.", "language": language, "duration": None, "segments": None}
     else:
-        assert (body["text"], body["language"], body["duration"]) == ("Hello.", "en", 1.0)
-        assert body["segments"][0]["speaker"] == "S01"
+        expected = {"text": "Hello.", "language": "en", "duration": 1.0, "segments": [
+            {"id": 0, "speaker": "S01", "start": 0.0, "end": 1.0, "text": "Hello."},
+        ]}
+    assert response.json() == {"model": "moss-transcribe-diarize", **expected}
 
 
 @pytest.mark.parametrize(

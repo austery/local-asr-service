@@ -82,7 +82,8 @@ See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
 ## Bounded MOSS (Opt-in)
 
 Select `moss-transcribe-diarize` or its full model ID on each request and set
-`language=en` or `language=zh`. Other values, `auto` included, return HTTP 400.
+`language=en` or `language=zh`. Common variants such as `en-US` and `zh-CN` work
+too. Other languages and `auto` return HTTP 400.
 Passthrough returns HTTP 400 while the MOSS worker is loaded.
 After the worker exits, passthrough starts the configured startup model.
 Startup configuration rejects both MOSS identifiers.

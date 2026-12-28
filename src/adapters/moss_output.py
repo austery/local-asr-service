@@ -27,12 +27,14 @@ class MossOutputRules:
     language: str
     max_tail_seconds: float
     start_step_back_seconds: float
+    # Keeps a value exactly on a limit from failing through binary rounding (16.01 - 0.5).
+    float_slack: float = 0.0
 
 
 # The benchmark's largest legitimate uncovered English tail was 16.5 s (AMI IS1009a).
 ENGLISH_OUTPUT = MossOutputRules("en", 30.0, 0.0)
 # The largest in 16 Mandarin runs was 9.2 s, and the largest step back 0.14 s (SPEC-019).
-MANDARIN_OUTPUT = MossOutputRules("zh", 15.0, 0.5)
+MANDARIN_OUTPUT = MossOutputRules("zh", 15.0, 0.5, float_slack=1e-6)
 
 
 @dataclass(frozen=True)
@@ -94,16 +96,16 @@ def _order_segments(segments: list[_Segment], step_back: float) -> list[_Segment
     return sorted(segments, key=lambda segment: segment.start)
 
 
-def _validate_coverage(segments: list[_Segment], duration: float, max_tail: float) -> None:
+def _validate_coverage(segments: list[_Segment], duration: float, rules: MossOutputRules) -> None:
     covered_until = 0.0
     long_gaps: list[float] = []
     for segment in segments:
         if segment.start - covered_until > _LOGGED_GAP_SECONDS:
             long_gaps.append(segment.start - covered_until)
         covered_until = max(covered_until, segment.end)
-    if duration - covered_until > max_tail:
+    if duration - covered_until > rules.max_tail_seconds + rules.float_slack:
         raise ValueError(
-            f"MOSS output leaves an uncovered tail over {max_tail:g} seconds; it may have stopped early."
+            f"MOSS output leaves an uncovered tail over {rules.max_tail_seconds:g} seconds; it may have stopped early."
         )
     if long_gaps:
         logger.info(
@@ -141,8 +143,8 @@ def normalize_moss_output(
     segments = [_normalize_segment(segment, duration) for segment in raw_segments]
     _validate_raw_text(getattr(result, "text", None), segments, duration)
     # Compare with the raw text in its own order first. Sorting earlier would break that match.
-    segments = _order_segments(segments, rules.start_step_back_seconds)
-    _validate_coverage(segments, duration, rules.max_tail_seconds)
+    segments = _order_segments(segments, rules.start_step_back_seconds + rules.float_slack)
+    _validate_coverage(segments, duration, rules)
     return {
         "text": " ".join(segment.text for segment in segments),
         "segments": [segment.to_dict() for segment in segments],
