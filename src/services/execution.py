@@ -16,6 +16,7 @@ from src.core.model_registry import (
     MOSS_MODEL_ID,
     ModelSpec,
     is_qwen3_asr_model,
+    moss_policy,
     normalize_cohere_language,
     normalize_qwen3_language,
     validate_moss_duration,
@@ -99,12 +100,13 @@ class ExecutionPlan:
                 "does not produce timestamps."
             )
 
-    def validate_audio(self, audio_path: str) -> None:
-        """Check the MOSS upload before worker startup or enqueue."""
+    def validate_audio(self, audio_path: str, language: object) -> float:
+        """Check the MOSS upload before worker startup or enqueue and return its duration."""
         try:
             duration = probe_audio_duration(audio_path)
         except (AudioDurationProbeError, AudioToolTimeoutError) as exc:
             raise TranscriptionInputError(
                 "Could not determine the MOSS upload duration. Provide readable audio with a known duration."
             ) from exc
-        validate_moss_duration(duration)
+        validate_moss_duration(duration, moss_policy(language))
+        return duration

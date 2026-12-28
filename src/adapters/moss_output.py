@@ -16,10 +16,23 @@ logger = logging.getLogger(__name__)
 _SEGMENT_PATTERN = re.compile(
     r"\[(\d+(?:\.\d+)?)\]\[(S\d+)\](.*?)\[(\d+(?:\.\d+)?)\]", re.DOTALL
 )
-# The benchmark's largest legitimate uncovered tail was 16.5 s (AMI IS1009a).
-_MAX_TAIL_SECONDS = 30.0
 _LOGGED_GAP_SECONDS = 10.0
 _ENDPOINT_TOLERANCE_SECONDS = 0.25
+
+
+@dataclass(frozen=True)
+class MossOutputRules:
+    """What one language accepts as complete, ordered output."""
+
+    language: str
+    max_tail_seconds: float
+    start_step_back_seconds: float
+
+
+# The benchmark's largest legitimate uncovered English tail was 16.5 s (AMI IS1009a).
+ENGLISH_OUTPUT = MossOutputRules("en", 30.0, 0.0)
+# The largest in 16 Mandarin runs was 9.2 s, and the largest step back 0.14 s (SPEC-019).
+MANDARIN_OUTPUT = MossOutputRules("zh", 15.0, 0.5)
 
 
 @dataclass(frozen=True)
@@ -71,20 +84,26 @@ def _validate_raw_text(raw: object, segments: list[_Segment], duration: float) -
             raise ValueError("MOSS raw transcript and parsed segments disagree.")
 
 
-def _validate_coverage(segments: list[_Segment], duration: float) -> None:
+def _order_segments(segments: list[_Segment], step_back: float) -> list[_Segment]:
+    """Sort small steps back in time. Compare with the latest start, so they cannot add up."""
+    latest_start = 0.0
+    for segment in segments:
+        if segment.start < latest_start - step_back:
+            raise ValueError("MOSS produced unordered timestamps.")
+        latest_start = max(latest_start, segment.start)
+    return sorted(segments, key=lambda segment: segment.start)
+
+
+def _validate_coverage(segments: list[_Segment], duration: float, max_tail: float) -> None:
     covered_until = 0.0
-    previous_start = 0.0
     long_gaps: list[float] = []
     for segment in segments:
-        if segment.start < previous_start:
-            raise ValueError("MOSS produced unordered timestamps.")
         if segment.start - covered_until > _LOGGED_GAP_SECONDS:
             long_gaps.append(segment.start - covered_until)
-        previous_start = segment.start
         covered_until = max(covered_until, segment.end)
-    if duration - covered_until > _MAX_TAIL_SECONDS:
+    if duration - covered_until > max_tail:
         raise ValueError(
-            "MOSS output leaves an uncovered tail over 30 seconds; it may have stopped early."
+            f"MOSS output leaves an uncovered tail over {max_tail:g} seconds; it may have stopped early."
         )
     if long_gaps:
         logger.info(
@@ -93,7 +112,25 @@ def _validate_coverage(segments: list[_Segment], duration: float) -> None:
         )
 
 
-def normalize_moss_output(result: object, duration: float, max_tokens: int) -> dict[str, object]:
+def log_moss_run(result: object, duration: float, max_tokens: int) -> None:
+    """Log how the run ended, before validation can reject it. Never log transcript text."""
+    tokens = getattr(result, "generation_tokens", None)
+    segments = getattr(result, "segments", None)
+    ends = [
+        end for segment in (segments if isinstance(segments, list) else [])
+        if isinstance(segment, dict) and isinstance(end := segment.get("end"), int | float)
+    ]
+    logger.info(
+        "MOSS run: output_tokens=%s cap_reached=%s covered_end=%s duration=%.2f",
+        tokens if isinstance(tokens, int) else "unknown",
+        isinstance(tokens, int) and tokens >= max_tokens,
+        f"{max(ends):.2f}" if ends else "none", duration,
+    )
+
+
+def normalize_moss_output(
+    result: object, duration: float, max_tokens: int, rules: MossOutputRules = ENGLISH_OUTPUT
+) -> dict[str, object]:
     """Reject detectable truncation and return the gateway's JSON shape."""
     tokens = getattr(result, "generation_tokens", None)
     if isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 < tokens < max_tokens:
@@ -103,12 +140,14 @@ def normalize_moss_output(result: object, duration: float, max_tokens: int) -> d
         raise ValueError("MOSS returned no speaker segments.")
     segments = [_normalize_segment(segment, duration) for segment in raw_segments]
     _validate_raw_text(getattr(result, "text", None), segments, duration)
-    _validate_coverage(segments, duration)
+    # Compare with the raw text in its own order first. Sorting earlier would break that match.
+    segments = _order_segments(segments, rules.start_step_back_seconds)
+    _validate_coverage(segments, duration, rules.max_tail_seconds)
     return {
         "text": " ".join(segment.text for segment in segments),
         "segments": [segment.to_dict() for segment in segments],
         "duration": duration,
-        "language": "en",
+        "language": rules.language,
     }
 
 

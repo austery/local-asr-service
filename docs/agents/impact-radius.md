@@ -138,8 +138,9 @@ make it structure.
   (kept outside the repository) found that FunASR 1.4.23 changed segmentation
   and the speaker count on the same clip compared with 1.4.19.
 - Architecture decision records: `docs/ADR-*.md` (today `ADR-001.md`,
-  `ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md` and
-  `ADR-003-Cloud-Diarization-Experimental-Baseline.md`). New ADRs go in
+  `ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md`,
+  `ADR-003-Cloud-Diarization-Experimental-Baseline.md` and
+  `ADR-004-MOSS-Mandarin-Multi-Speaker.md`). New ADRs go in
   `docs/` with the same `ADR-<number>-<title>.md` name. A new ADR needs the
   owner's approval (`~/Documents/global-skills/agents/DOC-LIFECYCLE.md`, "Task
   closeout"); listing the path here makes it stop.
@@ -189,15 +190,17 @@ a remote session. `WorkerSession.enqueue` sends the job and returns an
 `_spawn_lock`, with no general resident-job deadline. A stuck or
 memory-exhausting job can affect other aliases that share the worker, including
 the PureSubs default `paraformer`. This leaves containment unproven for shared
-worker engines. MOSS has a 900-second inference alarm. If it fires, the
+worker engines. MOSS has an inference alarm: 900 seconds for English, and the
+audio length with a 900-second minimum for Mandarin. If it fires, the
 worker exits and its queued jobs fail. The parent imports
 `src/adapters/media_probe.py` to check the MOSS upload duration before startup
 or enqueue.
 
 PureSubs does not store `moss-transcribe-diarize` today. Its planned routing
-sends this alias only for English channels with two or more speakers.
+sends this alias for channels with two or more speakers: English, and Mandarin
+after the live acceptance in [SPEC-019](../SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
 The restored alias uses the same model ID and speaker field. The gateway limits
-each request to 30 minutes. A client that sends longer audio must split it
+each request to 30 minutes for English and 3,100 seconds for Mandarin. A client that sends longer audio must split it
 before upload or select another model. The
 [PureSubs handoff](../plans/2026-09-07-puresubs-moss-integration.md) records the
 proposed duration-aware integration.

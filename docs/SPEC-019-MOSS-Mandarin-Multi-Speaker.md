@@ -1,11 +1,12 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Draft (awaiting owner approval)
+status: Approved 2026-12-28. Live acceptance is open
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
   - ADR-002
+  - ADR-004
   - SPEC-016
   - SPEC-018
 ---
@@ -25,7 +26,7 @@ them only sampled, and the third showed no essential difference.
   decision after live acceptance.
 - Qwen3-ASR stays for one speaker. No model, weight or package changes.
 
-This document changes no code. Merging and deploying each need the owner.
+The owner approved this design on 2026-12-28. Merging and deploying each need the owner again.
 
 ## 2. What changes
 
@@ -73,12 +74,12 @@ Radius is Trunk and Structure is touched.
 - **Passing the duration.** Today `ExecutionPlan.validate_audio` probes the duration and
   discards it, so the worker cannot scale its alarm. It will return the value.
   `finish_cleanup` returns nothing, so `TranscriptionService.submit` captures the value inside the
-  protected coroutine. Cancellation still waits for the probe. The service adds one key, `duration_seconds`, to `WorkerJob.params`. The worker uses it
-  for `zh` only. A missing or invalid value fails the job. For `en` the alarm stays 900 s.
+  protected coroutine. Cancellation still waits for the probe. The service adds one key,
+  `duration_seconds`, to `WorkerJob.params`. The worker uses it for `zh` only. A missing or invalid value fails the job. For `en` the alarm stays 900 s.
 - **Order tolerance.** The validator rejected 2 of 11 Mandarin runs for a start 0.04 s early.
   Other runs reached 0.14 s. The order of steps matters: first check the raw text against the
-  segments in their original order, then check each step back, then sort by start with a stable
-  sort, then build the text. Wording is never edited. Times change only by the existing clamp of
+  segments in their original order. Then check each start against the latest one before it, so that
+  small steps cannot add up. Then sort by start with a stable sort and build the text. Wording is never edited. Times change only by the existing clamp of
   an end up to 0.25 s past the audio.
 - **Tail.** The longest uncovered tail in 16 Mandarin runs was 9.2 s, so 15 s leaves room and
   catches more early stops than the English 30 s. A recording that ends with more than 15 s of
@@ -124,9 +125,8 @@ sentences from that.
 
 ## 5. Boundary and callers
 
-**ADR-002** limits MOSS to English and 30 minutes. The repository changes a decision with a new
-ADR, so a short ADR-004 needs the owner's approval before the code merges. It adds Mandarin with
-the limits above and keeps the English limits. No new engine, dependency or speaker logic is
+**ADR-002** limits MOSS to English and 30 minutes. [ADR-004](ADR-004-MOSS-Mandarin-Multi-Speaker.md)
+supersedes that limit. It adds Mandarin with the limits above and keeps the English limits. No new engine, dependency or speaker logic is
 added, so the other rules of ADR-002 hold.
 
 **PureSubs brief**, for its own project:
@@ -192,13 +192,17 @@ This takes about five hours of machine time by estimate.
 
 Stored transcripts keep their labels.
 
-## 7. Open owner decisions
+## 7. Owner decisions
 
-1. Approve this change and ADR-004.
-2. Duration limit for `zh`: 3,100 s as tested, or 3,600 s without evidence above 51 minutes.
-   Recommended: 3,100 s.
-3. Fallback: PureSubs resubmits to Paraformer, as recommended, or the job simply fails.
-4. Whether PureSubs tests lossless input now or later.
+Approved on 2026-12-28:
 
-After acceptance, a separate decision covers Paraformer. It is the fallback here, so it should
-not be retired while option (a) is in use.
+1. This change and ADR-004.
+2. The `zh` duration limit of 3,100 s, as tested.
+3. PureSubs resubmits a failed job to `paraformer`.
+
+Open:
+
+- Merging, live acceptance and deployment, each on its own.
+- Lossless input from PureSubs. It waits until this change is in use.
+- What happens to Paraformer after acceptance. It is the fallback here, so it should not be
+  retired while option (a) is in use.

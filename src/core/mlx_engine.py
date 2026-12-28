@@ -9,8 +9,15 @@ import gc
 import math
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
+
+try:
+    import mlx.core as mx
+except ImportError:
+    mx = None  # type: ignore
 
 try:
     from mlx_audio.stt.generate import generate_transcription
@@ -21,7 +28,7 @@ except ImportError:
 
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
-from src.adapters.moss_output import format_moss_output, normalize_moss_output
+from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
 from src.adapters.text import seconds_to_srt_time
 from src.core.base_engine import (
     EngineCapabilities,
@@ -54,6 +61,32 @@ _MOSS_ENGLISH_PROMPT = (
     "segment with the ending timestamp to clearly mark the segment range. "
     "All segment text must remain in the original English."
 )
+# DEFAULT_PROMPT of github.com/OpenMOSS/MOSS-Transcribe-Diarize at 79c675f, copied exactly.
+_MOSS_MANDARIN_PROMPT = (
+    "请将音频转写为文本，每一段需以起始时间戳和说话人编号"
+    "（[S01]、[S02]、[S03]…）开头，正文为对应的语音内容，"
+    "并在段末标注结束时间戳，以清晰标明该段语音范围。"
+)
+_MOSS_PROMPTS = {"en": _MOSS_ENGLISH_PROMPT, "zh": _MOSS_MANDARIN_PROMPT}
+
+
+@contextmanager
+def _mlx_cache_limit(limit: int | None) -> Iterator[None]:
+    """Bound MLX's buffer cache for one job, then restore the shared worker's limit.
+
+    On long recordings the freed KV buffers otherwise add several GiB to the peak.
+    """
+    if limit is None:
+        yield
+        return
+    previous = mx.set_cache_limit(limit)
+    try:
+        yield
+    finally:
+        try:
+            mx.clear_cache()
+        finally:
+            mx.set_cache_limit(previous)
 
 
 # Per-model capability profiles (prefix-matched, longest prefix wins)
@@ -380,27 +413,31 @@ class MlxAudioEngine:
     ) -> str | dict[str, object]:
         output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
         output_format = {"verbose_json": "json", "text": "txt"}.get(str(output_format), str(output_format))
-        validate_moss_request(language, output_format)
+        policy = validate_moss_request(language, output_format)
         duration = self.chunking_service.get_audio_duration(file_path)
-        validate_moss_duration(duration)
+        validate_moss_duration(duration, policy)
         # Let upstream decode the original file once. Its audio encoder chunking
         # preserves one decoder call and one recording-wide speaker namespace.
         # Place artifacts under the request-owned directory so parent cleanup
         # also removes them after an OS deadline terminates this worker.
-        with tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir:
+        with (
+            _mlx_cache_limit(policy.cache_limit_bytes),
+            tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir,
+        ):
             result = generate_transcription(
                 model=self.model,
                 audio=file_path,
                 output_path=str(Path(output_dir) / "transcript"),
                 format="json",
                 verbose=bool(options.get("verbose", False)),
-                prompt=_MOSS_ENGLISH_PROMPT,
+                prompt=_MOSS_PROMPTS[policy.output.language],
                 max_tokens=_MOSS_MAX_TOKENS,
                 temperature=0.0,
                 prefill_step_size=4096,
             )
+            log_moss_run(result, duration, _MOSS_MAX_TOKENS)
             try:
-                normalized = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS)
+                normalized = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS, policy.output)
             except ValueError as exc:
                 raise TranscriptionOutputError(str(exc)) from exc
         if output_format == "json":

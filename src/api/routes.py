@@ -191,7 +191,7 @@ async def create_transcription(
     language: str = Form(
         "auto",
         description=(
-            "Language code. MOSS requires explicit 'en'. "
+            "Language code. MOSS requires explicit 'en' or 'zh'. "
             "Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
             "is invalid and returns 400. "
             "Use 'auto' with language-detecting engines or with cohere-transcribe-2b."
@@ -218,9 +218,10 @@ async def create_transcription(
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
     - Pass `model=moss-transcribe-diarize` with `language=en` for English multi-speaker
-      recordings up to 30 minutes. Select MOSS explicitly on each request.
+      recordings up to 30 minutes, or with `language=zh` for Mandarin ones up to
+      3100 seconds. Select MOSS explicitly on each request.
       Passthrough returns 400 while the MOSS worker is loaded and uses the startup
-      model after it exits. Recordings over 30 minutes return 422.
+      model after it exits. Longer recordings return 422.
     - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with
       word timestamps (`verbose_json` segments carry a `words` list; SRT/VTT cues are
       built from words, at most 7 s each). Set `language` to one of

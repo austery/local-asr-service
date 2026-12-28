@@ -36,8 +36,8 @@ for the product boundary.
   `qwen3-sortformer` retired and preserve standalone `qwen3-asr`, experimental
   adapters, and historical pipeline evidence. Do not restore pipeline
   borrowing or resident-model restoration.
-- Require an explicit MOSS model on each request. Apply the English and
-  30-minute limits in [execution.py](src/services/execution.py) before worker
+- Require an explicit MOSS model on each request. Apply its language and
+  duration limits in [execution.py](src/services/execution.py) before worker
   startup or enqueue. See [MODELS.md](MODELS.md#bounded-moss-opt-in).
 - The Apple Speech HTTP entry is retired. Reject its alias and model ID before
   service submission. Keep the standalone Swift CLI, its fixture, and the

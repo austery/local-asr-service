@@ -1,7 +1,7 @@
 ---
 specId: ADR-002
 title: Lightweight Local Speech Gateway Boundary
-status: ✅ 已完成 (Completed)
+status: ✅ 已完成 (Completed). MOSS language and duration limits superseded by ADR-004
 creationDate: 2026-05-19
 lastUpdateDate: 2026-12-02
 deciders:
@@ -26,6 +26,9 @@ tags:
 **Date**: 2026-05-19  
 **Status**: ✅ Accepted  
 **Deciders**: User (AI-Assisted)
+
+The MOSS language and duration limits are superseded by
+[ADR-004](ADR-004-MOSS-Mandarin-Multi-Speaker.md).
 
 ## Context
 
