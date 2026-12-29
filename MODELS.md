@@ -107,7 +107,9 @@ Startup configuration rejects both MOSS identifiers.
   Mandarin recordings failed this way with HTTP 422. No partial transcript is
   returned. Always have a fallback.
 - The longest Mandarin test, 51 minutes, peaked at 11.84 GiB over HTTP and took
-  up to 18 minutes.
+  up to 18 minutes. Do not run recordings of that length while another large
+  model is loaded on a 64 GiB Mac. The one test beside a 22 GiB language model
+  was stopped when less than 6 GiB was available.
 - After a Mandarin 422 or 500, resubmit to `paraformer` once no other local job is in
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.

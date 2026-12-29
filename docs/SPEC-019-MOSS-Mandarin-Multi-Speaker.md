@@ -1,7 +1,7 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed, part 2 pending
+status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
@@ -221,8 +221,24 @@ because only the prompt and the lock had changed.
 31.02%. The resubmission itself was tested on 2026-12-28 with a recording over the limit, alone and
 after an English job.
 
-**Part 2, Splash generating: pending.** A first attempt at V5 on 2026-12-29 was ended after ten minutes
-to give way to a transcription on the live service, and has no result.
+**Part 2, Splash generating, 2026-12-29, commit `a3b8f4e`: one of two finished.** Splash held a
+22 GiB model and generated during every run. Runs started from 12 GiB available, set before the runs
+that count. The first plan, 16.5 GiB, was the idle peak plus the 6 GiB floor.
+
+| Recording | Result | Time, idle time | Peak | Lowest available |
+| --- | --- | ---: | ---: | ---: |
+| R8007_M8010, 31 min | **Passed.** 200, equal to the idle output | 1,397 s, 845 s | 9.55 GiB | 6.69 GiB |
+| V5, 51 min | **Not finished.** The test's 6 GiB floor ended it after 873 s | 991 s idle | 10.11 GiB | 5.37 GiB |
+
+- R8007_M8010 was 1.65 times slower and stayed inside its 1,856 s deadline. Swap did not grow. macOS
+  reported memory warnings in 14 of 277 samples, and never the critical level. All Splash requests that
+  the test sent succeeded.
+- **V5 does not meet rule 4 beside a busy Splash** on the 64 GiB Mac with its usual desktop programs
+  open. The floor belongs to the test and the gateway has none, so this does not show that MOSS would
+  fail there. Without Splash the same recording left 23.9 GiB available. Splash unloads its model after
+  ten idle minutes. Run the longest recordings then.
+- Three more attempts, two of V5 and one of R8007_M8010, gave way to jobs on the live service and have
+  no result.
 
 **English over 30 minutes, 2026-12-29, one trial outside this change.** With the English limit
 raised in a scratch copy, MOSS ended the first 51 minutes of the Hoover interview at 1,941 s, after
