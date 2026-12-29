@@ -5,6 +5,8 @@ runtime change. For upstream runtime and weight upgrades, use
 [`scripts/upstream_ab.py`](../../scripts/upstream_ab.py) as described in the
 [upstream A/B guide](upstream-ab.md) and follow
 [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
+First choose the [run size](benchmark-playbook.md#how-much-to-run). It decides
+which recordings to run and whether a saved baseline can be used.
 
 ## 1. Freeze the comparison
 
@@ -21,7 +23,8 @@ runtime change. For upstream runtime and weight upgrades, use
 
 ## 2. Pin the inputs and tuning
 
-- Use the same approved audio bytes and reference files for both sides. Record
+- Use the same approved audio bytes and reference files for both sides. The one
+  exception is a declared encoding test, which pins both input files. Record
   SHA-256 hashes, language, duration, and source offsets for excerpts. Hash
   human word references, speaker timelines (RTTM), and scoring regions (UEM).
   Record any full-recording fallback when a UEM is unavailable.
