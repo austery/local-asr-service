@@ -8,7 +8,7 @@ from src.adapters.media_probe import (
     AudioToolTimeoutError,
     probe_audio_duration,
 )
-from src.core.base_engine import EngineCapabilities, TranscriptionInputError
+from src.core.base_engine import EngineCapabilities, TranscriptionInputError, parse_output_format
 from src.core.model_registry import (
     COHERE_2B_MODEL_ALIAS,
     COHERE_2B_MODEL_ID,
@@ -82,6 +82,7 @@ class ExecutionPlan:
                     f"Select model={MOSS_MODEL_ALIAS} explicitly to use MOSS, or select another local model."
                 )
             moss_policy(params.get("language"))
+            parse_output_format(output_format)
         if self.is_cohere:
             if not explicit:
                 raise TranscriptionInputError(

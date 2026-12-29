@@ -9,8 +9,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Write SRT the same way for every model. A nonempty document ends with exactly one
   newline: Qwen and Cohere ended with a blank line, and Deepgram ended with none.
-  Blank lines inside a cue are dropped. Cue times, numbers and speaker labels are
-  unchanged.
+  Blank lines inside a cue are dropped. Paraformer times with a fraction of a
+  millisecond are rounded; they failed with HTTP 500 before. Other cue times, cue
+  numbers and speaker labels are unchanged.
 
 - Return HTTP 422 for Paraformer SRT when speech has no usable sentence times, as
   WebVTT already did. Before this change it returned plain text, wrote

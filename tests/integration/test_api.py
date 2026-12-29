@@ -536,8 +536,9 @@ def test_paraformer_subtitles_need_usable_sentence_times(sentences, response_for
 
 
 @pytest.mark.parametrize(("response_format", "body"), [("srt", ""), ("vtt", "WEBVTT\n\n")])
-def test_paraformer_silence_gives_an_empty_subtitle_document(response_format, body):
-    response = _paraformer_subtitle_response([], response_format, text="")
+@pytest.mark.parametrize("sentences", [[], None])
+def test_paraformer_silence_gives_an_empty_subtitle_document(sentences, response_format, body):
+    response = _paraformer_subtitle_response(sentences, response_format, text="")
     assert (response.status_code, response.text) == (200, body)
 
 

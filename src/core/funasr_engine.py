@@ -179,7 +179,7 @@ class FunASREngine:
         result_data = res[0] if res else {}
         text = result_data.get("text", "")
 
-        sentence_info = result_data.get("sentence_info", [])
+        sentence_info = result_data.get("sentence_info") or []
 
         # === 内存优化：打扫战场 ===
         if self.device == "mps":
