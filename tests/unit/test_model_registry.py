@@ -6,7 +6,21 @@ These are pure-function tests — no mocks needed.
 
 import pytest
 
-from src.core.model_registry import RetiredModelError, alias_for, is_passthrough, list_all, lookup
+from src.core.base_engine import TranscriptionInputError
+from src.core.model_registry import (
+    MOSS_ENGLISH,
+    MOSS_MANDARIN,
+    MossPolicy,
+    RetiredModelError,
+    alias_for,
+    is_passthrough,
+    list_all,
+    lookup,
+    moss_policy,
+    normalize_cohere_language,
+    normalize_qwen3_language,
+)
+from src.services.execution import ExecutionPlan
 
 
 class TestLookup:
@@ -140,3 +154,83 @@ class TestAliasFor:
 
     def test_should_return_none_for_retired_sensevoice_id(self) -> None:
         assert alias_for("iic/SenseVoiceSmall") is None
+
+
+@pytest.mark.parametrize(
+    ("spelling", "qwen_name", "cohere_code", "expected_moss_policy"),
+    [
+        ("en", "English", "en", MOSS_ENGLISH),
+        ("en-us", "English", "en", MOSS_ENGLISH),
+        ("en_us", "English", "en", MOSS_ENGLISH),
+        ("eng", "English", "en", MOSS_ENGLISH),
+        ("english", "English", "en", MOSS_ENGLISH),
+        ("zh", "Chinese", "zh", MOSS_MANDARIN),
+        ("zh-cn", "Chinese", "zh", MOSS_MANDARIN),
+        ("zh_cn", "Chinese", "zh", MOSS_MANDARIN),
+        ("cn", "Chinese", "zh", MOSS_MANDARIN),
+        ("chinese", "Chinese", "zh", MOSS_MANDARIN),
+        ("yue", "Cantonese", None, None),
+        ("cantonese", "Cantonese", None, None),
+        ("  En-uS\t", "English", "en", MOSS_ENGLISH),
+        ("\n Zh_cN ", "Chinese", "zh", MOSS_MANDARIN),
+        ("  CaNtoNese ", "Cantonese", None, None),
+    ],
+)
+def test_models_resolve_shared_language_spellings(
+    spelling: str,
+    qwen_name: str,
+    cohere_code: str | None,
+    expected_moss_policy: MossPolicy | None,
+) -> None:
+    assert normalize_qwen3_language(spelling) == qwen_name
+    if cohere_code is not None:
+        assert normalize_cohere_language(spelling) == cohere_code
+    if expected_moss_policy is not None:
+        assert moss_policy(spelling) is expected_moss_policy
+
+
+@pytest.mark.parametrize("language", [None, 5, "", "yue", "cantonese"])
+def test_cohere_rejects_unsupported_language(language: object) -> None:
+    with pytest.raises(TranscriptionInputError) as exc:
+        normalize_cohere_language(language)
+    assert str(exc.value) == (
+        "cohere-transcribe-2b requires language to be one of: "
+        "ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh, auto."
+    )
+
+
+@pytest.mark.parametrize("language", [None, 5, "", "ja", "japanese", " JAPANESE ", "engliſh"])
+def test_qwen_rejects_unsupported_language(language: object) -> None:
+    with pytest.raises(TranscriptionInputError) as exc:
+        normalize_qwen3_language(language)
+    assert str(exc.value) == (
+        f"Unsupported Qwen3-ASR language: {language}. Expected one of: "
+        "Arabic, Cantonese, Chinese, Czech, Danish, Dutch, English, Filipino, Finnish, "
+        "French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, "
+        "Macedonian, Malay, Persian, Polish, Portuguese, Romanian, Russian, Spanish, "
+        "Swedish, Thai, Turkish, Vietnamese"
+    )
+
+
+@pytest.mark.parametrize("language", ["Japanese", " Japanese "])
+def test_qwen_accepts_supported_name_in_original_case(language: str) -> None:
+    assert normalize_qwen3_language(language) == "Japanese"
+
+
+@pytest.mark.parametrize("language", [None, 5, "", "fr", "yue", "cantonese"])
+def test_moss_rejects_unsupported_language_before_checking_format(language: object) -> None:
+    expected = "MOSS requires an explicit language: language=en for English or language=zh for Mandarin."
+    with pytest.raises(TranscriptionInputError) as policy_error:
+        moss_policy(language)
+    with pytest.raises(TranscriptionInputError) as request_error:
+        ExecutionPlan.select(lookup("moss-transcribe-diarize"), "").validate(
+            {"language": language, "output_format": "ass"}
+        )
+    assert str(policy_error.value) == str(request_error.value) == expected
+
+
+def test_moss_rejects_unsupported_format_for_supported_language() -> None:
+    with pytest.raises(TranscriptionInputError, match="Unsupported output format 'ass'"):
+        ExecutionPlan.select(lookup("moss-transcribe-diarize"), "").validate(
+            {"language": "en-us", "output_format": "ass"}
+        )
