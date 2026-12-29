@@ -27,6 +27,7 @@ conftest.py @austery
 # Structure and paid-call gates
 /src/api/routes.py @austery
 /src/main.py @austery
+/src/core/base_engine.py @austery
 /src/services/execution.py @austery
 /src/services/transcription.py @austery
 /src/core/funasr_engine.py @austery

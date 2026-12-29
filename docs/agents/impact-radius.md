@@ -81,9 +81,11 @@ A change that adds, modifies or deletes any of these files has
 make it structure.
 
 - `src/api/routes.py`: request form fields, `ALLOWED_AUDIO_TYPES` (PureSubs sends
-  `audio/mpeg`), `_RESPONSE_FORMAT_MAP`, the response models (`Segment`,
-  `TranscriptionResponse`, `ModelInfo`, `ModelsResponse`), the segment mapping,
-  the error-status mapping, and the `/v1/models/current` keys.
+  `audio/mpeg`), the response models (`Segment`, `TranscriptionResponse`,
+  `ModelInfo`, `ModelsResponse`), the segment mapping, the error-status mapping,
+  and the `/v1/models/current` keys.
+- `src/core/base_engine.py`: the accepted output format names
+  (`parse_output_format`) and subtitle rendering (`render_webvtt`).
 - `src/main.py`: the `/health` response keys. PureSubs setup docs check
   `curl http://localhost:50700/health` (`LOCAL_WORKER_SETUP.md`).
 - Response normalization: `src/services/execution.py` (`TranscriptionResultDict`,
