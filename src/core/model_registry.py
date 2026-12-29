@@ -34,9 +34,19 @@ _MODEL_REVISIONS: dict[str, str] = {
 }
 
 _COHERE_LANGUAGES = ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh", "auto"]
-_COHERE_LANGUAGE_ALIASES = {
-    "zh-cn": "zh", "zh_cn": "zh", "cn": "zh", "chinese": "zh",
-    "en-us": "en", "en_us": "en", "eng": "en", "english": "en",
+_LANGUAGE_CODES: dict[str, str] = {
+    "en": "en",
+    "en-us": "en",
+    "en_us": "en",
+    "eng": "en",
+    "english": "en",
+    "zh": "zh",
+    "zh-cn": "zh",
+    "zh_cn": "zh",
+    "cn": "zh",
+    "chinese": "zh",
+    "yue": "yue",
+    "cantonese": "yue",
 }
 # OpenAI-compat placeholder values that mean "use the server's current model"
 # Empty string is also passthrough: form data serialises None as "" in some clients
@@ -73,10 +83,7 @@ MOSS_MANDARIN = MossPolicy(
     MANDARIN_OUTPUT, 3100.0, "about 51 minutes",
     deadline_per_audio_second=1.0, cache_limit_bytes=1 << 30,
 )
-_MOSS_LANGUAGES: dict[str, MossPolicy] = {
-    **dict.fromkeys(("en", "en-us", "en_us", "eng", "english"), MOSS_ENGLISH),
-    **dict.fromkeys(("zh", "zh-cn", "zh_cn", "cn", "chinese"), MOSS_MANDARIN),
-}
+_MOSS_LANGUAGES: dict[str, MossPolicy] = {"en": MOSS_ENGLISH, "zh": MOSS_MANDARIN}
 
 
 @dataclass(frozen=True)
@@ -142,30 +149,26 @@ def model_revision_for(model_id: str) -> str | None:
     return _MODEL_REVISIONS.get(model_id)
 
 
+def _normalize_language_code(language: object) -> str | None:
+    if not isinstance(language, str):
+        return None
+    spelling = language.strip().lower()
+    return _LANGUAGE_CODES.get(spelling, spelling)
+
+
 def normalize_cohere_language(language: object) -> str:
-    if isinstance(language, str):
-        code = language.strip().lower()
-        code = _COHERE_LANGUAGE_ALIASES.get(code, code)
-        if code in _COHERE_LANGUAGES:
-            return code
+    code = _normalize_language_code(language)
+    if code is not None and code in _COHERE_LANGUAGES:
+        return code
     raise TranscriptionInputError(
         f"{COHERE_2B_MODEL_ALIAS} requires language to be one of: {', '.join(_COHERE_LANGUAGES)}."
     )
 
 
-_QWEN3_LANGUAGE_ALIASES: dict[str, str] = {
+_QWEN3_LANGUAGE_NAMES: dict[str, str] = {
     "en": "English",
-    "en-us": "English",
-    "en_us": "English",
-    "eng": "English",
-    "english": "English",
     "zh": "Chinese",
-    "zh-cn": "Chinese",
-    "zh_cn": "Chinese",
-    "cn": "Chinese",
-    "chinese": "Chinese",
     "yue": "Cantonese",
-    "cantonese": "Cantonese",
 }
 
 _QWEN3_SUPPORTED_LANGUAGES = frozenset({
@@ -207,13 +210,12 @@ def is_qwen3_asr_model(model_id: str) -> bool:
 
 
 def normalize_qwen3_language(language: object) -> str | None:
-    if isinstance(language, str):
-        name = language.strip()
-        key = name.lower()
-        if key == "auto":
-            # Qwen detects each chunk independently only when no language is forced.
-            return None
-        normalized = _QWEN3_LANGUAGE_ALIASES.get(key, name)
+    code = _normalize_language_code(language)
+    if code == "auto":
+        # Qwen detects each chunk independently only when no language is forced.
+        return None
+    if code is not None and isinstance(language, str):
+        normalized = _QWEN3_LANGUAGE_NAMES.get(code) or language.strip()
         if normalized in _QWEN3_SUPPORTED_LANGUAGES:
             return normalized
     raise TranscriptionInputError(
@@ -223,7 +225,8 @@ def normalize_qwen3_language(language: object) -> str | None:
 
 
 def moss_policy(language: object) -> MossPolicy:
-    policy = _MOSS_LANGUAGES.get(language.strip().lower()) if isinstance(language, str) else None
+    code = _normalize_language_code(language)
+    policy = _MOSS_LANGUAGES.get(code) if code is not None else None
     if policy is None:
         raise TranscriptionInputError(
             "MOSS requires an explicit language: language=en for English or language=zh for Mandarin."
