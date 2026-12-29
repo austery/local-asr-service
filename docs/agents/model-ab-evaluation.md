@@ -23,7 +23,8 @@ which recordings to run and whether a saved baseline can be used.
 
 ## 2. Pin the inputs and tuning
 
-- Use the same approved audio bytes and reference files for both sides. Record
+- Use the same approved audio bytes and reference files for both sides. The one
+  exception is a declared encoding test, which pins both input files. Record
   SHA-256 hashes, language, duration, and source offsets for excerpts. Hash
   human word references, speaker timelines (RTTM), and scoring regions (UEM).
   Record any full-recording fallback when a UEM is unavailable.
