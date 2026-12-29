@@ -183,8 +183,8 @@ segments as in the control. R8003_M8001 now failed. It had finished with the off
 
 In the second run, the only failed one whose raw text was kept, one character repeated 22,940 times
 from 1,096 s to the cap. The gateway decodes MP3 with another decoder. For this
-recording its samples differ from ffmpeg's in 0.04% of the positions, by one 16-bit step each, and
-nothing else differed between the last two runs. So the prompt is not a cure, and neither is the
+recording its samples differ from ffmpeg's in 0.04% of the positions, by one 16-bit step each.
+The last two runs used the same code, prompt and package versions, and each ran once. So the prompt is not a cure, and neither is the
 decoder: an English interview ended early from a WAV file. [SPEC-019](SPEC-019-MOSS-Mandarin-Multi-Speaker.md#6-verification)
 has both acceptance rounds and the English trial.
 
@@ -370,7 +370,7 @@ other engines have not been compared on the original tracks. Each input ran once
   character, so dots looked fragmented. Remarks made on it are void. The listening result
   above comes from the corrected page.
 - Meetings have references and interviews do not.
-- The MOSS scores come from ffmpeg PCM in a harness. The live gateway decodes MP3 itself, and one
+- The MOSS scores behind the frozen rules come from ffmpeg PCM in a harness. The live gateway decodes MP3 itself, and one
   recording that finished here failed there.
 
 ## Fingerprints
