@@ -136,8 +136,8 @@ ours. On V3 the texts differ by 0.2%. The rule fixed beforehand was to use the o
 prompt unless it was more than 1.0 point worse, found a wrong number of people where ours
 was right, or returned output that no relaxation covers. None applied, so the proposal
 first used it. **That recommendation was wrong.** The three recordings were at most 36 minutes
-long, and the longest one, V5, was not among them. All MOSS Mandarin scores elsewhere in this
-report come from our prompt.
+long, and the longest one, V5, was not among them. Apart from this section and the
+next one, all MOSS Mandarin scores in this report come from our prompt.
 
 ### Prompt and early stop
 
@@ -149,8 +149,9 @@ ended early and was rejected. One control changed only the prompt: same MP3, sam
 | Official prompt | 16,385 | 2,391 s | 587 s | 422, unparsed text |
 | Our prompt | 26,338 | 3,068 s | 1,066 s | 200 |
 
-The budget was 32,768 tokens, and the generator has no other exit than the budget and an end
-token, so the model ended V5 by itself. There is no fixed cap at 16,384. Seven other runs with
+The 422 body named incomplete or unparsed text. The end token itself was not logged. The budget
+was 32,768 tokens, and the MLX Audio 0.6.12 code leaves its loop only at the budget or at an end
+token, so the model must have ended V5 by itself. There is no fixed cap at 16,384. Seven other runs with
 the official prompt went past it and finished:
 
 | Recording | Tokens, official | Tokens, ours | Covered until, official | Duration |
@@ -341,7 +342,7 @@ other engines have not been compared on the original tracks. Each input ran once
 
 - Seven meetings decide rule 1. AliMeeting contributed to upstream speaker tuning
   of dots, and five of the meetings were used in earlier rounds.
-- The scored MOSS Mandarin runs used our own prompt, not the official one.
+- The MOSS Mandarin runs behind the frozen rules used our own prompt, not the official one.
 - The interview comparison used MP3 input for every engine.
 - The longest scored recording is 37.3 minutes. dots also finished a 51-minute
   interview in round 3, without a reference.

@@ -35,8 +35,6 @@ The existing `moss-transcribe-diarize` alias also accepts `language=zh`.
 - An inference alarm of one second per second of audio, at least 900 seconds.
 - Output that is found to be incomplete fails the request. The gateway never switches to another
   model by itself. The caller resubmits to `paraformer`.
-- Our own Mandarin prompt, not the upstream default. The first acceptance run used the default,
-  and the model ended the 51-minute recording at 40 minutes.
 - English keeps its 30 minutes, 900 seconds, prompt and validation.
 
 This supersedes only the language and duration limits in ADR-002's section "MOSS bounded
@@ -60,7 +58,7 @@ each value.
   11.84 GiB and took about 18 minutes. A 16 GB Mac is not claimed to be enough.
 - A fallback switches the worker and fails other pending jobs. The caller must wait until it has
   none.
-- MOSS can end a long recording early by itself. The prompt avoided this on the one recording
-  that showed it, and the model defect remains. The explicit failure and the resubmission to
+- MOSS can end a long recording early by itself. In the first acceptance run it ended a
+  51-minute recording at 40 minutes. Another prompt avoided this there, but the defect remains. The explicit failure and the resubmission to
   `paraformer` therefore stay necessary.
 - An early stop with up to 15 seconds of speech left is not detected.
