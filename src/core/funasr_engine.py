@@ -45,6 +45,11 @@ def _resolve_capabilities(model_id: str) -> EngineCapabilities:
     return best_caps
 
 
+def _speaker_label(sentence: dict[str, object]) -> str:
+    speaker = sentence.get("spk")
+    return f"Speaker {speaker}" if speaker is not None else "Unknown"
+
+
 class FunASREngine:
     """
     FunASR 推理引擎封装类。
@@ -201,9 +206,9 @@ class FunASREngine:
             start, end = sentence.get("start"), sentence.get("end")
             if not is_builtin_number(start) or not is_builtin_number(end):
                 raise TranscriptionOutputError("Model returned incomplete subtitle timestamps.")
-            speaker = sentence.get("spk", 0)
+            speaker = _speaker_label(sentence)
             payload = sentence.get("text", "")
-            cues.append((start / 1000, end / 1000, f"[Speaker {speaker}]: {payload}"))
+            cues.append((start / 1000, end / 1000, f"[{speaker}]: {payload}"))
         return render_webvtt(cues)
 
     def _format_as_json(self, text: str, sentence_info: list[dict]) -> dict:
@@ -213,7 +218,7 @@ class FunASREngine:
         """
         segments = [
             {
-                "speaker": f"Speaker {info.get('spk', 0)}",
+                "speaker": _speaker_label(info),
                 "text": info.get("text", ""),
                 "start": self._ms_to_seconds(info.get("start", 0)),
                 "end": self._ms_to_seconds(info.get("end", 0)),
@@ -241,12 +246,8 @@ class FunASREngine:
         lines = []
 
         for info in sentence_info:
-            spk = info.get("spk")
             text = info.get("text", "")
             start_ms = info.get("start", 0)
-
-            # 格式化说话人标签
-            spk_tag = f"[Speaker {spk}]" if spk is not None else "[Unknown]"
 
             # 格式化时间戳 (仅当用户需要时)
             time_tag = ""
@@ -257,7 +258,7 @@ class FunASREngine:
                 time_tag = f"[{m:02d}:{s:02d}] "
 
             # 组合一行
-            line = f"{time_tag}{spk_tag}: {text}"
+            line = f"{time_tag}[{_speaker_label(info)}]: {text}"
             lines.append(line)
 
         return "\n".join(lines)
@@ -274,7 +275,6 @@ class FunASREngine:
         lines = []
 
         for idx, info in enumerate(sentence_info, start=1):
-            spk = info.get("spk", 0)
             text = info.get("text", "")
             start_ms = info.get("start", 0)
             end_ms = info.get("end", 0)
@@ -286,7 +286,7 @@ class FunASREngine:
             # SRT 格式
             lines.append(str(idx))
             lines.append(f"{start_srt} --> {end_srt}")
-            lines.append(f"[Speaker {spk}]: {text}")
+            lines.append(f"[{_speaker_label(info)}]: {text}")
             lines.append("")  # 空行分隔
 
         return "\n".join(lines)
