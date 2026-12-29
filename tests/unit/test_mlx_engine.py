@@ -707,6 +707,33 @@ class TestMlxAudioEngine:
                 "1\n00:00:00,000 --> 00:00:01,000\nfirst\n\n"
             )
 
+    @pytest.mark.parametrize(("model_id", "name"), [
+        (QWEN3_ASR_MODEL_ID, "qwen3-asr"),
+        ("mlx-community/whisper-large-v3", "mlx-community/whisper-large-v3"),
+    ])
+    def test_untimed_subtitle_error_names_the_model(
+        self,
+        tmp_path: Path,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        model_id: str,
+        name: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        audio = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [AudioChunk(audio, 0.0)]
+        mock_generate_transcription.return_value = SimpleNamespace(text="speech", segments=None)
+        engine = MlxAudioEngine(model_id)
+        engine.model = object()
+
+        with pytest.raises(TranscriptionOutputError) as exc:
+            engine.transcribe_file(audio, output_format="srt")
+        assert str(exc.value) == (
+            f"{name} returned text without segment timestamps. "
+            "SRT cannot be built. Use response_format=verbose_json or text."
+        )
+
     def test_release(self, mock_load_model, mock_gc, mock_chunking_service):
         """测试资源释放"""
         from src.core.mlx_engine import MlxAudioEngine

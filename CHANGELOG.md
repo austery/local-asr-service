@@ -4,8 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
-- Allow SRT, VTT and timestamped text for enabled custom Paraformer, Qwen3-ASR
-  and Whisper paths.
+- Accept SRT, VTT and `with_timestamp` requests for unregistered Paraformer,
+  Qwen3-ASR and Whisper paths when `ALLOW_CUSTOM_MODELS=true`. They returned HTTP
+  400 before.
 
 - Reject an unknown `response_format` or `output_format` with HTTP 400 for every
   model. Before this change Paraformer, Qwen and Cohere answered HTTP 200 with the

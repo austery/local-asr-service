@@ -36,8 +36,9 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 
 When allowed, unregistered paths with the `iic/speech_seaco_paraformer`,
 `iic/speech_paraformer`, `mlx-community/Qwen3-ASR` or `mlx-community/whisper`
-prefix support SRT, VTT and timestamped text. Other unregistered paths do not
-support subtitle or timestamped text requests.
+prefix accept SRT, VTT and `with_timestamp`. Other unregistered paths return 400
+for these requests. The Qwen3-ASR and Whisper paths accept `with_timestamp` but
+return text without time prefixes.
 
 Omission, a blank model and `whisper-1` select the current local path.
 While MOSS or Cohere is resident, select it explicitly on every request.

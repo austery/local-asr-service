@@ -41,6 +41,7 @@ from src.core.model_registry import (
     COHERE_2B_MODEL_ID,
     MOSS_MODEL_ID,
     QWEN3_ASR_MODEL_ID,
+    alias_for,
     is_qwen3_asr_model,
     model_revision_for,
     normalize_cohere_language,
@@ -169,7 +170,9 @@ def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[f
     return None
 
 
-def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_format: str) -> str:
+def _render_subtitles(
+    results: list[object], chunks: list[AudioChunk], output_format: str, model: str,
+) -> str:
     cues: list[tuple[float, float, str]] = []
     for result, chunk in zip(results, chunks, strict=True):
         cue_count_before_chunk = len(cues)
@@ -187,7 +190,7 @@ def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_fo
             and chunk_text.strip()
         ):
             raise TranscriptionOutputError(
-                "qwen3-asr returned text without segment timestamps. "
+                f"{model} returned text without segment timestamps. "
                 f"{output_format.upper()} cannot be built. Use response_format=verbose_json or text."
             )
     if output_format == "vtt":
@@ -353,7 +356,9 @@ class MlxAudioEngine:
             if output_format == "json":
                 final_result = self._merge_json_results(results, chunks)
             elif subtitle_output:
-                final_result = _render_subtitles(results, chunks, output_format)
+                final_result = _render_subtitles(
+                    results, chunks, output_format, alias_for(self.model_id) or self.model_id,
+                )
             else:
                 texts = []
                 for result in results:
