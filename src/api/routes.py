@@ -33,6 +33,9 @@ _ERROR_RESPONSES: dict[ErrorKind, tuple[int, bool, str | None]] = {
     ErrorKind.INVALID_OUTPUT: (422, False, None),
     ErrorKind.QUEUE_FULL: (503, True, "Server is busy (Queue Full). Please try again later."),
     ErrorKind.WORKER_UNAVAILABLE: (503, True, "Worker temporarily unavailable. Please try again later."),
+    ErrorKind.DEADLINE_EXCEEDED: (
+        504, False, "Transcription exceeded its time limit and was stopped. The same file is likely to time out again.",
+    ),
     ErrorKind.INTERNAL: (500, False, "Internal server error occurred. (Request ID: {request_id})"),
 }
 

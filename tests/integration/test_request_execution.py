@@ -23,11 +23,12 @@ from src.core.model_registry import (
     ModelSpec,
     lookup,
 )
+from src.main import log_requests
 from src.services.execution import ExecutionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerSession
 from src.workers.model_worker import WorkerJob
-from src.workers.transport import WorkerConfig
+from src.workers.transport import WorkerAlarmError, WorkerConfig
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 NO_TIMESTAMP_MODEL = "iic/test-model-without-timestamps"
@@ -334,6 +335,59 @@ def _wav(duration_ms: int) -> bytes:
         wav.setparams((1, 1, 1000, 0, "NONE", "not compressed"))
         wav.writeframes(b"\x80" * duration_ms)
     return audio.getvalue()
+
+
+async def test_moss_deadline_returns_504_and_queued_jobs_return_503() -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    app = _app(service)
+    app.middleware("http")(log_requests)
+    await service.start_worker()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            async def transcribe() -> Response:
+                return await client.post(
+                    "/v1/audio/transcriptions", data={"model": MOSS_MODEL_ALIAS, "language": "en"},
+                    files={"file": ("request.wav", _wav(1_000), "audio/wav")},
+                )
+
+            async with asyncio.TaskGroup() as requests:
+                running = requests.create_task(transcribe())
+                transport = await harness.next_transport()
+                first = await transport.next_job()
+                queued = requests.create_task(transcribe())
+                second = await transport.next_job()
+                uploads = [Path(job.temp_file_path) for job in (first, second)]
+                assert all(path.is_file() for path in uploads)
+                assert service.queue_size == 2
+
+                with patch.object(transport, "receive", side_effect=WorkerAlarmError("SIGALRM")):
+                    deadline, unavailable = await asyncio.wait_for(asyncio.gather(running, queued), 2)
+                assert deadline.status_code == 504
+                assert "Retry-After" not in deadline.headers
+                assert deadline.json() == {
+                    "detail": "Transcription exceeded its time limit and was stopped. The same file is likely to time out again.",
+                }
+                assert unavailable.status_code == 503
+                assert unavailable.headers["Retry-After"] == "5"
+                assert unavailable.json() == {"detail": "Worker temporarily unavailable. Please try again later."}
+                assert all(not path.parent.exists() for path in uploads)
+                assert service.queue_size == 0
+
+                fresh = requests.create_task(transcribe())
+                replacement = await harness.next_transport()
+                assert transport.closed and replacement is not transport
+                job = await replacement.next_job()
+                replacement.messages.put(("RESULT", job.uid, "recovered"))
+                response = await asyncio.wait_for(fresh, 2)
+                assert response.status_code == 200
+                assert response.json()["text"] == "recovered"
+                assert response.json()["model"] == MOSS_MODEL_ALIAS
+                assert replacement.jobs.empty()
+                assert not Path(job.temp_file_path).parent.exists()
+                assert service.queue_size == 0
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.asyncio

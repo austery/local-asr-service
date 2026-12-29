@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
+import signal
 import threading
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
+from time import monotonic
 from typing import Protocol, cast
 
 from src.workers.model_worker import WorkerJob, run_worker
+
+# Keep this shorter than WorkerSession's wait for a terminal reason.
+_EXIT_CODE_TIMEOUT_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -27,12 +32,17 @@ class ShutdownTimeouts:
     reader: float = 2.0
 
 
+class WorkerAlarmError(RuntimeError):
+    """The worker result channel ended and the child exited by SIGALRM."""
+
+
 class WorkerTransport(Protocol):
     """Internal Seam: admission, complete-message polling, synchronous disposal.
 
-    receive raises queue.Empty while awaiting data and RuntimeError on terminal
-    failure, after delivering prior complete messages. Process death alone must
-    not discard frames still being decoded by the receiver.
+    receive raises queue.Empty while awaiting data or a terminal exit code,
+    WorkerAlarmError for SIGALRM, and RuntimeError for other terminal failures.
+    Prior complete messages are delivered first. is_alive reports availability
+    for admission, which ends once receive observes a terminal channel failure.
     """
 
     def start(self) -> None: ...
@@ -81,6 +91,7 @@ class ProcessTransport:
         self._closed = False
         self._received: queue.Queue[object] = queue.Queue()
         self._receive_thread: threading.Thread | None = None
+        self._terminal_failure: tuple[Exception, float] | None = None
 
     def start(self) -> None:
         self._process.start()
@@ -95,10 +106,21 @@ class ProcessTransport:
         self._jobs.put_nowait(job)
 
     def receive(self) -> object:
-        message = self._received.get_nowait()
-        if isinstance(message, _ReceiveFailure):
-            raise RuntimeError("Worker result channel closed or failed") from message.error
-        return message
+        if self._terminal_failure is None:
+            message = self._received.get_nowait()
+            if not isinstance(message, _ReceiveFailure):
+                return message
+            self._terminal_failure = (message.error, monotonic() + _EXIT_CODE_TIMEOUT_SECONDS)
+
+        error, deadline = self._terminal_failure
+        # EOF can precede a reapable exit status. Poll here to keep process
+        # status reads on the event loop until it hands ownership to close().
+        exit_code = self._process.exitcode
+        if exit_code is None and monotonic() < deadline:
+            raise queue.Empty
+        if exit_code == -signal.SIGALRM:
+            raise WorkerAlarmError("Worker exceeded its inference deadline") from error
+        raise RuntimeError("Worker result channel closed or failed") from error
 
     def _receive_messages(self) -> None:
         # Queue.get_nowait only polls for the beginning of a frame; decoding its
@@ -110,7 +132,7 @@ class ProcessTransport:
             self._received.put(_ReceiveFailure(exc))
 
     def is_alive(self) -> bool:
-        return not self._closed and self._process.is_alive()
+        return not self._closed and self._terminal_failure is None and self._process.is_alive()
 
     def close(self) -> None:
         if self._closed:

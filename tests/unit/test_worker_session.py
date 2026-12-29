@@ -1,20 +1,185 @@
 """Worker-session Interface under controlled transport failure and cancellation."""
 
 import asyncio
+import logging
 import queue
+import signal
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.core.base_engine import ErrorKind
+from src.core.base_engine import ErrorKind, get_error_kind
 from src.services.worker_session import WorkerRemoteError, WorkerSession, WorkerUnavailableError
 from src.workers.model_worker import WorkerJob
-from src.workers.transport import ProcessTransport, WorkerConfig
+from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 CONFIG = WorkerConfig("funasr", "test", 0)
 OTHER = WorkerConfig("mlx", "other", 0)
+
+
+class TerminalTransport(FakeTransport):
+    def receive(self) -> object:
+        message = super().receive()
+        if isinstance(message, Exception):
+            raise message
+        return message
+
+
+@pytest.mark.parametrize("previous", ["none", "result", "error", "cancelled"])
+async def test_alarm_follows_sent_jobs_after_completion_or_cancellation(
+    previous: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    transport = TerminalTransport(CONFIG)
+    session = WorkerSession(lambda _: transport)
+    await session.start(CONFIG)
+    try:
+        first = session.enqueue(WorkerJob("first", "a.wav", {}))
+        second = session.enqueue(WorkerJob("second", "b.wav", {}))
+        third = session.enqueue(WorkerJob("third", "c.wav", {}))
+
+        if previous == "result":
+            transport.messages.put(("RESULT", "first", "completed"))
+            assert await asyncio.wait_for(first, 1) == "completed"
+        elif previous == "error":
+            transport.messages.put(("ERROR", "first", "invalid_input", "bad input"))
+            with pytest.raises(WorkerRemoteError, match="bad input"):
+                await asyncio.wait_for(first, 1)
+        elif previous == "cancelled":
+            first.cancel()
+            await asyncio.sleep(0)  # Run the callback that forgets the waiter.
+            assert session.pending_count == 2
+
+        transport.messages.put(WorkerAlarmError("worker received SIGALRM"))
+        waiters = [first, second, third] if previous == "none" else [second, third]
+        errors = await asyncio.wait_for(asyncio.gather(*waiters, return_exceptions=True), 1)
+        expected = [ErrorKind.WORKER_UNAVAILABLE] * len(waiters)
+        if previous != "cancelled":
+            expected[0] = ErrorKind.DEADLINE_EXCEEDED
+        assert all(isinstance(error, RuntimeError) for error in errors)
+        assert [get_error_kind(error) for error in errors] == expected
+        timed_out = "second" if previous in {"result", "error"} else "first"
+        assert any(
+            record.levelno == logging.ERROR and f"[{timed_out}]" in record.getMessage()
+            for record in caplog.records
+        )
+        assert session.pending_count == 0
+    finally:
+        await session.close()
+
+
+async def test_non_alarm_channel_failure_is_internal_for_all_waiters() -> None:
+    transport = TerminalTransport(CONFIG)
+    session = WorkerSession(lambda _: transport)
+    await session.start(CONFIG)
+    try:
+        first = session.enqueue(WorkerJob("first", "a.wav", {}))
+        second = session.enqueue(WorkerJob("second", "b.wav", {}))
+        transport.messages.put(RuntimeError("channel failure"))
+        errors = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), 1)
+        assert [type(error) for error in errors] == [RuntimeError, RuntimeError]
+        assert [get_error_kind(error) for error in errors] == [ErrorKind.INTERNAL, ErrorKind.INTERNAL]
+    finally:
+        await session.close()
+
+
+async def test_failed_send_does_not_take_deadline_attribution() -> None:
+    transport = TerminalTransport(CONFIG)
+    session = WorkerSession(lambda _: transport)
+    await session.start(CONFIG)
+    try:
+        with patch.object(transport, "send", side_effect=RuntimeError("send failed")):
+            with pytest.raises(RuntimeError, match="send failed"):
+                session.enqueue(WorkerJob("unsent", "a.wav", {}))
+        assert session.pending_count == 0
+        running = session.enqueue(WorkerJob("running", "b.wav", {}))
+        transport.messages.put(WorkerAlarmError("worker received SIGALRM"))
+        with pytest.raises(WorkerRemoteError) as failure:
+            await asyncio.wait_for(running, 1)
+        assert failure.value.kind is ErrorKind.DEADLINE_EXCEEDED
+    finally:
+        await session.close()
+
+
+@pytest.mark.parametrize("exit_code", [-signal.SIGALRM, -signal.SIGSEGV, None], ids=["alarm", "segfault", "no-exit"])
+def test_channel_eof_waits_for_exit_status_after_delivering_frames(exit_code: int | None) -> None:
+    process = MagicMock(pid=None, exitcode=None)
+    with patch("src.workers.transport.multiprocessing.Process", return_value=process):
+        transport = ProcessTransport(CONFIG)
+    frame = ("RESULT", "complete", "text")
+    eof = EOFError()
+    try:
+        with patch.object(transport._results, "get", side_effect=[frame, eof]):
+            transport._receive_messages()
+        with patch("src.workers.transport.monotonic", return_value=0) as clock:
+            assert transport.receive() == frame
+            with pytest.raises(queue.Empty):
+                transport.receive()
+            clock.return_value = 0.99
+            with pytest.raises(queue.Empty):
+                transport.receive()
+            process.exitcode = exit_code
+            if exit_code is None:
+                clock.return_value = 1.0
+            expected = WorkerAlarmError if exit_code == -signal.SIGALRM else RuntimeError
+            with pytest.raises(expected) as failure:
+                transport.receive()
+            assert failure.type is expected
+            assert failure.value.__cause__ is eof
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("config", [CONFIG, OTHER], ids=["restart", "switch"])
+async def test_replacement_waits_for_alarm_classification(config: WorkerConfig) -> None:
+    process = MagicMock(pid=None, exitcode=None)
+    process.is_alive.return_value = True
+    with patch("src.workers.transport.multiprocessing.Process", return_value=process):
+        transport = ProcessTransport(CONFIG)
+    replacement = FakeTransport(config)
+    transports = iter((transport, replacement))
+    session = WorkerSession(lambda _: next(transports))
+
+    async def replace() -> None:
+        if config != CONFIG:
+            await session.close(model_switch=True)
+        await session.start(config)
+
+    try:
+        with patch.object(transport._results, "get", side_effect=[("READY", None), EOFError()]):
+            await session.start(CONFIG)
+        running = session.enqueue(WorkerJob("running", "a.wav", {}))
+        async with asyncio.timeout(1):
+            while session.alive:
+                await asyncio.sleep(0.01)
+            assert process.is_alive()
+            replacement_checked = asyncio.Event()
+            is_alive = transport.is_alive
+
+            def check_liveness() -> bool:
+                replacement_checked.set()
+                return is_alive()
+
+            with patch.object(transport, "is_alive", side_effect=check_liveness):
+                starting = asyncio.create_task(replace())
+                try:
+                    await replacement_checked.wait()
+                    assert not replacement.running
+                    assert not running.done()
+                    process.close.assert_not_called()
+                finally:
+                    process.exitcode = -signal.SIGALRM
+                    process.is_alive.return_value = False
+                    await starting
+
+            with pytest.raises(WorkerRemoteError) as failure:
+                await running
+            assert failure.value.kind is ErrorKind.DEADLINE_EXCEEDED
+        process.close.assert_called_once()
+        assert replacement.running
+    finally:
+        await session.close()
 
 
 @pytest.mark.parametrize("message", [("LOAD_ERROR", "bad model"), ("WRONG", None), "garbage"])
@@ -160,6 +325,9 @@ async def test_cancel_releases_slot_and_duplicate_does_not_replace_original() ->
     first.cancel()
     assert first.cancelled()
     assert session.pending_count == 0
+    await asyncio.sleep(0)
+    with pytest.raises(RuntimeError, match="Duplicate"):
+        session.enqueue(WorkerJob("same", "c.wav", {}))
     await session.close()
 
 
