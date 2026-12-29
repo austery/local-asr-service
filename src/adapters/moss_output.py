@@ -11,6 +11,8 @@ import math
 import re
 from dataclasses import dataclass
 
+from src.core.base_engine import render_srt, render_webvtt
+
 logger = logging.getLogger(__name__)
 
 _SEGMENT_PATTERN = re.compile(
@@ -153,27 +155,20 @@ def normalize_moss_output(
     }
 
 
-def _srt_timestamp(seconds: float) -> str:
-    milliseconds = round(seconds * 1000)
-    hours, milliseconds = divmod(milliseconds, 3600000)
-    minutes, milliseconds = divmod(milliseconds, 60000)
-    seconds_int, milliseconds = divmod(milliseconds, 1000)
-    return f"{hours:02}:{minutes:02}:{seconds_int:02},{milliseconds:03}"
-
-
 def format_moss_output(result: dict[str, object], output_format: str, with_timestamp: bool) -> str:
-    """Render already validated segments in the existing text/SRT contract."""
+    """Render already validated segments as text, SRT or WebVTT."""
     raw_segments = result["segments"]
     assert isinstance(raw_segments, list)
-    lines: list[str] = []
-    for index, segment in enumerate(raw_segments, 1):
+    cues: list[tuple[float, float, str]] = []
+    for segment in raw_segments:
         assert isinstance(segment, dict)
         start, end = _timestamp(segment["start"]), _timestamp(segment["end"])
-        text = f"[{segment['speaker']}]: {segment['text']}"
-        if output_format == "srt":
-            lines.append(f"{index}\n{_srt_timestamp(start)} --> {_srt_timestamp(end)}\n{text}\n")
-        elif with_timestamp:
-            lines.append(f"[{int(start // 60):02}:{int(start % 60):02}] {text}")
-        else:
-            lines.append(text)
-    return "\n".join(lines)
+        cues.append((start, end, f"[{segment['speaker']}]: {segment['text']}"))
+    if output_format == "vtt":
+        return render_webvtt(cues)
+    if output_format == "srt":
+        return render_srt(cues)
+    return "\n".join(
+        (f"[{int(start // 60):02}:{int(start % 60):02}] " if with_timestamp else "") + text
+        for start, _, text in cues
+    )

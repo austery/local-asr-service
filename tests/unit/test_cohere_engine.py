@@ -95,7 +95,7 @@ def test_transcribes_each_chunk_in_verbatim_mode_with_aligned_words(
     elif output_format == "srt":
         assert result == (
             "1\n00:00:00,250 --> 00:00:01,000\nFirst.\n\n"
-            "2\n00:00:30,250 --> 00:00:31,000\nSecond.\n\n"
+            "2\n00:00:30,250 --> 00:00:31,000\nSecond.\n"
         )
     else:
         assert result == (

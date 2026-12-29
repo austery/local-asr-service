@@ -488,7 +488,7 @@ def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: 
 
 
 @pytest.mark.parametrize("language", ["en", "en-US", "en_US", "eng", "English"])
-@pytest.mark.parametrize("response_format", ["json", "verbose_json", "text", "srt"])
+@pytest.mark.parametrize("response_format", ["json", "verbose_json", "text", "srt", "vtt"])
 def test_english_moss_bodies_for_every_alias_and_format(language: str, response_format: str) -> None:
     """The real engine and routes with stubbed inference. Text keeps the caller's own language value."""
     upstream = SimpleNamespace(
@@ -522,6 +522,10 @@ def test_english_moss_bodies_for_every_alias_and_format(language: str, response_
     assert response.status_code == 200, response.text
     if response_format == "srt":
         assert response.text == "1\n00:00:00,000 --> 00:00:01,000\n[S01]: Hello.\n"
+        return
+    if response_format == "vtt":
+        assert response.headers["content-type"].startswith("text/vtt")
+        assert response.text == "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n[S01]: Hello.\n"
         return
     if response_format == "text":
         expected = {"text": "[S01]: Hello.", "language": language, "duration": None, "segments": None}
@@ -570,8 +574,7 @@ def test_moss_probe_failure_returns_400_before_worker_start(
         ("en", "verbose_json", 422, "1800 seconds"),
         ("auto", "verbose_json", 400, "language=en"),
         ("ja", "verbose_json", 400, "language=en"),
-        ("zh", "vtt", 400, "supports json, text, and srt"),
-        ("en", "vtt", 400, "supports json, text, and srt"),
+        ("en", "vtt", 422, "1800 seconds"),
     ],
 )
 def test_moss_capability_rejection_precedes_worker_start(

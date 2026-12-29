@@ -10,7 +10,7 @@ from src.config import (
     DEEPGRAM_TOTAL_TIMEOUT_SEC,
     MAX_UPLOAD_SIZE_MB,
 )
-from src.core.base_engine import OUTPUT_FORMATS, render_webvtt
+from src.core.base_engine import OUTPUT_FORMATS, render_srt, render_webvtt
 from src.core.remote_port import RemoteTranscriber, RemoteTranscript, RemoteTranscriptionError
 from src.services.execution import TranscriptionResult
 from src.services.worker_session import finish_cleanup
@@ -103,13 +103,9 @@ class RemoteSession:
 
 
 def render_remote(result: RemoteTranscript, output_format: object, with_timestamp: bool = False) -> TranscriptionResult:
-    if output_format == "vtt":
-        return render_webvtt((s.start, s.end, f"[{s.speaker}]: {s.text}") for s in result.segments)
-    if output_format == "srt":
-        return "\n\n".join(
-            f"{i}\n{_srt_time(s.start)} --> {_srt_time(s.end)}\n[{s.speaker}]: {s.text}"
-            for i, s in enumerate(result.segments, 1)
-        )
+    if output_format in ("srt", "vtt"):
+        cues = ((s.start, s.end, f"[{s.speaker}]: {s.text}") for s in result.segments)
+        return render_webvtt(cues) if output_format == "vtt" else render_srt(cues)
     if output_format == "txt":
         return "\n".join(
             (f"[{int(s.start // 60):02}:{int(s.start % 60):02}] " if with_timestamp else "")
@@ -119,11 +115,3 @@ def render_remote(result: RemoteTranscript, output_format: object, with_timestam
         "text": result.text, "duration": result.duration, "language": result.language,
         "segments": [{"speaker": s.speaker, "start": s.start, "end": s.end, "text": s.text} for s in result.segments],
     }
-
-
-def _srt_time(seconds: float) -> str:
-    millis = round(seconds * 1000)
-    hours, millis = divmod(millis, 3600000)
-    minutes, millis = divmod(millis, 60000)
-    seconds_int, millis = divmod(millis, 1000)
-    return f"{hours:02}:{minutes:02}:{seconds_int:02},{millis:03}"

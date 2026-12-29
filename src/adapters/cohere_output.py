@@ -4,8 +4,7 @@ import math
 import unicodedata
 from typing import TypedDict
 
-from src.adapters.text import seconds_to_srt_time
-from src.core.base_engine import TranscriptionOutputError, render_webvtt
+from src.core.base_engine import TranscriptionOutputError, render_srt, render_webvtt
 
 _WORD_TIME_TOLERANCE = 0.05
 _CUE_PAUSE = 0.8
@@ -172,7 +171,4 @@ def format_cohere_output(output: CohereOutput, output_format: str) -> str:
         )
     if output_format == "vtt":
         return render_webvtt(cues)
-    return "".join(
-        f"{index}\n{seconds_to_srt_time(start)} --> {seconds_to_srt_time(end)}\n{text}\n\n"
-        for index, (start, end, text) in enumerate(cues, 1)
-    )
+    return render_srt(cues)

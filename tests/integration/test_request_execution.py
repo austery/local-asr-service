@@ -296,7 +296,7 @@ async def test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer() ->
         "over 30 minutes": ({"language": "en", "response_format": "verbose_json"}, _wav(1_800_001), 422),
         "unreadable audio": ({"language": "en", "response_format": "verbose_json"}, b"bad audio", 400),
         "non-English": ({"language": "auto", "response_format": "verbose_json"}, _wav(1_000), 400),
-        "unsupported format": ({"language": "en", "response_format": "vtt"}, _wav(1_000), 400),
+        "unsupported format": ({"language": "en", "response_format": "ass"}, _wav(1_000), 400),
     }
     harness = WorkerHarness()
 

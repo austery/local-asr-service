@@ -20,7 +20,6 @@ from src.core.model_registry import (
     normalize_cohere_language,
     normalize_qwen3_language,
     validate_moss_duration,
-    validate_moss_request,
 )
 
 
@@ -82,7 +81,7 @@ class ExecutionPlan:
                 raise TranscriptionInputError(
                     f"Select model={MOSS_MODEL_ALIAS} explicitly to use MOSS, or select another local model."
                 )
-            validate_moss_request(params.get("language"), output_format)
+            moss_policy(params.get("language"))
         if self.is_cohere:
             if not explicit:
                 raise TranscriptionInputError(
