@@ -9,11 +9,15 @@ staging. This playbook defines how much to run, and what to freeze, score, and r
 ## How much to run
 
 Match the run to the change. Take the smallest tier that covers it, and test
-only the aliases and languages the change can affect.
+only the aliases and languages the change can affect. The tiers choose recordings
+and repeats. They do not replace the HTTP request or isolated run that
+[AGENTS.md](../../AGENTS.md) and the [impact radius map](impact-radius.md) ask for.
+The [upstream A/B tool](upstream-ab.md) keeps its own rules: approval, a stopped
+service, and a fresh run of both sides.
 
-| Tier | Use it for | Budget per alias | MOSS, the slowest |
+| Tier | Use it for | Budget per alias | MOSS, measured |
 | --- | --- | ---: | ---: |
-| None | Changes that cannot alter the audio, prompt, options, weights, runtime or worker job. A change to output parsing or validation replays saved raw output through the new code | 0 | 0 |
+| None | Changes that cannot alter the audio, prompt, options, weights, runtime or worker job. A change to output parsing or validation may replay saved raw output if that covers all changed behavior. Send one HTTP request too if the response or status can change | 0 | 0 |
 | Small | Engine, worker or gateway code that should leave the output identical | 10 min | about 5 min |
 | Medium | Prompt, decoding options, runtime packages, audio preparation, chunking, or limits on duration, tokens or memory | 45 min | about 40 min |
 | Full | New weights or precision, or an alias opened to a new language or kind of recording | 180 min | about 2 h |
@@ -22,9 +26,13 @@ The recordings are in the [sample registry](benchmark-suites.json), in run
 order. Paraformer, Qwen and Cohere need about 10 minutes for medium. A unit test
 rejects a list that exceeds its budget. MOSS times come from the
 December 28 acceptance runs for [PR 153](https://github.com/austery/local-asr-service/pull/153)
-and the [HTTP timings](../../BENCHMARKS.md). The rest are estimates from the planning rates.
+and the [HTTP timings](../../BENCHMARKS.md). The rest are estimates from the planning
+rates, which are set high on purpose. For MOSS they give 9, 38 and 162 minutes.
+The budget covers one pass of the candidate. Add time for setup and for any
+baseline or repeat to the wall-clock limit of the run.
 
-**Stop as soon as the answer is known.**
+**Stop as soon as the answer is known.** Every attempt must first pass the protocol
+checks and the frozen limits below, including memory where the change affects it.
 
 1. Run the recordings most likely to fail first. A failure that the saved baseline
    does not have ends the run.
@@ -32,13 +40,15 @@ and the [HTTP timings](../../BENCHMARKS.md). The rest are estimates from the pla
    all identical, the tier passes and needs no scoring or listening.
 3. If a small run differs, go to medium. If a medium run differs, score the
    recordings that have a reference and listen to the changed ranges in the others.
-   Accept up to 1.0 point more cpCER, cpWER, CER or WER on each recording, with no
+   Unless the plan froze a stricter limit, accept up to 1.0 point more cpCER, cpWER, CER or WER on each recording, with no
    new failure, lost speech or wrong speaker count. Beyond that, reject the change
    or run the full tier.
 4. A full run starts with the medium recordings. If the candidate fails there, skip the rest.
 
-**Do not rerun the baseline** while its weights, packages, prompt, options and
-input hashes match the saved ones. If one differs, rerun the baseline only on
+**Do not rerun the baseline** while its weights, packages, prompt, options, audio
+preparation, chunking, limits, execution path and input hashes match the saved
+ones. A new source commit alone does not count as a difference if its diff
+touches none of these. If one differs, rerun the baseline only on
 the recordings needed. Compare a new model with the saved output of the model it
 would replace.
 
@@ -53,9 +63,10 @@ would replace.
 | SOU7LLWCvd8, 34 min | Qwen repetition loop | Not tested |
 | phase3-zh-long, 53 min | Qwen and Cohere joins and coverage on long input | No |
 
-The other seven Mandarin meetings add precision, not a different answer: MOSS had a lower
+The other seven Mandarin meetings did not change the ranking: MOSS had a lower
 cpCER than Paraformer on every one of the eight. They matter when two models are close,
-so they are in the full tier only. Add a recording to small or medium
+so they are in the full tier only. If a change touches the order tolerance or the audio
+encoding, add R8009_M8019, which had a start 0.14 s before the previous one. Add a recording to small or medium
 only if it catches a fault the present ones miss, and stay within the budget.
 
 ### What each tier cannot show
@@ -113,8 +124,9 @@ keep completed measurements, and record which attempts did not run.
 ## Repeats and order
 
 - Run each recording once. Greedy decoding is close to deterministic, so
-  repeats mostly show warm-up, heat and memory effects. If a result is unexpected, repeat that recording once before
-  acting on it, and report both results.
+  repeats mostly show warm-up, heat and memory effects. After an unexpected
+  result, stop the tier. That recording may then run once more to find the cause.
+  The first result stands, and both are reported.
 - Run a recording three times per side only to support a speed or memory claim.
   Report all results, the median, and the spread. Use recordings under 50 minutes
   for this. Label single-run timings as observations.
@@ -136,7 +148,7 @@ cannot be ordered, record that. Give `environment` first precedence, followed by
 | `runtime` | The runner or backend failed, such as a crash or an execution error. |
 | `output_contract` | The response violates the expected protocol, such as malformed JSON, missing required fields, or invalid timestamps. |
 | `budget_exhausted` | A deadline, token cap, or run memory ceiling stopped the attempt. Record the configured limit and observed value. |
-| `environment` | The host or test setup invalidated the attempt, such as missing input, model drift, competing load, or unavailable hardware. |
+| `environment` | The host or test setup invalidated the attempt, such as missing input, model drift, load that breaks a speed or memory measurement, or unavailable hardware. |
 | `content_check` | The transcript missed a required semantic check, such as speech lost at the tail, a repetition loop, or an error rate beyond the plan limit. |
 
 Keep unmapped errors visible with the original sanitized error code and stage.
@@ -190,10 +202,13 @@ replace the earlier smoke, standard and extended suites. The hashes of the
 whole Mandarin meetings, the interviews and IS1009a are those of the decoded PCM16 files in the
 [round 3 record](../2026-12-27-dots-moss-paraformer-round3.md#input-fingerprints).
 Record the hash of the uploaded file as well when a run sends MP3. V3 to V5
-have no reference. The duration of R8009_M8020 is approximate.
+have no reference. The ES2004a hash is the original WAV, the English control. The
+ES2004b hash is the decoded MP3 of round 3. Never compare results across input variants.
 
 Respect the selected model's supported language and duration. Record inapplicable
-rows and why. For example, use a standalone benchmark for an approved MOSS trial
+rows and why. Mandarin MOSS rows need a revision that accepts Mandarin. For an
+English-only MOSS change, replace V5 and R8007_M8010 with a standalone run of
+ES2004b, which exceeds the 30-minute English limit. For example, use a standalone benchmark for an approved MOSS trial
 outside its HTTP duration limit. Keep its results separate from HTTP results.
 Missing required hard-case results leave the comparison incomplete.
 
@@ -219,7 +234,7 @@ For any inapplicable field, record an explicit reason in the run plan. Owner
 thresholds, including any reused limits, need confirmation before the run.
 Choose a run-specific private evidence directory and set the wall-clock limit.
 Record the operational ceilings under `attempt_limits`, with the commands and
-any 50-minute repeat exception in the run manifest.
+any diagnostic or measurement repeats in the run manifest.
 
 ## Run hygiene
 

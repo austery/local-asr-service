@@ -140,7 +140,8 @@ worker (~1.5 s Cohere load, warm). Peak MLX ~5 GB for 2B. No change to
 ## 7. Acceptance before activation
 
 Run with the [model A/B procedure](agents/model-ab-evaluation.md) through the
-gateway path (not raw mlx-audio), standard suite plus:
+gateway path (not raw mlx-audio), the medium recordings for this alias in the
+[sample registry](agents/benchmark-suites.json) plus:
 
 - Near-field Mandarin with a human reference. Proposed public set: FLEURS
   `cmn_hans_cn` test (CC BY 4.0, small). Optional: one private clip of Lei's

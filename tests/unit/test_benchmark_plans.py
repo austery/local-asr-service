@@ -99,9 +99,26 @@ MEDIUM_HARD_CASES = {
         "english_moss_meeting",
         "silence_false_reject",
     },
-    "paraformer": {"over_50_minutes", "speaker_handoffs", "heavy_overlap"},
-    "qwen3-asr": {"qwen_long_audio_loop", "over_50_minutes", "leading_silence"},
-    "cohere-transcribe-2b": {"qwen_long_audio_loop", "over_50_minutes", "leading_silence"},
+    "paraformer": {
+        "chinese_single_speaker",
+        "over_50_minutes",
+        "speaker_handoffs",
+        "heavy_overlap",
+    },
+    "qwen3-asr": {
+        "chinese_single_speaker",
+        "youtube_regression",
+        "qwen_long_audio_loop",
+        "over_50_minutes",
+        "leading_silence",
+    },
+    "cohere-transcribe-2b": {
+        "chinese_single_speaker",
+        "youtube_regression",
+        "qwen_long_audio_loop",
+        "over_50_minutes",
+        "leading_silence",
+    },
 }
 OMIT = object()
 
@@ -304,7 +321,7 @@ def test_benchmark_plan_rejects_invalid_drafts(
         _validate_plan(plan, "model", set(TIERS))
 
 
-def test_plan_accepts_three_repeats_for_a_speed_claim() -> None:
+def test_plan_accepts_one_or_three_repeats() -> None:
     plan = _read(DOCS / "benchmark-plans/runtime.json")
     repeat = _object(plan["repeat"], "repeat")
     assert repeat["k"] == 1
@@ -344,6 +361,7 @@ MOSS = "moss-transcribe-diarize"
         (MOSS, "medium", None, "R8008_M8013", "over budget"),
         (MOSS, "medium", "V5", None, "missing a hard case"),
         (MOSS, "medium", "R8007_M8010", None, "missing a hard case"),
+        ("paraformer", "medium", "zh-handoff-0927-300s.wav", None, "missing a hard case"),
         ("qwen3-asr", "medium", "SOU7LLWCvd8", None, "missing a hard case"),
         (MOSS, "full", "V5", None, "must contain the smaller tier"),
     ],
