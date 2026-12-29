@@ -164,8 +164,9 @@ the official prompt went past it and finished:
 | R8007_M8011 | 20,134 | 20,778 | 1,859.0 s | 1,861.6 s |
 | R8007_M8010 | 29,549 | 29,465 | 1,853.9 s | 1,856.4 s |
 
-The first two token columns come from different decoders, so they do not compare the prompts. For
-that, seven meetings finished over HTTP from MP3 with both prompts: the mean cpCER is 15.01% with
+The two token columns come from different paths, and mostly from different decoders, so they do not
+compare the prompts. For that, seven meetings finished over HTTP with both prompts and the same
+uploaded files, five as MP3 and two as PCM: the mean cpCER is 15.01% with
 the official one and 14.95% with ours (the second on Transformers 5.25.0, with the same prompt
 token ids). Accuracy gives no reason to prefer either. **The proposal now uses our prompt.** One recording
 shows the effect, each prompt ran on it once through the gateway, and the model defect stays. The
