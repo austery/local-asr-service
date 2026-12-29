@@ -32,6 +32,7 @@ class ErrorKind(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     QUEUE_FULL = "queue_full"
     WORKER_UNAVAILABLE = "worker_unavailable"
+    DEADLINE_EXCEEDED = "deadline_exceeded"
     INTERNAL = "internal"
 
 

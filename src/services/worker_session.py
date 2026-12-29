@@ -9,7 +9,7 @@ from typing import ClassVar, Literal
 
 from src.core.base_engine import ErrorKind
 from src.workers.model_worker import WorkerJob
-from src.workers.transport import ProcessTransport, WorkerConfig, WorkerTransport
+from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig, WorkerTransport
 
 _POLL_SECONDS = 0.01
 _EXIT_REASON_TIMEOUT_SECONDS = 2.0
@@ -19,7 +19,7 @@ _TYPED_ERROR_SIZE = 4
 
 
 class WorkerUnavailableError(RuntimeError):
-    """Pending work was interrupted by a model switch or idle exit."""
+    """Pending work was interrupted by a switch or a recoverable worker exit."""
 
     kind: ClassVar[ErrorKind] = ErrorKind.WORKER_UNAVAILABLE
 
@@ -50,6 +50,8 @@ class WorkerSession:
         self._config: WorkerConfig | None = None
         self._reader: asyncio.Task[None] | None = None
         self._pending: dict[str, asyncio.Future[object]] = {}
+        # Insertion order follows the serial queue even after a waiter cancels.
+        self._sent: dict[str, None] = {}
         self._lifetime_lock = asyncio.Lock()
 
     @property
@@ -80,7 +82,7 @@ class WorkerSession:
     def enqueue(self, job: WorkerJob) -> asyncio.Future[object]:
         if not self.alive or self._transport is None:
             raise RuntimeError("Worker is not ready")
-        if job.uid in self._pending:
+        if job.uid in self._sent:
             raise RuntimeError(f"Duplicate in-flight request ID: {job.uid}")
         future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
         self._pending[job.uid] = future
@@ -91,6 +93,7 @@ class WorkerSession:
             future.cancel()
             self._forget(job.uid, future)
             raise
+        self._sent[job.uid] = None
         return future
 
     async def close(self, *, model_switch: bool = False) -> None:
@@ -102,9 +105,8 @@ class WorkerSession:
 
     async def _dispose(self, reason: Literal["switch", "restart", "shutdown", "failed_start"]) -> None:
         if reason in ("switch", "restart") and self._reader is not None and self._config is not None and not self.alive:
-            # Process death can precede delivery of IDLE_EXIT. Let the reader
-            # observe the terminal frame or channel error before failing waiters.
-            # Bound the wait: a channel without EOF must not block disposal.
+            # Death can precede delivery of IDLE_EXIT, and EOF can precede the
+            # exit code. Give the reader time to classify the exit before disposal.
             await asyncio.wait({self._reader}, timeout=_EXIT_REASON_TIMEOUT_SECONDS)
         self._config = None
         error_type = WorkerUnavailableError if reason == "switch" else RuntimeError
@@ -174,6 +176,7 @@ class WorkerSession:
             error = RuntimeError(str(message[2]))
         else:
             raise RuntimeError(f"Invalid worker result message: {message!r}")
+        self._sent.pop(uid, None)
         future = self._pending.pop(uid, None)
         if future is not None and not future.done():
             if error is None:
@@ -186,10 +189,23 @@ class WorkerSession:
             self._pending.pop(uid)
 
     def _fail_pending(self, error: Exception) -> None:
+        if isinstance(error, WorkerAlarmError):
+            self._fail_timed_out_job(error)
+            error = WorkerUnavailableError("Worker exited after an inference deadline")
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(error)
         self._pending.clear()
+        self._sent.clear()
+
+    def _fail_timed_out_job(self, error: WorkerAlarmError) -> None:
+        uid = next(iter(self._sent), None)
+        if uid is None:
+            return
+        logging.getLogger(__name__).error("[%s] %s", uid, error)
+        future = self._pending.pop(uid, None)
+        if future is not None and not future.done():
+            future.set_exception(WorkerRemoteError(ErrorKind.DEADLINE_EXCEEDED, str(error)))
 
 
 async def finish_cleanup(operation: Coroutine[object, object, None]) -> None:

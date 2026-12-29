@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return HTTP 504 for the MOSS request stopped by its inference deadline.
+  Queued requests return HTTP 503 with `Retry-After: 5`.
+
 - Return `Retry-After: 5` with HTTP 503 when the transcription queue is full.
 
 - Accept `language=zh` on `moss-transcribe-diarize` for one recording of at most
