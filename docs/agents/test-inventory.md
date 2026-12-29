@@ -93,6 +93,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_security.py` | CI unit |
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
+| `tests/unit/test_startup_model.py` | CI unit. Checks startup model selection and deprecation warnings in fresh processes with a fake service. |
 | `tests/unit/test_text_meetings.py` | CI unit. Checks Qwen and Cohere text-only scoring, incompatible models and silent omissions in Cohere subtitles. |
 | `tests/unit/test_tracked_audio.py` | CI unit. Checks the Git index for tracked audio files. |
 | `tests/unit/test_upstream_ab.py` | CI unit. Uses fake upstream responses, temporary cache and clip fixtures, and a loopback listener on an injected ephemeral port. |

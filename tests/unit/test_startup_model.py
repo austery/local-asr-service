@@ -105,15 +105,31 @@ def test_legacy_mlx_setting_starts_qwen_and_warns_once(
     assert "MODEL_ID=qwen3-asr" in warning
 
 
-@pytest.mark.parametrize("legacy_settings", [
-    pytest.param({"ENGINE_TYPE": "mlx"}, id="engine-only"),
-    pytest.param({
-        "ENGINE_TYPE": "mlx",
-        "FUNASR_MODEL_ID": _PARAFORMER_MODEL_ID,
-        "MLX_MODEL_ID": _QWEN_MODEL_ID,
-    }, id="all-legacy-settings"),
+@pytest.mark.parametrize(("settings", "expected_model", "deprecated_settings"), [
+    pytest.param({"MODEL_ID": "qwen3-asr"}, _QWEN_MODEL_ID, (), id="model-id-only"),
+    pytest.param(
+        {"ENGINE_TYPE": "mlx"}, _QWEN_MODEL_ID, ("ENGINE_TYPE",), id="engine-only",
+    ),
+    pytest.param(
+        {
+            "ENGINE_TYPE": "mlx",
+            "FUNASR_MODEL_ID": _PARAFORMER_MODEL_ID,
+            "MLX_MODEL_ID": _QWEN_MODEL_ID,
+        },
+        _QWEN_MODEL_ID,
+        ("ENGINE_TYPE", "FUNASR_MODEL_ID", "MLX_MODEL_ID"),
+        id="all-legacy-settings",
+    ),
+    pytest.param(
+        {"ENGINE_TYPE": "mlx", "MLX_MODEL_ID": "mlx-community/whisper-large-v3"},
+        "mlx-community/whisper-large-v3",
+        ("ENGINE_TYPE", "MLX_MODEL_ID"),
+        id="legacy-mlx-model-override",
+    ),
 ])
-def test_legacy_mlx_environment_starts_qwen_in_fresh_process(legacy_settings: dict[str, str]) -> None:
+def test_startup_model_from_environment_in_fresh_process(
+    settings: dict[str, str], expected_model: str, deprecated_settings: tuple[str, ...],
+) -> None:
     result = subprocess.run(
         [sys.executable, "-B", "-c", """
 import logging
@@ -129,21 +145,24 @@ with patch("src.main.TranscriptionService", autospec=True), TestClient(app) as c
     print(response.text)
 """],
         cwd=Path(__file__).resolve().parents[2],
-        env={"PYTHON_DOTENV_DISABLED": "1", **legacy_settings},
+        env={"PYTHON_DOTENV_DISABLED": "1", **settings},
         capture_output=True, text=True, timeout=20, check=False,
     )
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
-        "status": "healthy", "engine_type": "mlx", "model": _QWEN_MODEL_ID,
+        "status": "healthy", "engine_type": "mlx", "model": expected_model,
     }, result.stderr
     warnings = [
         line for line in result.stderr.splitlines()
         if line.startswith("WARNING:local_asr.main:") and "deprecated" in line
     ]
-    assert len(warnings) == 1, result.stderr
-    for name in legacy_settings:
-        assert name in warnings[0], result.stderr
+    if deprecated_settings:
+        assert len(warnings) == 1, result.stderr
+        for name in deprecated_settings:
+            assert name in warnings[0], result.stderr
+    else:
+        assert not warnings, result.stderr
 
 
 def test_model_id_takes_precedence_over_legacy_engine(
