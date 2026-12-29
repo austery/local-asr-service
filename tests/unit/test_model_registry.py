@@ -1,18 +1,20 @@
 """
 Unit tests for ModelRegistry (SPEC-108, cases MR-1..MR-6).
 
-These are pure-function tests — no mocks needed.
+These tests resolve model metadata without loading models.
 """
 
 import pytest
 
-from src.core.base_engine import TranscriptionInputError
+from src.core import model_registry
+from src.core.base_engine import EngineCapabilities, TranscriptionInputError
 from src.core.model_registry import (
     MOSS_ENGLISH,
     MOSS_MANDARIN,
     MossPolicy,
     RetiredModelError,
     alias_for,
+    capabilities_for,
     is_passthrough,
     list_all,
     lookup,
@@ -78,6 +80,98 @@ class TestCapabilities:
 
         assert spec.capabilities.diarization is False
 
+    @pytest.mark.parametrize(("alias", "model_id", "expected"), [
+        (
+            "deepgram-nova-3-diarize", "nova-3",
+            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=False),
+        ),
+        (
+            "paraformer", "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=True),
+        ),
+        (
+            "qwen3-asr", "mlx-community/Qwen3-ASR-1.7B-8bit",
+            EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=True),
+        ),
+        (
+            "moss-transcribe-diarize", "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=False),
+        ),
+        (
+            "cohere-transcribe-2b", "CohereLabs/cohere-transcribe-2.0",
+            EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=False),
+        ),
+    ])
+    def test_registered_capabilities(self, alias: str, model_id: str, expected: EngineCapabilities) -> None:
+        assert capabilities_for(alias) == expected
+        by_model_id = capabilities_for(model_id)
+        assert by_model_id == expected
+        assert by_model_id == lookup(alias).capabilities
+
+    @pytest.mark.parametrize(("model_id", "expected"), [
+        (
+            "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-onnx",
+            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=True),
+        ),
+        (
+            "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=True),
+        ),
+        (
+            "mlx-community/Qwen3-ASR-1.7B-4bit",
+            EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=True),
+        ),
+        (
+            "mlx-community/whisper-large-v3",
+            EngineCapabilities(timestamp=True, diarization=False, emotion_tags=False, language_detect=False),
+        ),
+    ])
+    def test_unregistered_family_capabilities(self, model_id: str, expected: EngineCapabilities) -> None:
+        assert capabilities_for(model_id) == expected
+        assert lookup(model_id).capabilities == expected
+
+    @pytest.mark.parametrize("model_id", [
+        "mlx-community/parakeet-tdt-0.6b-v2",
+        "mlx-community/custom",
+        "iic/some_unknown_model",
+        "some-org/unknown-model",
+        "iic/SenseVoiceLarge",
+        "iic/SenseVoiceSmall",
+        "sensevoice-small",
+        "apple-speech",
+        "apple-speech:speechTranscriber",
+        "not-a-real-model",
+        "",
+    ])
+    def test_unrecognized_capabilities_default_to_all_false(self, model_id: str) -> None:
+        expected = EngineCapabilities(
+            timestamp=False, diarization=False, emotion_tags=False, language_detect=False,
+        )
+        assert capabilities_for(model_id) == expected
+
+    @pytest.mark.parametrize("model", ["qwen3-asr", "mlx-community/Qwen3-ASR-1.7B-8bit"])
+    def test_registered_model_wins_over_family_prefix(self, monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+        monkeypatch.setattr(model_registry, "_MODEL_FAMILY_CAPABILITIES", {
+            "qwen3-": EngineCapabilities(),
+            "mlx-community/Qwen3-ASR": EngineCapabilities(),
+        })
+        assert capabilities_for(model) == lookup("qwen3-asr").capabilities
+
+    def test_longest_prefix_wins(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        expected = EngineCapabilities(timestamp=True, diarization=True)
+        monkeypatch.setattr(model_registry, "_MODEL_FAMILY_CAPABILITIES", {
+            "iic/": EngineCapabilities(),
+            "iic/speech_paraformer": expected,
+            "iic/speech_": EngineCapabilities(language_detect=True),
+        })
+        assert capabilities_for("iic/speech_paraformer-custom") == expected
+
+    def test_capabilities_frozen(self) -> None:
+        """Capabilities dataclass is immutable."""
+        caps = EngineCapabilities(timestamp=True)
+        with pytest.raises(AttributeError):
+            caps.timestamp = False  # type: ignore[misc]
+
     # Performance Review (2026-02-25): parakeet (parakeet-tdt-0.6b-v2) deregistered.
     # Achieved 121.7x RTF on 60s clips but crashes with Metal OOM on audio > ~5min.
     # Root cause: MLX Metal memory budget exceeded on full-length sequences; chunking
@@ -85,6 +179,11 @@ class TestCapabilities:
 
 
 class TestRuntimeContracts:
+    def test_moss_alias_and_model_id_resolve_to_same_mlx_spec(self) -> None:
+        spec = lookup("moss-transcribe-diarize")
+        assert lookup("OpenMOSS-Team/MOSS-Transcribe-Diarize") == spec
+        assert spec.engine_type == "mlx"
+
     def test_qwen3_asr_should_use_mlx_runtime_contract(self) -> None:
         spec = lookup("qwen3-asr")
 

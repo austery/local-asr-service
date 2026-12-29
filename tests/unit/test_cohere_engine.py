@@ -9,7 +9,7 @@ import pytest
 from src.adapters.audio_chunking import AudioChunk
 from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError
 from src.core.mlx_engine import MlxAudioEngine
-from src.core.model_registry import COHERE_2B_MODEL_ID, lookup
+from src.core.model_registry import COHERE_2B_MODEL_ID
 
 
 @pytest.fixture
@@ -43,7 +43,6 @@ def test_transcribes_each_chunk_in_verbatim_mode_with_aligned_words(
     option: str, output_format: str,
 ) -> None:
     engine, chunker = runtime
-    assert engine.capabilities == lookup("cohere-transcribe-2b").capabilities
     upload = tmp_path / "original.wav"
     upload.touch()
     paths = [tmp_path / f"original.chunk_{index}.wav" for index in range(2)]

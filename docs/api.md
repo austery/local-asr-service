@@ -34,6 +34,11 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 | `response_format` | Default `json`. Accepts `json`, `verbose_json`, `text`, `txt`, `srt` and `vtt`, in lower case. Any other value returns 400 for every model. An empty value counts as omitted. Overrides the older `output_format` field, which accepts the same values. |
 | `with_timestamp` | Default `false`. Request time prefixes in formatted text where supported. |
 
+When allowed, unregistered paths with the `iic/speech_seaco_paraformer`,
+`iic/speech_paraformer`, `mlx-community/Qwen3-ASR` or `mlx-community/whisper`
+prefix support SRT, VTT and timestamped text. Other unregistered paths do not
+support subtitle or timestamped text requests.
+
 Omission, a blank model and `whisper-1` select the current local path.
 While MOSS or Cohere is resident, select it explicitly on every request.
 Passthrough then returns 400. After that worker exits, passthrough starts the

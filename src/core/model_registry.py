@@ -144,6 +144,37 @@ _REGISTRY: dict[str, ModelSpec] = {
 _MODEL_ID_TO_ALIAS: dict[str, str] = {spec.model_id: spec.alias for spec in _REGISTRY.values()}
 
 
+# Whisper receives language="auto" unchanged, so it does not detect the language.
+# Parakeet returns sentences, while the MLX engine reads segments to build subtitles.
+_MODEL_FAMILY_CAPABILITIES: dict[str, EngineCapabilities] = {
+    "iic/speech_seaco_paraformer": EngineCapabilities(timestamp=True, diarization=True, language_detect=True),
+    "iic/speech_paraformer": EngineCapabilities(timestamp=True, diarization=True, language_detect=True),
+    "mlx-community/Qwen3-ASR": EngineCapabilities(timestamp=True, language_detect=True),
+    "mlx-community/whisper": EngineCapabilities(timestamp=True),
+}
+
+
+def _registered_spec_for(model: str) -> ModelSpec | None:
+    if model in _REGISTRY:
+        return _REGISTRY[model]
+    alias = _MODEL_ID_TO_ALIAS.get(model)
+    return _REGISTRY[alias] if alias is not None else None
+
+
+def capabilities_for(model_id: str) -> EngineCapabilities:
+    """Resolve a registered alias or ID, then the longest family prefix, defaulting to all false."""
+    spec = _registered_spec_for(model_id)
+    if spec is not None:
+        return spec.capabilities
+
+    prefix = max(
+        (prefix for prefix in _MODEL_FAMILY_CAPABILITIES if model_id.startswith(prefix)),
+        key=len,
+        default=None,
+    )
+    return _MODEL_FAMILY_CAPABILITIES[prefix] if prefix is not None else EngineCapabilities()
+
+
 def model_revision_for(model_id: str) -> str | None:
     """Return the pinned revision for an exact model ID, if configured."""
     return _MODEL_REVISIONS.get(model_id)
@@ -262,13 +293,9 @@ def lookup(model: str) -> ModelSpec:
     Raises:
         ValueError: if the string cannot be resolved to any known engine type.
     """
-    # 1. Exact alias
-    if model in _REGISTRY:
-        return _REGISTRY[model]
-
-    # 2. Registered model_id
-    if model in _MODEL_ID_TO_ALIAS:
-        return _REGISTRY[_MODEL_ID_TO_ALIAS[model]]
+    spec = _registered_spec_for(model)
+    if spec is not None:
+        return spec
 
     if model in _RETIRED_MODELS:
         raise RetiredModelError(f"Model '{model}' was retired. Use 'paraformer' or 'qwen3-asr'.")
@@ -287,13 +314,13 @@ def lookup(model: str) -> ModelSpec:
             f"or pass a full path prefixed with 'mlx-community/' or 'iic/'."
         )
 
-    # Return an ad-hoc spec; real capabilities will be resolved by the engine at load time.
+    # Resolve the ad-hoc model's capabilities before any engine is loaded.
     return ModelSpec(
         alias=model,
         model_id=model,
         engine_type=inferred_engine,
-        description="Custom model (capabilities resolved at load time).",
-        capabilities=EngineCapabilities(),
+        description="Custom model (capabilities inferred from the model ID).",
+        capabilities=capabilities_for(model),
     )
 
 

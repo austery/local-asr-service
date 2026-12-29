@@ -31,7 +31,6 @@ from src.adapters.cohere_output import format_cohere_output, normalize_cohere_ch
 from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
 from src.adapters.text import join_transcript_texts, seconds_to_srt_time
 from src.core.base_engine import (
-    EngineCapabilities,
     OutputFormat,
     TranscriptionOutputError,
     is_builtin_number,
@@ -40,11 +39,9 @@ from src.core.base_engine import (
 )
 from src.core.model_registry import (
     COHERE_2B_MODEL_ID,
-    MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     QWEN3_ASR_MODEL_ID,
     is_qwen3_asr_model,
-    lookup,
     model_revision_for,
     normalize_cohere_language,
     normalize_qwen3_language,
@@ -91,24 +88,6 @@ def _mlx_cache_limit(limit: int | None) -> Iterator[None]:
         finally:
             mx.set_cache_limit(previous)
 
-
-# Per-model capability profiles (prefix-matched, longest prefix wins)
-_MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
-    "mlx-community/Qwen3-ASR": EngineCapabilities(
-        timestamp=True,
-        language_detect=True,
-    ),
-    "mlx-community/whisper": EngineCapabilities(
-        timestamp=True,
-        language_detect=True,
-    ),
-    "mlx-community/parakeet": EngineCapabilities(
-        timestamp=True,
-    ),
-}
-
-# Conservative default for unknown MLX models
-_MLX_DEFAULT_CAPS = EngineCapabilities()
 
 # Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
 # characters. Every other file had a maximum repeated span of 969 or less.
@@ -162,21 +141,6 @@ def _reject_repetition_loop(result: object, chunk_index: int) -> None:
             f"in gateway chunk {chunk_index} "
             f"(period {loop.period}, {loop.repeats} repeats, span {loop.span} characters)."
         )
-
-
-def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
-    """Resolve capabilities via longest-prefix match against model_id."""
-    if model_id == MOSS_MODEL_ID:
-        return lookup(MOSS_MODEL_ALIAS).capabilities
-    if model_id == COHERE_2B_MODEL_ID:
-        return lookup(model_id).capabilities
-    best_match = ""
-    best_caps = _MLX_DEFAULT_CAPS
-    for prefix, caps in _MLX_MODEL_CAPABILITIES.items():
-        if model_id.startswith(prefix) and len(prefix) > len(best_match):
-            best_match = prefix
-            best_caps = caps
-    return best_caps
 
 
 def _mlx_output_format(options: dict[str, object]) -> OutputFormat:
@@ -243,14 +207,9 @@ class MlxAudioEngine:
 
     def __init__(self, model_id: str = QWEN3_ASR_MODEL_ID):
         self.model_id = model_id
-        self._capabilities = _resolve_mlx_capabilities(model_id)
         self.model = None
         self.chunking_service = AudioChunkingService()
         print(f"⚙️ MLX Engine initialized. Model: {self.model_id}")
-
-    @property
-    def capabilities(self) -> EngineCapabilities:
-        return self._capabilities
 
     def load(self) -> None:
         """
