@@ -154,7 +154,7 @@ was 32,768 tokens, and the MLX Audio 0.6.12 code leaves its loop only at the bud
 token, so the model must have ended V5 by itself. There is no fixed cap at 16,384. Seven other runs with
 the official prompt went past it and finished:
 
-| Recording | Tokens, official | Tokens, ours | Covered until, official | Duration |
+| Recording | Tokens, official, HTTP | Tokens, ours, harness PCM | Covered until, official | Duration |
 | --- | ---: | ---: | ---: | ---: |
 | R8009_M8018 | 16,869 | 16,904 | 1,651.7 s | 1,654.7 s |
 | R8001_M8004 | 16,917 | 16,716 | 1,572.9 s | 1,573.9 s |
@@ -164,8 +164,10 @@ the official prompt went past it and finished:
 | R8007_M8011 | 20,134 | 20,778 | 1,859.0 s | 1,861.6 s |
 | R8007_M8010 | 29,549 | 29,465 | 1,853.9 s | 1,856.4 s |
 
-Over all eight meetings the mean cpCER is 14.78% with the official prompt and 14.81% with ours,
-so accuracy gives no reason to prefer either. **The proposal now uses our prompt.** One recording
+The first two token columns come from different decoders, so they do not compare the prompts. For
+that, seven meetings finished over HTTP from MP3 with both prompts: the mean cpCER is 15.01% with
+the official one and 14.95% with ours (the second on Transformers 5.25.0, with the same prompt
+token ids). Accuracy gives no reason to prefer either. **The proposal now uses our prompt.** One recording
 shows the effect, each prompt ran on it once through the gateway, and the model defect stays. The
 raw text of the stopped run was not kept, so what stands at its end is unknown.
 
@@ -179,9 +181,11 @@ segments as in the control. R8003_M8001 now failed. It had finished with the off
 | Same audio as ffmpeg PCM | 19,516 | 2,068 s | 499 s | 200, equal to the output in this report |
 
 In the second run, the only failed one whose raw text was kept, one character repeated 22,940 times
-from 1,096 s to the cap. The gateway decodes MP3 with another decoder, which differs from ffmpeg by
-one or two 16-bit steps. So the prompt is not a cure, and neither is the decoder. [SPEC-019](SPEC-019-MOSS-Mandarin-Multi-Speaker.md#6-verification)
-has both acceptance rounds.
+from 1,096 s to the cap. The gateway decodes MP3 with another decoder. For this
+recording its samples differ from ffmpeg's in 0.04% of the positions, by one 16-bit step each, and
+nothing else differed between the last two runs. So the prompt is not a cure, and neither is the
+decoder: an English interview ended early from a WAV file. [SPEC-019](SPEC-019-MOSS-Mandarin-Multi-Speaker.md#6-verification)
+has both acceptance rounds and the English trial.
 
 ## Lossless input
 

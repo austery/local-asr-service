@@ -56,8 +56,9 @@ Radius is Trunk and Structure is touched.
 - **Prompt.** Our own Mandarin prompt from round 4, copied exactly and covered by a test. The
   first version of this change used `DEFAULT_PROMPT` from the
   [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py).
-  With it the model ended V5 early (section 4). Over the eight meetings the mean cpCER is the same
-  within 0.04 points: 14.78% with the official prompt and 14.81% with ours.
+  With it the model ended V5 early (section 4). Accuracy does not separate them: on the seven
+  meetings that finished over HTTP with both, the mean cpCER is 15.01% with the official prompt and
+  14.95% with ours.
 - **Cache limit.** The engine calls `mx.set_cache_limit` before a `zh` job, and in `finally`
   clears the cache and restores the previous value. The experiment set the limit before the
   model loaded, so acceptance must confirm the same peak when it is set later. This is a public
@@ -113,8 +114,8 @@ Radius is Trunk and Structure is touched.
 - **Loop.** With our prompt R8003_M8001 failed instead: from 1,096 s one character repeated about
   22,900 times until the token cap. The same MP3 failed at the same place twice
   ([numbers](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)). The same audio decoded
-  by ffmpeg finished and equaled the round 4 output, so a decoder difference of one or two
-  16-bit steps decided it.
+  by ffmpeg finished and equaled the round 4 output. The two decoded inputs differ in 0.04% of
+  the samples, by one 16-bit step each.
 - **No setting here removes the defect.** Each prompt failed on one of the eleven recordings, and
   not on the same one. The explicit 422 and the resubmission to `paraformer` are part of the
   design, not an exception. Each job logs output tokens, whether
