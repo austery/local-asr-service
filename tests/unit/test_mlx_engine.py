@@ -347,6 +347,79 @@ class TestMlxAudioEngine:
         assert result == "First part Second part Third part"
         assert mock_generate_transcription.call_count == 3
 
+    @pytest.mark.parametrize("output_format", ["txt", "json"])
+    @pytest.mark.parametrize(("language", "first", "second", "expected"), [
+        ("zh", "你好。", "世界", "你好。世界"),
+        ("en", "Hello", "world", "Hello world"),
+    ])
+    def test_transcribe_joins_qwen_chunks_by_boundary_script(
+        self,
+        mock_load_model: MagicMock,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        tmp_path: Path,
+        output_format: str,
+        language: str,
+        first: str,
+        second: str,
+        expected: str,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(str(tmp_path / "audio.chunk_0.wav"), 0.0),
+            AudioChunk(str(tmp_path / "audio.chunk_1.wav"), 30.0),
+        ]
+        mock_generate_transcription.side_effect = [
+            SimpleNamespace(text=first, segments=[
+                {"text": f" {first} ", "start": 0.5, "end": 2.0},
+            ]),
+            SimpleNamespace(text=second, segments=[
+                {"text": f" {second} ", "start": 0.25, "end": 1.0},
+            ]),
+        ]
+        engine = MlxAudioEngine(QWEN3_ASR_MODEL_ID)
+        engine.load()
+
+        result = engine.transcribe_file(
+            str(tmp_path / "audio.wav"), language=language, output_format=output_format
+        )
+
+        if output_format == "txt":
+            assert result == expected
+        else:
+            assert result == {
+                "text": expected,
+                "segments": [
+                    {"text": f" {first} ", "start": 0.5, "end": 2.0},
+                    {"text": f" {second} ", "start": 30.25, "end": 31.0},
+                ],
+            }
+
+    def test_transcribe_preserves_single_chunk_json_text(
+        self,
+        mock_load_model: MagicMock,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        path = str(tmp_path / "audio.wav")
+        mock_chunking_service.return_value.process_audio_with_offsets.return_value = [
+            AudioChunk(path, 0.0)
+        ]
+        expected = {
+            "text": "  你好。  ",
+            "language": "zh",
+            "segments": [{"text": "  你好。  ", "start": 0.5, "end": 2.0}],
+        }
+        mock_generate_transcription.return_value = expected
+        engine = MlxAudioEngine(QWEN3_ASR_MODEL_ID)
+        engine.load()
+
+        assert engine.transcribe_file(path, language="zh", output_format="json") == expected
+
     @pytest.mark.parametrize("output_format", ["txt", "json", "srt", "vtt"])
     @pytest.mark.parametrize("model_id", [QWEN3_ASR_MODEL_ID, "mlx-community/whisper-large-v3"])
     def test_transcribe_rejects_chunk_with_repetition_loop(

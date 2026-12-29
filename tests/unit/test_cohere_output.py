@@ -52,6 +52,18 @@ def test_joins_window_text_using_the_recording_language() -> None:
     assert normalize_cohere_chunks([result], [0], 2, "auto")["text"] == "你好世界"
 
 
+@pytest.mark.parametrize(("first", "second", "expected"), [
+    ("用", "Python", "用 Python"),
+    ("Python", "写", "Python 写"),
+    ("用 Python", "API 写", "用 Python API 写"),
+])
+def test_zh_chunk_text_keeps_spaces_at_latin_boundaries(
+    first: str, second: str, expected: str,
+) -> None:
+    results: list[object] = [{"text": first}, {"text": second}]
+    assert normalize_cohere_chunks(results, [0.0, 10.0], 12.0, "zh")["text"] == expected
+
+
 @pytest.mark.parametrize(("word", "message"), [
     (_word("bad", math.nan, 1.0), "invalid word timestamp"),
     (_word("bad", 0.0, math.inf), "invalid word timestamp"),
