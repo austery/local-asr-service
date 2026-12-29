@@ -12,7 +12,7 @@
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
 | `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental, explicit verbatim transcription with word timestamps |
-| `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit English multi-speaker transcription up to 30 minutes |
+| `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English up to 30 minutes, Mandarin up to 3,100 seconds |
 
 ## Checkpoint revisions
 
@@ -82,25 +82,46 @@ See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
 ## Bounded MOSS (Opt-in)
 
 Select `moss-transcribe-diarize` or its full model ID on each request and set
-`language=en`. Passthrough returns HTTP 400 while the MOSS worker is loaded.
+`language=en` or `language=zh`. Common variants such as `en-US` and `zh-CN` work
+too. Other languages and `auto` return HTTP 400.
+Passthrough returns HTTP 400 while the MOSS worker is loaded.
 After the worker exits, passthrough starts the configured startup model.
 Startup configuration rejects both MOSS identifiers.
 
-- Send one continuous-speech recording. Audio over 30 minutes returns HTTP
-  422. If the duration probe fails, the request returns HTTP 400. Both checks
-  run before worker startup or enqueue. The service sends the whole recording
-  with the fixed English prompt from the
-  [long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md).
-- Inference uses a 32,768-token budget and a 900-second OS alarm in the worker.
-  If the alarm fires, the worker exits and its pending jobs fail.
+| | `en` | `zh` |
+| --- | --- | --- |
+| Longest recording | 1,800 s | 3,100 s |
+| Prompt | [Long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md) | [Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop), not the upstream default |
+| OS alarm in the worker | 900 s | Audio length, at least 900 s |
+| MLX cache limit during the job | None | 1 GiB |
+| A start earlier than a previous one | Rejected | Sorted up to 0.5 s, else rejected |
+| Uncovered tail | Rejected over 30 s | Rejected over 15 s |
+
+- Send one continuous-speech recording. A longer one returns HTTP 422. If the
+  duration probe fails, the request returns HTTP 400. Both checks run before
+  worker startup or enqueue. The service sends the whole recording.
+- Inference uses a 32,768-token budget. If the alarm fires, the worker exits
+  and its pending jobs fail.
+- **Long recordings can fail.** MOSS sometimes ends early or repeats itself until
+  the token budget is gone. In each of two acceptance rounds one of eleven
+  Mandarin recordings failed this way with HTTP 422. No partial transcript is
+  returned. Always have a fallback.
+- The longest Mandarin test, 51 minutes, peaked at 11.84 GiB over HTTP and took
+  up to 18 minutes. Do not run recordings of that length while another large
+  model is loaded on a 64 GiB Mac. The one test beside a 22 GiB language model
+  was stopped when less than 6 GiB was available.
+- After a Mandarin 422 or 500, resubmit to `paraformer` once no other local job is in
+  flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text and SRT also carry the speaker labels. Detectable incomplete output,
-  invalid timestamps or speaker data, an exhausted token budget, and an
-  uncovered tail over 30 seconds return HTTP 422. Silence at the start or in
+  invalid timestamps or speaker data, an exhausted token budget, and a
+  long uncovered tail return HTTP 422. Speech missed in the middle or in a
+  shorter tail is not detected. Silence at the start or in
   the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule
   rejected 10 of 12 real benchmark outputs whose gaps were silence).
 
-See the [original adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md)
+See the [Mandarin design](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md), the
+[original adapter contract](docs/plans/2026-09-07-moss-adapter-contract.md)
 and the [duration evaluation](.scratch/runtime-upgrades-moss/evidence/2026-09-07-moss-duration-validation.md).
 
 ## Cohere Transcribe 2B (Opt-in, experimental)
@@ -227,7 +248,7 @@ Early interpretation:
 | Chinese/English quality-first single-speaker audio | `qwen3-asr` | MLX-native Qwen3-ASR with explicit language prompt forwarding |
 | Local dictation | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
 | English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
-| Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++ |
+| Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++. `moss-transcribe-diarize` with `language=zh` was more accurate in [round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) and awaits live acceptance |
 | English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
 
 The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger

@@ -95,7 +95,7 @@ def test_accepts_exact_thirty_minute_boundary(runtime: _Runtime) -> None:
     assert engine.transcribe_file("recording.wav", "en", output_format="json")["duration"] == 1800.0
 
 
-@pytest.mark.parametrize("language", ["auto", "", "zh", "fr"])
+@pytest.mark.parametrize("language", ["auto", "", "ja", "fr"])
 def test_rejects_language_outside_validated_scope(runtime: _Runtime, language: str) -> None:
     engine, generate, _ = runtime
     with pytest.raises(TranscriptionInputError, match="language=en"):

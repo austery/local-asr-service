@@ -6,10 +6,12 @@ The API layer (routes.py) is tested in isolation; subprocess worker logic is cov
 by unit tests.
 """
 
+import pickle
 import subprocess
 import wave
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
@@ -18,13 +20,14 @@ from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
 from src.core.base_engine import EngineCapabilities
+from src.core.mlx_engine import MlxAudioEngine
 from src.core.model_registry import MOSS_MODEL_ID, ModelSpec
 from src.core.model_registry import lookup as real_lookup
 from src.main import app
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerRemoteError
-from src.workers.model_worker import WorkerJob
+from src.workers.model_worker import WorkerJob, _transcribe_with_deadline
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 
@@ -448,6 +451,86 @@ def test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded(model:
     assert transport.config.model_id == MOSS_MODEL_ID
 
 
+@pytest.mark.parametrize(("duration_ms", "status"), [(1_200_000, 200), (3_100_000, 200), (3_100_001, 422)])
+def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: int) -> None:
+    """From the upload through the real probe and job to the value the worker arms."""
+    harness = WorkerHarness()
+    alarms: list[object] = []
+
+    def configure(transport: FakeTransport) -> None:
+        def send(job: WorkerJob) -> None:
+            engine = MagicMock()
+            engine.transcribe_file.return_value = {"text": "你好。", "language": "zh", "segments": []}
+            # The test client is not on the main thread, where a real alarm would be allowed.
+            with patch("src.workers.model_worker.signal") as signals:
+                received = pickle.loads(pickle.dumps(job))
+                result = _transcribe_with_deadline(engine, received, MOSS_MODEL_ID)
+            alarms.append(signals.setitimer.call_args_list[0].args[1])
+            transport.messages.put(("RESULT", job.uid, result))
+
+        transport.on_send = send
+
+    harness.configure = configure
+    service = harness.service()
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": _moss_audio(duration_ms)},
+            data={"model": "moss-transcribe-diarize", "language": "zh", "response_format": "verbose_json"},
+        )
+    assert response.status_code == status
+    if status == 422:
+        assert "3100 seconds" in response.json()["detail"]
+        assert harness.transports == [] and service.queue_size == 0
+        return
+    assert response.json()["language"] == "zh"
+    assert alarms == [duration_ms / 1000]
+
+
+@pytest.mark.parametrize("language", ["en", "en-US", "en_US", "eng", "English"])
+@pytest.mark.parametrize("response_format", ["json", "verbose_json", "text", "srt"])
+def test_english_moss_bodies_for_every_alias_and_format(language: str, response_format: str) -> None:
+    """The real engine and routes with stubbed inference. Text keeps the caller's own language value."""
+    upstream = SimpleNamespace(
+        text="[0.00][S01]Hello.[1.00]", generation_tokens=9,
+        segments=[{"start": 0.0, "end": 1.0, "speaker_id": "S01", "text": "[S01] Hello."}],
+    )
+    harness = WorkerHarness()
+
+    def configure(transport: FakeTransport) -> None:
+        def send(job: WorkerJob) -> None:
+            engine = MlxAudioEngine(MOSS_MODEL_ID)
+            engine.model = object()
+            result = engine.transcribe_file(
+                job.temp_file_path, job.params["language"], output_format=job.params["output_format"],
+                with_timestamp=job.params["with_timestamp"],
+            )
+            transport.messages.put(("RESULT", job.uid, result))
+
+        transport.on_send = send
+
+    harness.configure = configure
+    with (
+        patch("src.core.mlx_engine.generate_transcription", return_value=upstream),
+        patch("src.main.TranscriptionService", return_value=harness.service()),
+        TestClient(app) as client,
+    ):
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
+            data={"model": "moss-transcribe-diarize", "language": language, "response_format": response_format},
+        )
+    assert response.status_code == 200, response.text
+    if response_format == "srt":
+        assert response.text == "1\n00:00:00,000 --> 00:00:01,000\n[S01]: Hello.\n"
+        return
+    if response_format == "text":
+        expected = {"text": "[S01]: Hello.", "language": language, "duration": None, "segments": None}
+    else:
+        expected = {"text": "Hello.", "language": "en", "duration": 1.0, "segments": [
+            {"id": 0, "speaker": "S01", "start": 0.0, "end": 1.0, "text": "Hello."},
+        ]}
+    assert response.json() == {"model": "moss-transcribe-diarize", **expected}
+
+
 @pytest.mark.parametrize(
     "probe_result",
     [
@@ -485,7 +568,8 @@ def test_moss_probe_failure_returns_400_before_worker_start(
     [
         ("en", "verbose_json", 422, "1800 seconds"),
         ("auto", "verbose_json", 400, "language=en"),
-        ("zh", "verbose_json", 400, "language=en"),
+        ("ja", "verbose_json", 400, "language=en"),
+        ("zh", "vtt", 400, "supports json, text, and srt"),
         ("en", "vtt", 400, "supports json, text, and srt"),
     ],
 )

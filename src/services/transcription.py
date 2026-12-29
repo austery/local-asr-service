@@ -146,7 +146,7 @@ class TranscriptionService:
 
             if explicit_plan is not None and explicit_plan.is_moss:
                 # Let the bounded probe exit before deleting the upload on cancellation.
-                await finish_cleanup(asyncio.to_thread(explicit_plan.validate_audio, temp_path))
+                await finish_cleanup(self._probe_moss_upload(explicit_plan, temp_path, params))
 
             return await self._submit_resident_job(
                 temp_file_path=temp_path,
@@ -159,6 +159,13 @@ class TranscriptionService:
             if temp_dir is not None:
                 shutil.rmtree(temp_dir, ignore_errors=True)
             self._admitted -= 1
+
+    @staticmethod
+    async def _probe_moss_upload(plan: ExecutionPlan, path: str, params: dict[str, object]) -> None:
+        """Record the checked duration in the job, because the worker scales its alarm from it."""
+        params["duration_seconds"] = await asyncio.to_thread(
+            plan.validate_audio, path, params.get("language")
+        )
 
     async def _submit_resident_job(
         self,

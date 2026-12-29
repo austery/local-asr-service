@@ -9,6 +9,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+from src.adapters.moss_output import ENGLISH_OUTPUT, MANDARIN_OUTPUT, MossOutputRules
 from src.core.base_engine import (
     EngineCapabilities,
     TranscriptionDurationError,
@@ -55,6 +56,30 @@ class RetiredModelError(ValueError):
 
 
 @dataclass(frozen=True)
+class MossPolicy:
+    """Limits for one MOSS language. Each value was measured on that language."""
+
+    output: MossOutputRules
+    max_duration_seconds: float
+    duration_text: str
+    # None keeps the worker's fixed alarm. Otherwise the alarm grows with the audio.
+    deadline_per_audio_second: float | None = None
+    cache_limit_bytes: int | None = None
+
+
+MOSS_ENGLISH = MossPolicy(ENGLISH_OUTPUT, MOSS_MAX_DURATION_SECONDS, "30 minutes")
+# SPEC-019 records the evidence for each Mandarin value.
+MOSS_MANDARIN = MossPolicy(
+    MANDARIN_OUTPUT, 3100.0, "about 51 minutes",
+    deadline_per_audio_second=1.0, cache_limit_bytes=1 << 30,
+)
+_MOSS_LANGUAGES: dict[str, MossPolicy] = {
+    **dict.fromkeys(("en", "en-us", "en_us", "eng", "english"), MOSS_ENGLISH),
+    **dict.fromkeys(("zh", "zh-cn", "zh_cn", "cn", "chinese"), MOSS_MANDARIN),
+}
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     """Complete specification for a named ASR model."""
 
@@ -94,7 +119,7 @@ _REGISTRY: dict[str, ModelSpec] = {
             alias=MOSS_MODEL_ALIAS,
             model_id=MOSS_MODEL_ID,
             engine_type="mlx",
-            description="Opt-in English multi-speaker transcription via mlx-audio. Requires language=en and one recording of at most 30 minutes. Speaker labels are local to the recording.",
+            description="Opt-in multi-speaker transcription via mlx-audio. Requires language=en with at most 30 minutes, or language=zh with at most 3100 seconds. Speaker labels are local to the recording.",
             capabilities=EngineCapabilities(timestamp=True, diarization=True),
         ),
         ModelSpec(
@@ -197,20 +222,27 @@ def normalize_qwen3_language(language: object) -> str | None:
     )
 
 
-def validate_moss_request(language: object, output_format: object) -> None:
-    if not isinstance(language, str) or language.strip().lower() not in (
-        "en", "en-us", "en_us", "eng", "english",
-    ):
-        raise TranscriptionInputError("MOSS requires explicit English input: language=en.")
+def moss_policy(language: object) -> MossPolicy:
+    policy = _MOSS_LANGUAGES.get(language.strip().lower()) if isinstance(language, str) else None
+    if policy is None:
+        raise TranscriptionInputError(
+            "MOSS requires an explicit language: language=en for English or language=zh for Mandarin."
+        )
+    return policy
+
+
+def validate_moss_request(language: object, output_format: object) -> MossPolicy:
+    policy = moss_policy(language)
     if output_format not in ("json", "txt", "srt"):
         raise TranscriptionInputError("MOSS supports json, text, and srt output formats.")
+    return policy
 
 
-def validate_moss_duration(duration: float) -> None:
-    if not math.isfinite(duration) or not 0 < duration <= MOSS_MAX_DURATION_SECONDS:
+def validate_moss_duration(duration: float, policy: MossPolicy) -> None:
+    if not math.isfinite(duration) or not 0 < duration <= policy.max_duration_seconds:
         raise TranscriptionDurationError(
             f"MOSS accepts recordings longer than 0 and at most "
-            f"{MOSS_MAX_DURATION_SECONDS:g} seconds (30 minutes)."
+            f"{policy.max_duration_seconds:g} seconds ({policy.duration_text})."
         )
 
 

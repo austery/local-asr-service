@@ -1,11 +1,12 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Draft (awaiting owner approval)
+status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
   - ADR-002
+  - ADR-004
   - SPEC-016
   - SPEC-018
 ---
@@ -25,7 +26,7 @@ them only sampled, and the third showed no essential difference.
   decision after live acceptance.
 - Qwen3-ASR stays for one speaker. No model, weight or package changes.
 
-This document changes no code. Merging and deploying each need the owner.
+The owner approved this design on 2026-12-28. Merging and deploying each need the owner again.
 
 ## 2. What changes
 
@@ -34,7 +35,7 @@ One policy per language replaces the fixed English values. Anything not listed i
 | Item | `en`, unchanged | `zh`, new |
 | --- | --- | --- |
 | Accepted `language` | `en`, `en-us`, `en_us`, `eng`, `english` | `zh`, `zh-cn`, `zh_cn`, `cn`, `chinese` |
-| Prompt | Fixed English prompt | Official upstream default (section 3) |
+| Prompt | Fixed English prompt | Our round 4 prompt (section 3) |
 | Duration limit | 1,800 s | 3,100 s |
 | Inference deadline | 900 s | 60 min per audio hour, at least 900 s |
 | MLX cache limit | None | 1 GiB during the job |
@@ -52,10 +53,12 @@ Radius is Trunk and Structure is touched.
 
 ## 3. Design
 
-- **Prompt.** `DEFAULT_PROMPT` from the
-  [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py)
-  at `79c675f`, copied exactly and covered by a test. It scored 12.73% against 12.62% for our
-  own prompt on two meetings.
+- **Prompt.** Our own Mandarin prompt from round 4, copied exactly and covered by a test. The
+  first version of this change used `DEFAULT_PROMPT` from the
+  [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py).
+  With it the model ended V5 early (section 4). Accuracy does not separate them: on the seven
+  meetings that finished over HTTP with both, the mean cpCER is 15.01% with the official prompt and
+  14.95% with ours.
 - **Cache limit.** The engine calls `mx.set_cache_limit` before a `zh` job, and in `finally`
   clears the cache and restores the previous value. The experiment set the limit before the
   model loaded, so acceptance must confirm the same peak when it is set later. This is a public
@@ -63,6 +66,7 @@ Radius is Trunk and Structure is touched.
   output and 9.2% more time.
 - **Memory.** Five limited runs fit 5.06 GiB plus 0.082 GiB per 1,000 tokens. A 3,100 s
   recording that also reaches the output cap would need about 11.1 GiB. That is an estimate.
+  V5 later peaked at 11.84 GiB over HTTP, with the gateway process included.
   A 16 GB Mac would have little room left, and this proposal does not claim to support one.
 - **Duration limit.** 3,100 s covers the longest recording tested, V5 at 3,069 s. The longest
   one with a human reference is 2,240 s. A 45-minute limit would exclude V4 and V5, the
@@ -73,12 +77,12 @@ Radius is Trunk and Structure is touched.
 - **Passing the duration.** Today `ExecutionPlan.validate_audio` probes the duration and
   discards it, so the worker cannot scale its alarm. It will return the value.
   `finish_cleanup` returns nothing, so `TranscriptionService.submit` captures the value inside the
-  protected coroutine. Cancellation still waits for the probe. The service adds one key, `duration_seconds`, to `WorkerJob.params`. The worker uses it
-  for `zh` only. A missing or invalid value fails the job. For `en` the alarm stays 900 s.
+  protected coroutine. Cancellation still waits for the probe. The service adds one key,
+  `duration_seconds`, to `WorkerJob.params`. The worker uses it for `zh` only. A missing or invalid value fails the job. For `en` the alarm stays 900 s.
 - **Order tolerance.** The validator rejected 2 of 11 Mandarin runs for a start 0.04 s early.
   Other runs reached 0.14 s. The order of steps matters: first check the raw text against the
-  segments in their original order, then check each step back, then sort by start with a stable
-  sort, then build the text. Wording is never edited. Times change only by the existing clamp of
+  segments in their original order. Then check each start against the latest one before it, so that
+  small steps cannot add up. Then sort by start with a stable sort and build the text. Wording is never edited. Times change only by the existing clamp of
   an end up to 0.25 s past the audio.
 - **Tail.** The longest uncovered tail in 16 Mandarin runs was 9.2 s, so 15 s leaves room and
   catches more early stops than the English 30 s. A recording that ends with more than 15 s of
@@ -100,11 +104,25 @@ Radius is Trunk and Structure is touched.
 
 - **Dense speech.** The densest meeting used 29,465 tokens in 31 minutes and would reach the
   cap at about 34. V5's density would reach it at about 63.
-- **Early stop.** Upstream users report MOSS ending near 16,384 tokens on long recordings. None
-  of our runs did, and we cannot explain the difference. Each job logs output tokens, whether
+- **Early stop.** Upstream users report MOSS ending near 16,384 tokens on long recordings
+  ([issue 26](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/26)), and a maintainer
+  announced a fix for the next version. With the official prompt V5 ended after 16,385 tokens at
+  2,391 of 3,069 s, and the gateway returned 422. The same MP3 through the same gateway code with
+  only our prompt gave 26,338 tokens and covered 3,068 s. This is not a fixed cap: seven other
+  runs with the official prompt passed 16,384 tokens
+  ([counts](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)).
+- **Loop.** With our prompt R8003_M8001 failed instead: from 1,096 s one character repeated about
+  22,900 times until the token cap. The same MP3 failed at the same place twice
+  ([numbers](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)). The same audio decoded
+  by ffmpeg finished and equaled the round 4 output. The two decoded inputs differ in 0.04% of
+  the samples, by one 16-bit step each.
+- **No setting here removes the defect.** Each prompt failed on one of the eleven recordings, and
+  not on the same one. The explicit 422 and the resubmission to `paraformer` are part of the
+  design, not an exception. Each job logs output tokens, whether
   the cap was reached, the covered end and the duration, without text.
 - **What is not caught.** A stop with up to 15 s of speech left passes, and so does speech missed
-  in the middle. Valid output does not prove completeness.
+  in the middle. A loop that ends by itself with valid segments would pass too. A check of the ten
+  accepted outputs for long repeats found none. Valid output does not prove completeness.
 
 **Fallback above the limit or after a 422**
 
@@ -124,9 +142,8 @@ sentences from that.
 
 ## 5. Boundary and callers
 
-**ADR-002** limits MOSS to English and 30 minutes. The repository changes a decision with a new
-ADR, so a short ADR-004 needs the owner's approval before the code merges. It adds Mandarin with
-the limits above and keeps the English limits. No new engine, dependency or speaker logic is
+**ADR-002** limits MOSS to English and 30 minutes. [ADR-004](ADR-004-MOSS-Mandarin-Multi-Speaker.md)
+supersedes that limit. It adds Mandarin with the limits above and keeps the English limits. No new engine, dependency or speaker logic is
 added, so the other rules of ADR-002 hold.
 
 **PureSubs brief**, for its own project:
@@ -165,12 +182,17 @@ added, so the other rules of ADR-002 hold.
 
 **HTTP acceptance on an isolated instance, then live with approval**
 
-Eleven recordings: V3 to V5 and the eight meetings, each with Splash idle and with it generating.
-This takes about five hours of machine time by estimate.
+Part 1: eleven recordings, V3 to V5 and the eight meetings, with Splash not generating. Part 2: V5
+and the densest meeting, R8007_M8010, while Splash generates. The owner reduced part 2 from eleven
+recordings to these two on 2026-12-29. It covers memory, the deadline and equal output under load.
+It does not repeat the other nine recordings or the failure cases under load.
 
-1. All eleven return 200 in both states. A 422 or 500 on any of them blocks acceptance.
+1. **A recording may fail, but it must fail with an explicit error and be recoverable with
+   `paraformer`.** The owner decided this on 2026-12-29. Before, any 422 or 500 blocked acceptance.
+   The reason: MOSS can end early or loop on a long recording, no setting we tested prevents both,
+   and the gateway rejected every such case.
 2. Text, times and speakers are the same in both states. R8009_M8019, R8007_M8011 and V3 also equal
-   the saved official-prompt output after the same sort.
+   the saved round 4 output, made with the same prompt, after the same sort.
 3. On each meeting cpCER is lower than Paraformer's saved score.
 4. Peak process tree is at most 14 GiB, available memory stays above 6 GiB, every job ends inside
    its deadline, and memory returns after idle exit.
@@ -179,6 +201,49 @@ This takes about five hours of machine time by estimate.
 6. A Mandarin 422 and its resubmission, first alone, then with an English job pending. The second
    case must show that the caller waits.
 7. The owner reviews one new interview.
+
+**Part 1, 2026-12-28, Splash not running, commit `3986b31` with the official prompt: failed.**
+Ten of the eleven recordings returned 200. V5 returned 422 because the model ended early. On the
+eight meetings cpCER was below Paraformer's. The three saved outputs and the English one were
+equal. Peaks were at most 10.49 GiB, available memory never fell below 22.6 GiB, all jobs met
+their deadline, and all nine failure checks passed. The prompt has changed since, so all Mandarin
+recordings ran again.
+
+**Part 1 repeated, 2026-12-29, commit `a3b8f4e` with our prompt and Transformers 5.25.0: passed
+under the new rule 1.** Ten of the eleven recordings returned 200, V5 included. R8003_M8001 returned
+422 because of the loop in section 4. On the seven other meetings cpCER was 4.55% to 28.04%, below
+Paraformer's on each. The three saved outputs and the English one were equal. Peaks were at most
+10.41 GiB, available memory never fell below 23.6 GiB and all jobs met their deadline. The prompt
+gives the same token ids on Transformers 5.16.1 and 5.25.0. The failure cases were not repeated,
+because only the prompt and the lock had changed.
+
+`paraformer` transcribed R8003_M8001 in round 3 from the same MP3-decoded audio, with a cpCER of
+31.02%. The resubmission itself was tested on 2026-12-28 with a recording over the limit, alone and
+after an English job.
+
+**Part 2, Splash generating, 2026-12-29, commit `a3b8f4e`: one of two finished.** Splash held a
+22 GiB model and generated during every run. Runs started from 12 GiB available, set before the runs
+that count. The first plan, 16.5 GiB, was the idle peak plus the 6 GiB floor.
+
+| Recording | Result | Time, idle time | Peak | Lowest available |
+| --- | --- | ---: | ---: | ---: |
+| R8007_M8010, 31 min | **Passed.** 200, equal to the idle output | 1,397 s, 845 s | 9.55 GiB | 6.69 GiB |
+| V5, 51 min | **Not finished.** The test's 6 GiB floor ended it after 873 s | 991 s idle | 10.11 GiB | 5.37 GiB |
+
+- R8007_M8010 was 1.65 times slower and stayed inside its 1,856 s deadline. Swap did not grow. macOS
+  reported memory warnings in 14 of 277 samples, and never the critical level. All Splash requests that
+  the test sent succeeded.
+- **V5 does not meet rule 4 beside a busy Splash** on the 64 GiB Mac with its usual desktop programs
+  open. The floor belongs to the test and the gateway has none, so this does not show that MOSS would
+  fail there. Without Splash the same recording left 23.9 GiB available. Splash unloads its model after
+  ten idle minutes. Run the longest recordings then.
+- Three more attempts, two of V5 and one of R8007_M8010, gave way to jobs on the live service and have
+  no result.
+
+**English over 30 minutes, 2026-12-29, one trial outside this change.** With the English limit
+raised in a scratch copy, MOSS ended the first 51 minutes of the Hoover interview at 1,941 s, after
+16,363 tokens and directly after opening a segment. The gateway logic rejected it. The English limit
+stays at 1,800 s.
 
 **Rollback**
 
@@ -192,13 +257,23 @@ This takes about five hours of machine time by estimate.
 
 Stored transcripts keep their labels.
 
-## 7. Open owner decisions
+## 7. Owner decisions
 
-1. Approve this change and ADR-004.
-2. Duration limit for `zh`: 3,100 s as tested, or 3,600 s without evidence above 51 minutes.
-   Recommended: 3,100 s.
-3. Fallback: PureSubs resubmits to Paraformer, as recommended, or the job simply fails.
-4. Whether PureSubs tests lossless input now or later.
+Approved on 2026-12-28:
 
-After acceptance, a separate decision covers Paraformer. It is the fallback here, so it should
-not be retired while option (a) is in use.
+1. This change and ADR-004.
+2. The `zh` duration limit of 3,100 s, as tested.
+3. PureSubs resubmits a failed job to `paraformer`.
+
+Approved on 2026-12-29:
+
+1. Acceptance rule 1 as written in section 6, without repeating the eleven recordings.
+2. The reduced part 2.
+
+Open:
+
+- Merging and deployment, each on its own. PureSubs must have the automatic fallback in place
+  before it sends Mandarin to MOSS.
+- Lossless input from PureSubs. It waits until this change is in use.
+- What happens to Paraformer after acceptance. It is the fallback here, so it should not be
+  retired while option (a) is in use.

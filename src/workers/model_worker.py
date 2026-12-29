@@ -12,6 +12,7 @@ Queues using a simple IPC protocol:
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import signal
 import sys
@@ -22,7 +23,7 @@ from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import LOG_FILE, LOG_LEVEL, open_log_file
-from src.core.model_registry import MOSS_MODEL_ID
+from src.core.model_registry import MOSS_MODEL_ID, moss_policy
 
 if TYPE_CHECKING:
     from src.core.alignment_port import AlignmentPort
@@ -42,16 +43,30 @@ _WorkerMessage = (
 )
 
 
+def _moss_timeout(params: dict[str, object]) -> float:
+    """Return the fixed alarm for English and one that grows with the audio for Mandarin."""
+    per_second = moss_policy(params.get("language")).deadline_per_audio_second
+    if per_second is None:
+        return MOSS_INFERENCE_TIMEOUT_SECONDS
+    duration = params.get("duration_seconds")
+    if isinstance(duration, bool) or not isinstance(duration, int | float) or not (
+        math.isfinite(duration) and duration > 0
+    ):
+        raise ValueError("MOSS job has no valid duration_seconds for its deadline.")
+    return max(MOSS_INFERENCE_TIMEOUT_SECONDS, duration * per_second)
+
+
 @contextmanager
-def _inference_deadline(model_id: str) -> Iterator[None]:
+def _inference_deadline(model_id: str, params: dict[str, object] | None = None) -> Iterator[None]:
     """Bound MOSS inference inside this isolated worker, including native calls."""
     if model_id != MOSS_MODEL_ID:
         yield
         return
+    timeout = MOSS_INFERENCE_TIMEOUT_SECONDS if params is None else _moss_timeout(params)
     # SIG_DFL lets the OS terminate even when a native inference call hangs.
     # This worker owns its alarm; the parent's existing liveness check handles exit.
     previous_handler = signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    signal.setitimer(signal.ITIMER_REAL, MOSS_INFERENCE_TIMEOUT_SECONDS)
+    signal.setitimer(signal.ITIMER_REAL, timeout)
     try:
         yield
     finally:
@@ -148,7 +163,7 @@ def _get_or_create_aligner(
 
 
 def _transcribe_with_deadline(engine: ASREngine, job: WorkerJob, model_id: str) -> object:
-    with _inference_deadline(model_id):
+    with _inference_deadline(model_id, job.params):
         return engine.transcribe_file(
             job.temp_file_path,
             language=job.params.get("language", "auto"),

@@ -84,6 +84,7 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 | Mandarin meetings and podcasts | `paraformer` (default) | FunASR with CAM++ speaker labels |
 | English, Chinese or mixed speech | `qwen3-asr` | MLX transcription without speaker labels |
 | English conversations up to 30 minutes | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=en`. |
+| Mandarin conversations up to 3,100 seconds | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=zh`. Slower than Paraformer and needs more memory. Long recordings can fail with HTTP 422. Then use `paraformer`. |
 | Verbatim transcription | `cohere-transcribe-2b` | Experimental, explicit only. No speaker labels. [Mandarin word times and subtitles can be incomplete](BENCHMARKS.md#cohere-subtitle-coverage). |
 
 See [model limits and revisions](MODELS.md) before processing a long recording.

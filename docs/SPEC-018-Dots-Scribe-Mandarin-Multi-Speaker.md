@@ -22,13 +22,15 @@ tracked candidate. This document keeps the design and pins for later.
 
 [Round 4](2026-12-28-moss-dots-mandarin-round4.md) supports dots on meetings: 16.87% pooled
 cpCER against 52.73% and a 3.32 GiB peak on eight recordings. On whole interviews, the
-owner's main use, it dropped speech on one of three and found an extra person on another.
+owner's main use, it dropped speech on one of three (from the MP3 input,
+[not from the original track](2026-12-28-moss-dots-mandarin-round4.md#dots-on-v5-from-the-original-track)) and found an extra person on another.
 MOSS was preferred there and is [proposed instead](SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
 
 **Work resumes only when both hold.**
 
 1. On whole interviews of the kind the owner listens to, dots has no more omissions than
-   Paraformer, and the owner prefers it.
+   Paraformer, and the owner prefers it. Any new comparison must read the original audio, not
+   the 64 kbit/s MP3, because the MP3 caused the known omissions.
 2. Metal support is merged into speech.cpp main or supported by `mlx-audio`, or the owner
    explicitly accepts the fork pin.
 

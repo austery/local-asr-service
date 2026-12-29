@@ -30,7 +30,7 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 | --- | --- |
 | `file` | Required nonempty media. Use WAV, MP3, M4A/MP4, FLAC, Ogg or WebM with an audio MIME type. For `application/octet-stream` the extension is checked. |
 | `model` | Use an alias from [the registry](../MODELS.md) or its registered ID. Unregistered paths are disabled by default except the configured startup model. |
-| `language` | Default `auto`. Use `zh` or `en` when known. MOSS requires English. See the model table for language limits. |
+| `language` | Default `auto`. Use `zh` or `en` when known. MOSS requires `en` or `zh`. See the model table for language limits. |
 | `response_format` | Default `json`. Overrides the older `output_format` field. |
 | `with_timestamp` | Default `false`. Request time prefixes in formatted text where supported. |
 
@@ -67,6 +67,10 @@ curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 
 `srt` returns a plain SRT document. `vtt` returns WebVTT on supported paths.
 MOSS accepts JSON, text and SRT only. The command prints subtitles to stdout.
+MOSS can fail on a long recording with HTTP 422, or with HTTP 500 at its
+deadline. It returns no partial transcript. For Mandarin, send the file to
+`paraformer` once no other local job is in flight. See
+[the MOSS limits](../MODELS.md#bounded-moss-opt-in).
 If Qwen returns speech text without any valid cue times for a chunk, the
 server rejects subtitle export with HTTP 422. Use `verbose_json` or `text`
 to inspect the transcript.

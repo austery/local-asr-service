@@ -4,6 +4,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Accept `language=zh` on `moss-transcribe-diarize` for one recording of at most
+  3,100 seconds, with its own prompt, deadline, output checks and a 1 GiB MLX cache
+  limit. English results are unchanged. A long recording can fail with HTTP 422
+  and must then go to `paraformer`. See
+  [ADR-004](docs/ADR-004-MOSS-Mandarin-Multi-Speaker.md).
+
 - Upgrade MLX-Audio to 0.6.12 and MLX / MLX-Metal to 0.33.0. This
   includes the upstream Cohere character timestamp and word alignment fixes.
   See the [runtime upgrade record](docs/SPEC-010-Dependency-Management-And-Dependabot.md#9-status-history).
