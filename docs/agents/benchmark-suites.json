@@ -130,31 +130,324 @@
       "hard_case_tags": [
         "over_50_minutes"
       ]
+    },
+    {
+      "id": "R8009_M8018-excerpt",
+      "sha256": "29b24850f9f352049b6c35ac00144f021b3f1c82b699ea432c2bd1ce1df053ff",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 290.71,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "short_mandarin_meeting"
+      ]
+    },
+    {
+      "id": "R8007_M8010",
+      "sha256": "fb8f646e8f14a98f539c00e09dd9fe323bd9725aa3d1af84a88093d7b057715d",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1856.4,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "near_token_cap",
+        "heavy_overlap",
+        "start_order_step"
+      ]
+    },
+    {
+      "id": "R8001_M8004",
+      "sha256": "6694db24ae637875398d90c42b4a6f97c61db224d4ebdc2426722741668511df",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1573.9,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mandarin_meeting"
+      ]
+    },
+    {
+      "id": "R8003_M8001",
+      "sha256": "4327979882e8cc1c809a196ca79989f7444246aed82197e819212fb530cd9230",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 2068.0,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mandarin_meeting"
+      ]
+    },
+    {
+      "id": "R8007_M8011",
+      "sha256": "52ce6c9bfc54c297a1f7295241d6f81e7e7351bf3dffd1d6c3122d1cf8a88ca9",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1861.6,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mandarin_meeting"
+      ]
+    },
+    {
+      "id": "R8008_M8013",
+      "sha256": "79d731812db670211c9cf745b4282535ec50435fb8a5bf117eaa02c8fee7ec24",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 2239.5,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mp3_input_effect"
+      ]
+    },
+    {
+      "id": "R8009_M8018",
+      "sha256": "65845b7f5e7df591941b163815978442bc26d7f0bcfe061eb265a6c925bf6b8e",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1654.7,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mandarin_meeting"
+      ]
+    },
+    {
+      "id": "R8009_M8019",
+      "sha256": "fb819427572c38bb738adb1046e86b402bd0a7ae068d6074d0cca950b712da88",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1974.0,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "start_order_step"
+      ]
+    },
+    {
+      "id": "R8009_M8020",
+      "sha256": "b4fab32362c28a42602e8382685cbfb651cf5d2b7125230ce7f2d9cc6cfe5785",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 1890,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "mandarin_meeting"
+      ]
+    },
+    {
+      "id": "V3",
+      "sha256": "f5185ce267a309444e766e485b1145864caaf6d34d7d915ba33ba914f71689bc",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 2159,
+      "speaker_mode": "multi",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "mandarin_interview"
+      ]
+    },
+    {
+      "id": "V4",
+      "sha256": "2886d0a75d77be34b32c546ee88d648534603a9c6651476bcb81ced9caf8e205",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 2773,
+      "speaker_mode": "multi",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "mandarin_interview"
+      ]
+    },
+    {
+      "id": "V5",
+      "sha256": "cfc353315090d7f96d983f28fdce9eef399ec32706a00b8821a86076b82996d7",
+      "sha256_reason": null,
+      "language": "zh",
+      "duration_seconds": 3069,
+      "speaker_mode": "multi",
+      "visibility": "private",
+      "reference_kind": "none",
+      "hard_case_tags": [
+        "early_stop",
+        "over_50_minutes",
+        "peak_memory"
+      ]
+    },
+    {
+      "id": "IS1009a",
+      "sha256": "2bba6504c6966d6944cdce60802017d6771d40d7c4ba00da39868eccd38fe7e3",
+      "sha256_reason": null,
+      "language": "en",
+      "duration_seconds": 840,
+      "speaker_mode": "multi",
+      "visibility": "public",
+      "reference_kind": "private",
+      "hard_case_tags": [
+        "uncovered_tail"
+      ]
     }
   ],
+  "budget_minutes": {
+    "small": 10,
+    "medium": 45,
+    "full": 180
+  },
+  "planning_minutes_per_audio_hour": {
+    "moss-transcribe-diarize": 21,
+    "paraformer": 5,
+    "qwen3-asr": 6,
+    "cohere-transcribe-2b": 4
+  },
   "suites": {
-    "smoke": [
-      "zh-single-0914-60s.wav",
-      "ami-a-180"
-    ],
-    "standard": [
-      "zh-single-0914-60s.wav",
-      "zh-handoff-0927-300s.wav",
-      "ES2004a",
-      "ami-a-180",
-      "SOU7LLWCvd8"
-    ],
-    "extended": [
-      "zh-single-0914-60s.wav",
-      "ES2004a",
-      "ami-a-180",
-      "SOU7LLWCvd8",
-      "zh-handoff-0927-300s.wav",
-      "zh-single-0914-59.5s.wav",
-      "zh-handoff-0927-299.5s.wav",
-      "zh-single-0914-lead3s.wav",
-      "ES2004b",
-      "phase3-zh-long"
-    ]
+    "moss-transcribe-diarize": {
+      "small": [
+        "ami-a-180",
+        "R8009_M8018-excerpt",
+        "ES2004a"
+      ],
+      "medium": [
+        "V5",
+        "R8007_M8010",
+        "ami-a-180",
+        "R8009_M8018-excerpt",
+        "ES2004a"
+      ],
+      "full": [
+        "V5",
+        "R8007_M8010",
+        "ami-a-180",
+        "R8009_M8018-excerpt",
+        "ES2004a",
+        "V3",
+        "V4",
+        "R8001_M8004",
+        "R8003_M8001",
+        "R8007_M8011",
+        "R8008_M8013",
+        "R8009_M8018",
+        "R8009_M8019",
+        "R8009_M8020",
+        "IS1009a",
+        "ES2004b"
+      ]
+    },
+    "paraformer": {
+      "small": [
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt"
+      ],
+      "medium": [
+        "V5",
+        "R8007_M8010",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "zh-handoff-0927-300s.wav",
+        "zh-handoff-0927-299.5s.wav",
+        "zh-single-0914-59.5s.wav"
+      ],
+      "full": [
+        "V5",
+        "R8007_M8010",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "zh-handoff-0927-300s.wav",
+        "zh-handoff-0927-299.5s.wav",
+        "zh-single-0914-59.5s.wav",
+        "V3",
+        "V4",
+        "R8001_M8004",
+        "R8003_M8001",
+        "R8007_M8011",
+        "R8008_M8013",
+        "R8009_M8018",
+        "R8009_M8019",
+        "R8009_M8020"
+      ]
+    },
+    "qwen3-asr": {
+      "small": [
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180"
+      ],
+      "medium": [
+        "SOU7LLWCvd8",
+        "phase3-zh-long",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180",
+        "ES2004a",
+        "zh-single-0914-59.5s.wav"
+      ],
+      "full": [
+        "SOU7LLWCvd8",
+        "phase3-zh-long",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180",
+        "ES2004a",
+        "zh-single-0914-59.5s.wav",
+        "R8007_M8010",
+        "R8008_M8013",
+        "R8009_M8018",
+        "ES2004b"
+      ]
+    },
+    "cohere-transcribe-2b": {
+      "small": [
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180"
+      ],
+      "medium": [
+        "SOU7LLWCvd8",
+        "phase3-zh-long",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180",
+        "ES2004a",
+        "zh-single-0914-59.5s.wav"
+      ],
+      "full": [
+        "SOU7LLWCvd8",
+        "phase3-zh-long",
+        "zh-single-0914-60s.wav",
+        "zh-single-0914-lead3s.wav",
+        "R8009_M8018-excerpt",
+        "ami-a-180",
+        "ES2004a",
+        "zh-single-0914-59.5s.wav",
+        "R8007_M8010",
+        "R8008_M8013",
+        "R8009_M8018",
+        "ES2004b"
+      ]
+    }
   }
 }

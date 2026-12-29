@@ -52,8 +52,8 @@
   },
   "profile": "strict",
   "repeat": {
-    "k": 3,
-    "reason": "Measure variation across three paired repeats in the standard suite.",
+    "k": 1,
+    "reason": "One run per recording. Use 3 only to support a speed or memory claim.",
     "long_audio": {
       "min_duration_s": 3000,
       "k": 1,
@@ -61,7 +61,7 @@
     }
   },
   "order": "baseline_first_then_alternate",
-  "suite": "standard",
+  "suite": "medium",
   "owner_thresholds": {
     "max_cer": null,
     "max_wer_verbatim": null,

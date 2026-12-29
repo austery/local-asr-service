@@ -90,13 +90,18 @@ SAMPLE_FIELDS = {
     "reference_kind",
     "hard_case_tags",
 }
-SUITE_REPEATS = {"smoke": 3, "standard": 3, "extended": 1}
-STANDARD_HARD_CASES = {
-    "english_moss_meeting",
-    "chinese_single_speaker",
-    "silence_false_reject",
-    "qwen_long_audio_loop",
-    "youtube_regression",
+TIERS = ("small", "medium", "full")
+MAX_BUDGET_MINUTES = {"small": 10, "medium": 45, "full": 180}
+MEDIUM_HARD_CASES = {
+    "moss-transcribe-diarize": {
+        "early_stop",
+        "near_token_cap",
+        "english_moss_meeting",
+        "silence_false_reject",
+    },
+    "paraformer": {"over_50_minutes", "speaker_handoffs", "heavy_overlap"},
+    "qwen3-asr": {"qwen_long_audio_loop", "over_50_minutes", "leading_silence"},
+    "cohere-transcribe-2b": {"qwen_long_audio_loop", "over_50_minutes", "leading_silence"},
 }
 OMIT = object()
 
@@ -160,28 +165,52 @@ def _validate_sample(value: object) -> tuple[str, set[str]]:
 
 
 def _validate_registry(value: JsonObject) -> set[str]:
-    registry = _object(value, "registry", {"samples", "suites"})
+    registry = _object(
+        value,
+        "registry",
+        {"samples", "suites", "budget_minutes", "planning_minutes_per_audio_hour"},
+    )
     samples = registry["samples"]
     assert isinstance(samples, list) and samples, "sample registry is empty"
     rows = [_validate_sample(sample) for sample in samples]
     by_id = dict(rows)
     assert len(by_id) == len(rows), "duplicate sample ID"
+    seconds = {
+        sample_id: cast(float, _object(sample, "sample")["duration_seconds"])
+        for (sample_id, _), sample in zip(rows, samples, strict=True)
+    }
 
-    suites = _object(registry["suites"], "suites", set(SUITE_REPEATS))
-    for name, entries in suites.items():
-        ids = _strings(entries, f"{name} suite IDs")
-        assert len(ids) == len(set(ids)), f"{name}: duplicate suite sample ID"
-        assert set(ids) <= by_id.keys(), f"{name}: unknown sample ID"
-        if name == "standard":
-            hard_cases = set().union(*(by_id[sample] for sample in ids))
-            assert hard_cases >= STANDARD_HARD_CASES, "standard suite is missing a hard case"
-    return set(suites)
+    budgets = _object(registry["budget_minutes"], "budgets", set(TIERS))
+    for tier, budget in budgets.items():
+        assert _number(budget, 1) and cast(float, budget) <= MAX_BUDGET_MINUTES[tier], (
+            f"{tier}: budget is above the approved limit"
+        )
+    aliases = set(MEDIUM_HARD_CASES)
+    rates = _object(registry["planning_minutes_per_audio_hour"], "planning rates", aliases)
+    suites = _object(registry["suites"], "suites", aliases)
+    for alias, tiers in suites.items():
+        assert _number(rates[alias], 0.1), f"{alias}: invalid planning rate"
+        smaller: set[str] = set()
+        for tier in TIERS:
+            ids = _strings(_object(tiers, alias, set(TIERS))[tier], f"{alias} {tier} IDs")
+            assert len(ids) == len(set(ids)), f"{alias} {tier}: duplicate sample ID"
+            assert set(ids) <= by_id.keys(), f"{alias} {tier}: unknown sample ID"
+            assert smaller <= set(ids), f"{alias} {tier}: must contain the smaller tier"
+            smaller = set(ids)
+            planned = sum(seconds[i] for i in ids) / 3600 * cast(float, rates[alias])
+            assert planned <= cast(float, budgets[tier]), f"{alias} {tier}: over budget"
+            if tier == "medium":
+                hard_cases = set().union(*(by_id[i] for i in ids))
+                assert hard_cases >= MEDIUM_HARD_CASES[alias], (
+                    f"{alias} medium: missing a hard case"
+                )
+    return set(TIERS)
 
 
-def _validate_repeats(value: object, suite: str) -> None:
+def _validate_repeats(value: object) -> None:
     repeat = _object(value, "repeat", {"k", "reason", "long_audio"})
     k = repeat["k"]
-    assert type(k) is int and k == SUITE_REPEATS[suite], f"invalid repeat k for {suite}"
+    assert type(k) is int and k in (1, 3), "repeat k must be 1 or 3"
     assert _text(repeat["reason"]), "missing repeat reason"
     long_audio = _object(
         repeat["long_audio"], "long audio repeat", {"min_duration_s", "k", "reason"}
@@ -210,7 +239,7 @@ def _validate_plan(value: JsonObject, expected_axis: str, suites: set[str]) -> N
     assert isinstance(suite, str) and suite in suites, "plan names an unknown suite"
     assert plan["profile"] in ("production", "strict"), "unknown run profile"
     assert plan["order"] == "baseline_first_then_alternate", "plan must alternate run order"
-    _validate_repeats(plan["repeat"], suite)
+    _validate_repeats(plan["repeat"])
     thresholds = _object(plan["owner_thresholds"], "owner thresholds", THRESHOLD_FIELDS)
     for key, limit in thresholds.items():
         assert limit is None or _number(limit), f"invalid owner threshold: {key}"
@@ -252,7 +281,7 @@ def test_benchmark_plan_template(axis: str) -> None:
         (("suite",), "unknown", "unknown suite"),
         (("owner_thresholds", "max_cer"), OMIT, "owner thresholds has missing"),
         (("owner_thresholds", "max_cer"), "default", "invalid owner threshold"),
-        (("repeat", "k"), 1, "invalid repeat k for standard"),
+        (("repeat", "k"), 2, "repeat k must be 1 or 3"),
         (("repeat", "long_audio", "k"), 3, "invalid long audio repeat k"),
         (("repeat", "reason"), "", "missing repeat reason"),
         (("order",), "baseline_first_every_time", "alternate run order"),
@@ -272,18 +301,15 @@ def test_benchmark_plan_rejects_invalid_drafts(
     else:
         target[key] = replacement
     with pytest.raises(AssertionError, match=message):
-        _validate_plan(plan, "model", set(SUITE_REPEATS))
+        _validate_plan(plan, "model", set(TIERS))
 
 
-def test_extended_plan_requires_one_repeat() -> None:
-    plan = _read(DOCS / "benchmark-plans/design.json")
-    plan["suite"] = "extended"
-    with pytest.raises(AssertionError, match="invalid repeat k for extended"):
-        _validate_plan(plan, "design", set(SUITE_REPEATS))
+def test_plan_accepts_three_repeats_for_a_speed_claim() -> None:
+    plan = _read(DOCS / "benchmark-plans/runtime.json")
     repeat = _object(plan["repeat"], "repeat")
-    repeat["k"] = 1
-    repeat["reason"] = "Bound time for the extended suite."
-    _validate_plan(plan, "design", set(SUITE_REPEATS))
+    assert repeat["k"] == 1
+    repeat["k"] = 3
+    _validate_plan(plan, "runtime", set(TIERS))
 
 
 @pytest.mark.parametrize(
@@ -306,9 +332,35 @@ def test_benchmark_registry_rejects_invalid_samples(changes: JsonObject, message
         _validate_registry(registry)
 
 
-def test_benchmark_registry_rejects_unknown_suite_sample() -> None:
+MOSS = "moss-transcribe-diarize"
+
+
+@pytest.mark.parametrize(
+    ("alias", "tier", "remove", "add", "message"),
+    [
+        (MOSS, "small", None, "unknown", "unknown sample ID"),
+        (MOSS, "small", None, "ES2004a", "duplicate sample ID"),
+        (MOSS, "small", None, "V5", "over budget"),
+        (MOSS, "medium", None, "R8008_M8013", "over budget"),
+        (MOSS, "medium", "V5", None, "missing a hard case"),
+        (MOSS, "medium", "R8007_M8010", None, "missing a hard case"),
+        ("qwen3-asr", "medium", "SOU7LLWCvd8", None, "missing a hard case"),
+        (MOSS, "full", "V5", None, "must contain the smaller tier"),
+    ],
+)
+def test_benchmark_registry_rejects_invalid_suites(
+    alias: str, tier: str, remove: str | None, add: str | None, message: str
+) -> None:
     registry = _read(DOCS / "benchmark-suites.json")
-    suites = _object(registry["suites"], "suites")
-    suites["standard"] = ["unknown"]
-    with pytest.raises(AssertionError, match="unknown sample ID"):
+    suites = _object(_object(registry["suites"], "suites")[alias], alias)
+    ids = [entry for entry in _strings(suites[tier], tier) if entry != remove]
+    suites[tier] = [*ids, add] if add else ids
+    with pytest.raises(AssertionError, match=message):
+        _validate_registry(registry)
+
+
+def test_benchmark_registry_rejects_a_raised_budget() -> None:
+    registry = _read(DOCS / "benchmark-suites.json")
+    _object(registry["budget_minutes"], "budgets")["medium"] = 90
+    with pytest.raises(AssertionError, match="above the approved limit"):
         _validate_registry(registry)
