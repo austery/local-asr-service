@@ -2,7 +2,7 @@
 
 Start with the [quick start](../README.md#quick-start). The defaults below
 apply without an environment file. Set overrides in the launching shell.
-For a Qwen startup model, use `ENGINE_TYPE=mlx` and leave `MODEL_ID` unset.
+For a Qwen startup model, set `MODEL_ID=qwen3-asr`.
 A running instance does not pick up environment edits.
 
 ## Upgrading to Python 3.12
@@ -106,11 +106,10 @@ memory. Model libraries may contact the registries to check cached files.
 ## Configuration
 
 ```bash
-# Engine and model
-ENGINE_TYPE=funasr            # funasr | mlx
-MODEL_ID=                     # Override model for any engine (highest priority)
-FUNASR_MODEL_ID=iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
-MLX_MODEL_ID=mlx-community/Qwen3-ASR-1.7B-8bit
+# Startup model alias or full model ID. The model determines the engine.
+MODEL_ID=paraformer
+# ENGINE_TYPE, FUNASR_MODEL_ID and MLX_MODEL_ID are deprecated fallbacks.
+# They will be removed in the next release.
 
 # Service
 HOST=127.0.0.1            # no authentication; keep loopback unless protected by an authenticated proxy

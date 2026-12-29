@@ -148,6 +148,11 @@ This file separates merged runtime changes from work that has not yet landed.
 These changes require branch review and integration before the running main
 service exposes the updated `/docs` and model list.
 
+- Select the startup model with `MODEL_ID` using an alias or full model ID.
+  `/health` reports the selected startup model's engine and full model ID.
+  `ENGINE_TYPE`, `FUNASR_MODEL_ID` and `MLX_MODEL_ID` still work as deprecated
+  fallbacks and will be removed in the next release.
+
 ## 2026-09-07 — Runtime upgrades and bounded MOSS merged
 
 - [PR #28](https://github.com/austery/local-asr-service/pull/28): upgrade

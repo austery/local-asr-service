@@ -20,6 +20,7 @@ from src.api.upload_guard import UploadGuardMiddleware
 # 引入配置和工厂
 from src.config import (
     ALLOWED_ORIGINS,
+    DEPRECATED_STARTUP_SETTINGS,
     ENGINE_TYPE,
     HOST,
     LOG_FILE,
@@ -65,8 +66,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     logger.info("🌱 System starting up...")
     logger.info("🔒 CORS allowed origins: %s", cors_origins)
-    logger.info(f"📋 Engine type: {ENGINE_TYPE}")
-    logger.info(f"📋 Model ID: {get_model_id()}")
     logger.warning("⚠️  Running with workers=1 (REQUIRED for Mac Silicon to prevent OOM)")
 
     # 1. 解析启动模型的 ModelSpec（用于 dynamic switching 的基准）
@@ -86,10 +85,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if initial_spec is not None and initial_spec.model_id == COHERE_2B_MODEL_ID:
         raise ValueError(f"Invalid startup MODEL_ID: select {COHERE_2B_MODEL_ALIAS} explicitly per request.")
 
+    engine_type = initial_spec.engine_type if initial_spec is not None else ENGINE_TYPE
+    model_id = initial_spec.model_id if initial_spec is not None else startup_model_id
+    logger.info("📋 Engine type: %s", engine_type)
+    logger.info("📋 Model ID: %s", model_id)
+    if DEPRECATED_STARTUP_SETTINGS:
+        replacement = f" Use MODEL_ID={initial_spec.alias}." if initial_spec is not None else ""
+        logger.warning(
+            "Startup settings %s are deprecated and will be removed in the next release.%s",
+            ", ".join(DEPRECATED_STARTUP_SETTINGS),
+            replacement,
+        )
+
     # 2. 初始化服务（Worker subprocess spawns lazily on first request）
     service = TranscriptionService(
-        engine_type=ENGINE_TYPE,
-        model_id=startup_model_id,
+        engine_type=engine_type,
+        model_id=model_id,
         max_queue_size=MAX_QUEUE_SIZE,
         initial_model_spec=initial_spec,
         idle_timeout=MODEL_IDLE_TIMEOUT_SEC,
@@ -100,8 +111,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # 3. 依赖注入（engine_type/model_id 保留供 health check 和降级路径使用）
     app.state.service = service
-    app.state.engine_type = ENGINE_TYPE
-    app.state.model_id = startup_model_id
+    app.state.engine_type = engine_type
+    app.state.model_id = model_id
 
     logger.info("✅ System ready! Worker subprocess spawns on first transcription request.")
 
