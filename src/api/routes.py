@@ -171,7 +171,7 @@ async def create_transcription(
             "unless the operator sets ALLOW_CUSTOM_MODELS=true. "
             "Leave this field empty to use the server's current local model, "
             "or explicitly select a listed alias. The fresh server default is `paraformer` "
-            "unless `MODEL_ID` overrides it. "
+            "when no startup model is configured. The operator selects one with `MODEL_ID`. "
             "Use GET /v1/models for the live alias list. "
             "Optional compatibility note: 'whisper-1' is accepted as a passthrough value, "
             "which means it uses the current local model, just like omitting this field. "
@@ -233,8 +233,9 @@ async def create_transcription(
       Deepgram is disabled by default pending acceptance. Disabled requests return 503
       without a paid upload; invalid language (including the default `auto`) returns 400.
       No automatic retry, fallback, or local model change occurs.
-    - By default, a fresh server starts with `paraformer`. Set `MODEL_ID` to a model
-      alias or full model ID to select the startup model, for example `MODEL_ID=qwen3-asr`.
+    - By default, a fresh server starts with `paraformer`. Set `MODEL_ID` to the alias
+      or full model ID of another local model, for example `MODEL_ID=qwen3-asr`.
+      MOSS, `cohere-transcribe-2b` and Deepgram cannot be the startup model.
       `ENGINE_TYPE`, `FUNASR_MODEL_ID`, and `MLX_MODEL_ID` are deprecated fallbacks
       and will be removed in the next release.
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.

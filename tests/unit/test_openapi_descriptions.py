@@ -98,5 +98,10 @@ def test_startup_model_instructions(schema: dict[str, object]) -> None:
     assert "`MODEL_ID`" in description
     assert "`MODEL_ID=qwen3-asr`" in description
     assert "ENGINE_TYPE=mlx" not in description
+    assert "cannot be the startup model" in description
+    [legacy_note] = [item for item in description.split("\n- ") if "`ENGINE_TYPE`" in item]
+    assert "`FUNASR_MODEL_ID`" in legacy_note
+    assert "`MLX_MODEL_ID`" in legacy_note
+    assert "deprecated fallbacks" in legacy_note
     assert "`MODEL_ID`" in model_description
     assert "ENGINE_TYPE" not in model_description
