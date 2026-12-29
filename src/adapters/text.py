@@ -1,4 +1,5 @@
 from collections.abc import Iterable, Sequence
+from unicodedata import category, east_asian_width
 
 _HAN_AND_KANA_RANGES = (
     (0x3005, 0x3005),  # Ideographic iteration mark (々)
@@ -20,6 +21,10 @@ _HAN_AND_KANA_RANGES = (
 )
 
 
+def _is_cjk_or_fullwidth_punctuation(char: str) -> bool:
+    return category(char).startswith("P") and east_asian_width(char) in {"W", "F", "H"}
+
+
 def _edge_is_han_or_kana(characters: Iterable[str]) -> bool:
     for char in characters:
         if char.isalnum():
@@ -29,14 +34,21 @@ def _edge_is_han_or_kana(characters: Iterable[str]) -> bool:
 
 
 def join_transcript_texts(parts: Sequence[str]) -> str:
-    """Join nonempty transcript parts using the nearest alphanumeric on each side."""
+    """Join stripped, nonempty parts without a space next to CJK or fullwidth punctuation.
+
+    Otherwise omit the space only if the nearest alphanumeric on each side is Han or kana.
+    """
     joined: list[str] = []
     previous = ""
     for part in parts:
         text = part.strip()
         if not text:
             continue
-        if previous and not (_edge_is_han_or_kana(reversed(previous)) and _edge_is_han_or_kana(text)):
+        if previous and not (
+            _is_cjk_or_fullwidth_punctuation(previous[-1])
+            or _is_cjk_or_fullwidth_punctuation(text[0])
+            or (_edge_is_han_or_kana(reversed(previous)) and _edge_is_han_or_kana(text))
+        ):
             joined.append(" ")
         joined.append(text)
         previous = text
