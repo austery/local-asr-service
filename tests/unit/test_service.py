@@ -8,7 +8,9 @@ from unittest.mock import patch
 import pytest
 from fastapi import UploadFile
 
+from src.core.base_engine import ErrorKind
 from src.core.model_registry import lookup
+from src.services.transcription import QueueFullError
 from src.services.worker_session import WorkerRemoteError
 from tests.helpers.worker_transport import WorkerHarness
 
@@ -40,7 +42,7 @@ async def test_submit_delivers_result_and_cleans_upload(payload: object) -> None
 
 @pytest.mark.parametrize("error", [
     ("ERROR", "failed", "Model Error"),
-    ("ERROR", "failed", "ValueError", "Model Error"),
+    ("ERROR", "failed", "internal", "Model Error"),
 ])
 async def test_worker_error_handling_and_upload_cleanup(error: tuple[str, ...]) -> None:
     harness = WorkerHarness()
@@ -54,7 +56,7 @@ async def test_worker_error_handling_and_upload_cleanup(error: tuple[str, ...]) 
             await asyncio.wait_for(task, 1)
         if len(error) == 4:
             assert isinstance(caught.value, WorkerRemoteError)
-            assert caught.value.exc_type_name == "ValueError"
+            assert caught.value.kind is ErrorKind.INTERNAL
         assert service.queue_size == 0
         assert not Path(job.temp_file_path).parent.exists()
     finally:
@@ -95,7 +97,7 @@ async def test_pending_submission_rejects_overflow_before_first_result(internal:
     job = await transport.next_job()
     try:
         assert service.queue_size == 1
-        with pytest.raises(RuntimeError, match="Queue is full"):
+        with pytest.raises(QueueFullError, match="Queue is full"):
             if internal:
                 await service._submit_resident_job("audio.wav", {}, "overflow", None)
             else:

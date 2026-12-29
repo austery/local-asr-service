@@ -5,8 +5,9 @@ import logging
 import queue
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
-from typing import Literal
+from typing import ClassVar, Literal
 
+from src.core.base_engine import ErrorKind
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerConfig, WorkerTransport
 
@@ -20,13 +21,15 @@ _TYPED_ERROR_SIZE = 4
 class WorkerUnavailableError(RuntimeError):
     """Pending work was interrupted by a model switch or idle exit."""
 
+    kind: ClassVar[ErrorKind] = ErrorKind.WORKER_UNAVAILABLE
+
 
 class WorkerRemoteError(RuntimeError):
     """Exception raised in the worker, reconstructed without importing its class."""
 
-    def __init__(self, exc_type_name: str, message: str) -> None:
+    def __init__(self, kind: ErrorKind, message: str) -> None:
         super().__init__(message)
-        self.exc_type_name = exc_type_name
+        self.kind = kind
 
 
 class WorkerSession:
@@ -156,15 +159,18 @@ class WorkerSession:
     def _deliver(self, message: object) -> None:
         if not isinstance(message, tuple) or len(message) < _RESULT_MESSAGE_SIZE:
             raise RuntimeError(f"Invalid worker result message: {message!r}")
-        kind, uid = message[:2]
+        tag, uid = message[:2]
         if not isinstance(uid, str):
             raise RuntimeError("Worker result has no request ID")
         error: RuntimeError | None
-        if kind == "RESULT" and len(message) == _RESULT_MESSAGE_SIZE:
+        if tag == "RESULT" and len(message) == _RESULT_MESSAGE_SIZE:
             error = None
-        elif kind == "ERROR" and len(message) == _TYPED_ERROR_SIZE:
-            error = WorkerRemoteError(str(message[2]), str(message[3]))
-        elif kind == "ERROR" and len(message) == _RESULT_MESSAGE_SIZE:
+        elif tag == "ERROR" and len(message) == _TYPED_ERROR_SIZE:
+            kind = ErrorKind.INTERNAL
+            with suppress(ValueError):
+                kind = ErrorKind(message[2])
+            error = WorkerRemoteError(kind, str(message[3]))
+        elif tag == "ERROR" and len(message) == _RESULT_MESSAGE_SIZE:
             error = RuntimeError(str(message[2]))
         else:
             raise RuntimeError(f"Invalid worker result message: {message!r}")

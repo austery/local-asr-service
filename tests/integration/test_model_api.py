@@ -20,14 +20,21 @@ from fastapi import UploadFile
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from src.core.base_engine import EngineCapabilities
+from src.api.routes import _ERROR_RESPONSES
+from src.core.base_engine import (
+    EngineCapabilities,
+    ErrorKind,
+    TranscriptionDurationError,
+    TranscriptionInputError,
+    TranscriptionOutputError,
+)
 from src.core.mlx_engine import MlxAudioEngine
 from src.core.model_registry import MOSS_MODEL_ID, ModelSpec
 from src.core.model_registry import lookup as real_lookup
 from src.main import app
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
-from src.services.transcription import TranscriptionService
-from src.services.worker_session import WorkerRemoteError
+from src.services.transcription import QueueFullError, TranscriptionService
+from src.services.worker_session import WorkerRemoteError, WorkerUnavailableError
 from src.workers.model_worker import WorkerJob, _transcribe_with_deadline
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
@@ -598,19 +605,40 @@ def test_moss_capability_rejection_precedes_worker_start(
     assert service.current_model_spec == real_lookup("paraformer")
 
 
-@pytest.mark.parametrize(("error_type", "status"), [
-    ("TranscriptionInputError", 400), ("TranscriptionOutputError", 422),
-    ("TranscriptionDurationError", 422), ("ValueError", 500),
+def test_error_responses_cover_every_kind() -> None:
+    assert set(_ERROR_RESPONSES) == set(ErrorKind)
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["direct", "worker"])
+@pytest.mark.parametrize(("kind", "error_type", "status", "fixed_detail"), [
+    (ErrorKind.INVALID_INPUT, TranscriptionInputError, 400, None),
+    (ErrorKind.UNSUPPORTED_DURATION, TranscriptionDurationError, 422, None),
+    (ErrorKind.INVALID_OUTPUT, TranscriptionOutputError, 422, None),
+    (ErrorKind.QUEUE_FULL, QueueFullError, 503, "Server is busy (Queue Full). Please try again later."),
+    (ErrorKind.WORKER_UNAVAILABLE, WorkerUnavailableError, 503,
+     "Worker temporarily unavailable. Please try again later."),
+    (ErrorKind.INTERNAL, ValueError, 500, None),
 ])
-def test_worker_errors_have_bounded_http_responses(error_type: str, status: int) -> None:
+def test_transcription_errors_have_bounded_http_responses(
+    remote: bool, kind: ErrorKind, error_type: type[Exception], status: int,
+    fixed_detail: str | None, caplog: pytest.LogCaptureFixture,
+) -> None:
     spec = real_lookup("paraformer")
     service = _make_mock_service(spec.capabilities, None, spec)
-    service.submit.side_effect = WorkerRemoteError(error_type, "Worker validation failure")
+    message = "Worker validation failure"
+    service.submit.side_effect = WorkerRemoteError(kind, message) if remote else error_type(message)
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post("/v1/audio/transcriptions", files={"file": _audio_file()},
                                data={"model": spec.alias, "language": "en"})
     assert response.status_code == status
-    assert ("Worker validation failure" in response.text) is (status != 500)
+    assert response.headers.get("Retry-After") == ("5" if status == 503 else None)
+    if status == 500:
+        request_id = response.headers["X-Request-ID"]
+        assert response.json() == {"detail": f"Internal server error occurred. (Request ID: {request_id})"}
+        assert message not in response.text
+        assert any(record.exc_info and request_id in record.getMessage() for record in caplog.records)
+    else:
+        assert response.json() == {"detail": fixed_detail or message}
 
 
 _FORMAT_MODELS = [

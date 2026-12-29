@@ -178,7 +178,7 @@ The project registers models by runtime contract, not by vendor name.
 - The service should wrap proven upstream runtime capabilities rather than
   reimplementing model internals.
 - A local model switch fails pending requests before the new worker admits jobs.
-  Requests interrupted by a switch or an idle worker exit return HTTP 503 with
+  A full queue, a model switch, or an idle worker exit can return HTTP 503 with
   `Retry-After: 5` (seconds). Worker crashes, startup failures, and unexpected
   inference errors continue to return HTTP 500.
 

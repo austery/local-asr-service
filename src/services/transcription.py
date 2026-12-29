@@ -4,10 +4,11 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import ClassVar
 
 from fastapi import UploadFile
 
-from src.core.base_engine import EngineCapabilities
+from src.core.base_engine import EngineCapabilities, ErrorKind
 from src.core.model_registry import ModelSpec
 from src.services.execution import (
     ExecutionPlan,
@@ -19,6 +20,13 @@ from src.services.remote_session import RemoteSession, render_remote
 from src.services.worker_session import WorkerSession, finish_cleanup
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import WorkerConfig
+
+
+class QueueFullError(RuntimeError):
+    kind: ClassVar[ErrorKind] = ErrorKind.QUEUE_FULL
+
+    def __init__(self, message: str = "Service busy: Queue is full.") -> None:
+        super().__init__(message)
 
 
 class TranscriptionService:
@@ -119,7 +127,7 @@ class TranscriptionService:
             explicit_plan.validate(params)
         if self._resident_job_count() >= self._max_queue_size:
             self.logger.warning(f"[{request_id}] Queue full, rejecting request")
-            raise RuntimeError("Service busy: Queue is full.")
+            raise QueueFullError()
 
         cloud = explicit_plan is not None and explicit_plan.spec is not None and explicit_plan.spec.engine_type == "deepgram"
         if cloud:
@@ -176,7 +184,7 @@ class TranscriptionService:
         admitted: bool = False,
     ) -> ExecutionResult:
         if not admitted and self._resident_job_count() >= self._max_queue_size:
-            raise RuntimeError("Service busy: Queue is full.")
+            raise QueueFullError()
         # Select passthrough under the same lock that protects model switches.
         # Release it after enqueue, so waiting for inference never serializes
         # admission of other requests or hides them from queue_size.
