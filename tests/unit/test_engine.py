@@ -200,6 +200,35 @@ class TestFunASREngine:
         assert "[Speaker 0]" in result
         assert "Hello" in result
 
+    @pytest.mark.parametrize(
+        ("speaker_field", "label"),
+        [
+            pytest.param({}, "Unknown", id="missing"),
+            pytest.param({"spk": None}, "Unknown", id="none"),
+            pytest.param({"spk": 0}, "Speaker 0", id="zero"),
+        ],
+    )
+    def test_transcribe_speaker_label_in_all_formats(
+        self, speaker_field: dict[str, object], label: str
+    ) -> None:
+        sentence = {"text": "Hello", "start": 0, "end": 500, **speaker_field}
+        model = MagicMock()
+        model.generate.return_value = [{"text": "Hello", "sentence_info": [sentence]}]
+        engine = FunASREngine(device="cpu")
+        engine.model = model
+
+        assert engine.transcribe_file("test.wav", output_format="txt") == f"[{label}]: Hello"
+        assert engine.transcribe_file("test.wav", output_format="srt") == (
+            f"1\n00:00:00,000 --> 00:00:00,500\n[{label}]: Hello\n"
+        )
+        assert engine.transcribe_file("test.wav", output_format="vtt") == (
+            f"WEBVTT\n\n1\n00:00:00.000 --> 00:00:00.500\n[{label}]: Hello\n"
+        )
+        assert engine.transcribe_file("test.wav", output_format="json") == {
+            "text": "Hello",
+            "segments": [{"speaker": label, "text": "Hello", "start": 0.0, "end": 0.5}],
+        }
+
     @pytest.mark.parametrize("last_end", [None, False, float("nan"), 2000])
     def test_sentence_end_never_supplies_recording_duration(self, mock_auto_model, last_end):
         model = mock_auto_model.return_value

@@ -510,8 +510,8 @@ def _paraformer_vtt_response(sentences):
 
 def test_webvtt_converts_only_cue_timing_and_escapes_speech():
     response = _paraformer_vtt_response([
-        {"start": 1234, "end": 2000, "text": "3,000 < 4,000 & rising\n\n42\n00:00:07,000 --> 00:00:08,000"},
-        {"start": 3000, "end": 4000, "text": "Hi"},
+        {"start": 1234, "end": 2000, "text": "3,000 < 4,000 & rising\n\n42\n00:00:07,000 --> 00:00:08,000", "spk": 0},
+        {"start": 3000, "end": 4000, "text": "Hi", "spk": 0},
     ])
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/vtt")
