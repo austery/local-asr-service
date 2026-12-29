@@ -524,6 +524,11 @@ def test_paraformer_srt_accepts_float_and_equal_times():
     )
 
 
+def test_paraformer_srt_uses_sentences_when_the_full_text_is_missing():
+    response = _paraformer_subtitle_response([{"start": 0, "end": 1000, "text": "a", "spk": 0}], "srt", text=None)
+    assert (response.status_code, response.text) == (200, "1\n00:00:00,000 --> 00:00:01,000\n[Speaker 0]: a\n")
+
+
 @pytest.mark.parametrize("response_format", ["srt", "vtt"])
 @pytest.mark.parametrize("sentences", [
     [], None, [{"text": "a"}], [{"text": "a", "start": 0}], [{"text": "a", "start": None, "end": 1000}],

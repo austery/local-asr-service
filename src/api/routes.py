@@ -288,7 +288,7 @@ async def create_transcription(
     Any other value returns 400 for every model. Values are case-sensitive.
     An empty value counts as omitted.
     SRT and VTT need a model with timestamps; models without them return 400.
-    Speech without usable times returns 422 instead of subtitles.
+    On local models, speech without usable times returns 422 instead of subtitles.
     """
     request_id = getattr(request.state, "request_id", "unknown")
 

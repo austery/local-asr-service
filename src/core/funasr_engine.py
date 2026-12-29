@@ -207,7 +207,7 @@ class FunASREngine:
     @staticmethod
     def _subtitle_cues(text: str, sentence_info: list[dict]) -> list[tuple[float, float, str]]:
         """Build cues in seconds. Speech without usable sentence times fails the request."""
-        if text.strip() and not sentence_info:
+        if not sentence_info and text.strip():
             raise TranscriptionOutputError("Model returned speech without subtitle timestamps.")
         cues = []
         for sentence in sentence_info:

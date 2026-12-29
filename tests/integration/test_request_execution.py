@@ -337,6 +337,24 @@ def _wav(duration_ms: int) -> bytes:
 
 
 @pytest.mark.asyncio
+async def test_service_rejects_an_unknown_moss_format_before_starting_a_worker() -> None:
+    """The route rejects this value first, so call the service directly."""
+    harness = WorkerHarness()
+    service = harness.service()
+    upload = UploadFile(file=BytesIO(_wav(1_000)), filename="conversation.wav")
+    with (
+        patch("src.services.execution.probe_audio_duration") as probe,
+        pytest.raises(TranscriptionInputError, match="Unsupported output format 'ass'"),
+    ):
+        await asyncio.wait_for(
+            service.submit(upload, {"language": "en", "output_format": "ass"}, model_spec=lookup(MOSS_MODEL_ALIAS)),
+            timeout=2,
+        )
+    probe.assert_not_called()
+    assert harness.transports == []
+
+
+@pytest.mark.asyncio
 async def test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer() -> None:
     """Regression for the PR #107 audit: a rejected MOSS request must not switch the model."""
     rejected = {
