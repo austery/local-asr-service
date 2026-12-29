@@ -25,10 +25,9 @@ else:
 # 引擎类型
 EngineType = Literal["funasr", "mlx"]
 
-# === 引擎配置 ===
+# Deprecated startup fallbacks for one release. Use MODEL_ID to select the model.
 ENGINE_TYPE: EngineType = os.getenv("ENGINE_TYPE", "funasr")  # type: ignore
 
-# === 模型配置 ===
 # FunASR 默认模型
 # NOTE: 使用 Paraformer 以支持说话人分离 (SPEC-007)
 FUNASR_MODEL_ID = os.getenv(
@@ -39,8 +38,11 @@ FUNASR_MODEL_ID = os.getenv(
 # MLX 默认模型
 MLX_MODEL_ID = os.getenv("MLX_MODEL_ID", "mlx-community/Qwen3-ASR-1.7B-8bit")
 
-# 通用 MODEL_ID（优先级高于引擎特定配置）
+# Startup model alias or full model ID.
 MODEL_ID = os.getenv("MODEL_ID", None)
+DEPRECATED_STARTUP_SETTINGS: tuple[str, ...] = tuple(
+    name for name in ("ENGINE_TYPE", "FUNASR_MODEL_ID", "MLX_MODEL_ID") if os.getenv(name)
+)
 
 
 def get_model_id() -> str:

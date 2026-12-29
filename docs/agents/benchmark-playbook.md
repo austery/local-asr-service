@@ -4,7 +4,99 @@ Use this playbook when a model, runtime, prompt, configuration, or pipeline chan
 could affect transcript quality, resource use, or failure behavior. Follow the
 [model A/B procedure](model-ab-evaluation.md) for experiment isolation and
 measurements. Use the [upstream A/B tool](upstream-ab.md) for upstream checks and
-staging. This playbook defines what to freeze, score, and record.
+staging. This playbook defines how much to run, and what to freeze, score, and record.
+
+## How much to run
+
+Match the run to the change. Take the smallest tier that covers it, and test
+only the aliases and languages the change can affect. The tiers choose recordings
+and repeats. They do not replace the HTTP request or isolated run that
+[AGENTS.md](../../AGENTS.md) and the [impact radius map](impact-radius.md) ask for.
+The [upstream A/B tool](upstream-ab.md) keeps its own rules: approval, a stopped
+service, and a fresh run of both sides.
+
+| Tier | Use it for | Budget per alias | MOSS, from measured recordings |
+| --- | --- | ---: | ---: |
+| None | Changes that cannot alter the audio, prompt, options, weights, runtime or worker job. A change to output parsing or validation may replay saved raw output if that covers all changed behavior. Send one HTTP request too if the response or status can change | 0 | 0 |
+| Small | Engine, worker or gateway code that should leave the output identical | 10 min | about 5 min |
+| Medium | Prompt, decoding options, runtime packages, audio preparation, chunking, or limits on duration, tokens or memory | 45 min | about 40 min |
+| Full | New weights or precision, or an alias opened to a new language or kind of recording | 180 min | about 2 h |
+
+The recordings are in the [sample registry](benchmark-suites.json), in run
+order. Paraformer, Qwen and Cohere need about 10 minutes for medium. A unit test
+rejects a list that exceeds its budget. MOSS times are estimated from single recordings in the
+December 28 acceptance runs for [PR 153](https://github.com/austery/local-asr-service/pull/153)
+and the [HTTP timings](../../BENCHMARKS.md). The rest are estimates from the planning
+rates, which are set high on purpose. For MOSS they give 9, 38 and 162 minutes.
+The budget covers one pass of the candidate. Add time for setup and for any
+baseline or repeat to the wall-clock limit of the run.
+
+**Stop as soon as the answer is known.** Every attempt must first pass the protocol
+checks and the frozen limits below, including memory where the change affects it.
+
+1. Run the recordings most likely to fail first. A failure that the saved baseline
+   does not have ends the run.
+2. Compare each output with the saved baseline. If text, times and speakers are
+   all identical, the quality comparison passes. It needs no scoring or listening unless
+   the plan requires it. The tier passes when all other required checks are done too.
+3. If a small run differs, go to medium. If a medium run differs, score the
+   recordings that have a reference and listen to the changed ranges in the others.
+   Unless the plan froze a stricter limit, accept up to 1.0 point more cpCER, cpWER,
+   CER or WER on each recording, with no new failure, lost speech or wrong speaker
+   count. Beyond that, reject the change or run the full tier.
+4. A full run starts with the medium recordings. If the candidate fails there, skip the rest.
+
+**Do not rerun the baseline** while its weights, Python and package versions, prompt, options, audio
+preparation, chunking, limits, execution path, backend, hardware and input hashes
+match the saved ones. A new source commit alone does not count as a difference if its
+diff touches none of these and none of the checks whose results are reused. If one differs, rerun the baseline only on
+the recordings needed. If only the reference or grader changed, rescore the saved
+output instead of rerunning. Compare a new model with the saved output of the model it
+would replace.
+
+### What each hard case is for
+
+| Recording | What it showed | Shorter audio shows it |
+| --- | --- | --- |
+| V5, 51 min | MOSS ended at 40 minutes with the official prompt, while ten other recordings passed. It also has the highest memory peak | No. Both grow with output length |
+| R8007_M8010, 31 min | Closest to the MOSS token cap (29,549 of 32,768), slowest per audio hour, most overlap | No for the cap |
+| ES2004a, 17 min | English control. One run on MP3 input split a speaker | Not tested |
+| ami-a-180, 3 min | A false rejection around silence | It is the short clip |
+| SOU7LLWCvd8, 34 min | Qwen repetition loop | Not tested |
+| phase3-zh-long, 53 min | Qwen and Cohere joins and coverage on long input | No |
+
+The other seven Mandarin meetings did not change the ranking: MOSS had a lower
+cpCER than Paraformer on every one of the eight. They matter when two models are close,
+so they are in the full tier only. If a change touches the order tolerance or the audio
+encoding, run R8009_M8019 as well, outside the medium budget. It adds about 12 minutes
+on MOSS. With our prompt, one start stepped back 0.04 s on the registered MP3 decode
+and 0.14 s on the original WAV. The plan names the prompt, the input file or files and
+the expected outcome. Skip it for an alias or revision that does not accept Mandarin.
+Add a recording to small or medium only if it catches a fault the present ones miss,
+and stay within the budget.
+
+### What each tier cannot show
+
+- **Small:** early stops, token caps, memory growth, loops on long audio, and small accuracy changes.
+- **Medium:** a fault that appears only on some other recording, and an average accuracy change
+  across meetings. Two long recordings cannot represent all speech.
+- **Full:** conditions outside the set, such as heavy noise, other accents or languages.
+
+### Keep the Mac usable
+
+- **Each recording is one unit.** Save its result before the next one starts. A
+  runner must be able to stop after the current recording and later continue
+  without repeating finished ones. The longest MOSS unit takes about 18 minutes.
+- **Quality runs do not need an idle Mac.** Start when available memory covers the
+  saved peak plus 6 GiB, and stop the run-owned process below 6 GiB. In one
+  [English test](../2026-12-28-moss-dots-mandarin-round4.md#coexistence-with-a-local-language-model)
+  a busy local language model made MOSS 1.85 times slower and left the transcript
+  unchanged. Do not judge speed or peak memory from such a run.
+- **Speed and memory claims need an idle Mac.** Ask the owner for a time window and
+  name its length. Behavior under load needs a run only if the change affects
+  memory or deadlines, and then only V5 and R8007_M8010.
+- **Run small at any time.** Tell the owner before medium. Run full overnight,
+  or in pieces when the owner agrees. The rule on port 50700 below still applies.
 
 ## Triggers and axes
 
@@ -37,16 +129,15 @@ keep completed measurements, and record which attempts did not run.
 
 ## Repeats and order
 
-- Run each smoke or standard sample three times per side. Report all results,
-  the median, and the spread. Three repeats help show whether a result is stable.
-- Report `pass@1` (share of attempts that pass) and `pass^k` (all k attempts of
-  a sample pass) per sample and side. Greedy MLX decoding is close to
-  deterministic, so repeats mainly expose warm-up, thermal and memory effects;
-  a single failing repeat still counts against `pass^k`.
-- Run each extended sample once per side to bound elapsed time. A sample of
-  50 minutes or more also gets one repeat if selected for a shorter suite.
-  State the reason in the plan and label single-run timings as observations.
-- Alternate which side runs first. For three repeats use baseline/candidate,
+- Run each recording once. Greedy decoding is close to deterministic, so
+  repeats mostly show warm-up, heat and memory effects. After an unexpected
+  result, stop the tier. That recording may then run once more to find the cause.
+  The first result stands, and both are reported.
+- Run a recording three times per side only to support a speed or memory claim.
+  Report all results, the median, and the spread. Use recordings under 50 minutes
+  for this. Label single-run timings as observations.
+- Report a recording that failed in any attempt as failed.
+- When both sides run, alternate which side runs first. For three repeats use baseline/candidate,
   candidate/baseline, then baseline/candidate. Reverse the starting order for
   the next sample. This also balances order across single-repeat samples.
 
@@ -63,7 +154,7 @@ cannot be ordered, record that. Give `environment` first precedence, followed by
 | `runtime` | The runner or backend failed, such as a crash or an execution error. |
 | `output_contract` | The response violates the expected protocol, such as malformed JSON, missing required fields, or invalid timestamps. |
 | `budget_exhausted` | A deadline, token cap, or run memory ceiling stopped the attempt. Record the configured limit and observed value. |
-| `environment` | The host or test setup invalidated the attempt, such as missing input, model drift, competing load, or unavailable hardware. |
+| `environment` | The host or test setup invalidated the attempt, such as missing input, model drift, load that breaks a speed or memory measurement, or unavailable hardware. |
 | `content_check` | The transcript missed a required semantic check, such as speech lost at the tail, a repetition loop, or an error rate beyond the plan limit. |
 
 Keep unmapped errors visible with the original sanitized error code and stage.
@@ -112,16 +203,25 @@ before execution. Some registry durations are rounded from the source records.
 Keep tuning and held-out recordings separate. An excerpt from a held-out
 recording remains held-out even when it appears in a different suite.
 
-| Suite | Use |
-| --- | --- |
-| Smoke | Short controls for the selected execution surface, from Mandarin single-speaker audio and the English AMI excerpt. |
-| Standard | English multi-speaker AMI meeting for MOSS, Mandarin single-speaker speech, Mandarin speaker handoffs, the [silence false reject](https://github.com/austery/local-asr-service/pull/118), and YouTube [SOU7LLWCvd8](https://www.youtube.com/watch?v=SOU7LLWCvd8), the [Qwen loop case](https://github.com/austery/local-asr-service/issues/99). |
-| Extended | Standard cases plus stride controls, a longer AMI meeting and a private recording over 50 minutes. Use it when long inputs, boundaries, or resource ceilings are part of the decision. |
+The registry lists the small, medium and full recordings of each alias. They
+replace the earlier smoke, standard and extended suites. The hashes of the
+whole Mandarin meetings, the interviews and IS1009a are those of the decoded PCM16 files in the
+[round 3 record](../2026-12-27-dots-moss-paraformer-round3.md#input-fingerprints).
+Record the hash of the uploaded file as well when a run sends MP3. V3 to V5
+have no reference. The ES2004a hash is the original WAV, the English control. The
+ES2004b hash is the decoded MP3 of round 3. Compare results
+across input variants only in a declared encoding test that pins both files, changes only
+the encoding and holds everything else fixed.
 
 Respect the selected model's supported language and duration. Record inapplicable
-rows and why. For example, use a standalone benchmark for an approved MOSS trial
+rows and why. Mandarin MOSS rows need a revision that accepts Mandarin. For an
+English-only MOSS change, V5, R8007_M8010 and R8009_M8018-excerpt do not apply. Keep
+ami-a-180 and ES2004a. At medium, also run ES2004b standalone, because it exceeds the
+30-minute English limit. That run does not test the gateway limit. Use a standalone benchmark for an approved MOSS trial
 outside its HTTP duration limit. Keep its results separate from HTTP results.
-Missing required hard-case results leave the comparison incomplete.
+If a listed recording is not on disk, skip it, name it in the report and state which
+fault was therefore not tested. Any other missing hard-case result leaves the
+comparison incomplete.
 
 ## Baselines and plans
 
@@ -145,7 +245,7 @@ For any inapplicable field, record an explicit reason in the run plan. Owner
 thresholds, including any reused limits, need confirmation before the run.
 Choose a run-specific private evidence directory and set the wall-clock limit.
 Record the operational ceilings under `attempt_limits`, with the commands and
-any 50-minute repeat exception in the run manifest.
+any diagnostic or measurement repeats in the run manifest.
 
 ## Run hygiene
 
@@ -164,6 +264,9 @@ any 50-minute repeat exception in the run manifest.
    transcripts. Set up automatic cleanup when grading finishes or the run
    exits early, including on a handled failure or cancellation. Export the
    sanitized receipt before cleanup.
+   Keep one accepted baseline output per alias and recording, with its raw model
+   output, in the private root. Keep the raw output of a failed recording too.
+   Small and medium runs depend on them.
 
 ## Reference transcripts
 
@@ -189,6 +292,7 @@ Use PASS, REVIEW, FAIL, and BASELINE_INVALID as defined in the
 [A/B procedure](model-ab-evaluation.md#5-save-evidence-and-record-the-decision)
 and the [upstream verdict guide](upstream-ab.md#verdict-and-recorded-inputs).
 Apply the frozen thresholds to individual samples and repeats. Hold the
-decision on missing evidence or an unresolved disagreement. Record the
+decision on an unresolved disagreement or on missing evidence that is still required
+after the documented skips. Record the
 measured trade-offs and the exact conditions of the result. Promotion is a
 separate owner decision.

@@ -79,3 +79,29 @@ def test_form_instructions_and_existing_defaults(schema: dict[str, object]) -> N
         for instruction in instructions:
             assert instruction in description
     assert "DEEPGRAM_API_KEY" not in properties
+
+
+def test_startup_model_instructions(schema: dict[str, object]) -> None:
+    paths = mapping(schema["paths"])
+    operation = mapping(mapping(paths["/v1/audio/transcriptions"])["post"])
+    content = mapping(mapping(operation["requestBody"])["content"])
+    body_ref = mapping(mapping(content["multipart/form-data"])["schema"])["$ref"]
+    assert isinstance(body_ref, str)
+    schemas = mapping(mapping(schema["components"])["schemas"])
+    body = mapping(schemas[body_ref.rsplit("/", 1)[1]])
+    properties = mapping(body["properties"])
+
+    description = operation["description"]
+    model_description = mapping(properties["model"])["description"]
+    assert isinstance(description, str)
+    assert isinstance(model_description, str)
+    assert "`MODEL_ID`" in description
+    assert "`MODEL_ID=qwen3-asr`" in description
+    assert "ENGINE_TYPE=mlx" not in description
+    assert "cannot be the startup model" in description
+    [legacy_note] = [item for item in description.split("\n- ") if "`ENGINE_TYPE`" in item]
+    assert "`FUNASR_MODEL_ID`" in legacy_note
+    assert "`MLX_MODEL_ID`" in legacy_note
+    assert "deprecated fallbacks" in legacy_note
+    assert "`MODEL_ID`" in model_description
+    assert "ENGINE_TYPE" not in model_description

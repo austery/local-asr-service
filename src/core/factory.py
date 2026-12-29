@@ -1,22 +1,11 @@
-"""
-引擎工厂模块。
-根据配置或 ModelSpec 创建对应的 ASR 引擎实例。
-"""
+"""Create ASR engines from model specifications."""
 
 import logging
 
-from src.config import ENGINE_TYPE, get_model_id
 from src.core.base_engine import ASREngine
 from src.core.model_registry import ModelSpec
 
 logger = logging.getLogger(__name__)
-
-
-def create_engine() -> ASREngine:
-    """
-    根据 ENGINE_TYPE 环境变量创建引擎实例（服务启动时调用）。
-    """
-    return _create_by_type(ENGINE_TYPE, get_model_id())
 
 
 def create_engine_for_spec(spec: ModelSpec) -> ASREngine:
