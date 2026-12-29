@@ -100,7 +100,7 @@ Radius is Trunk and Structure is touched.
 | Uncovered tail over 15 s, which is how an early stop shows | 422 |
 | No segment markers, as [upstream issue 61](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/61) reports after near-silence | 422 |
 | A larger step back in time, a bad label, empty text, text and segments that disagree | 422 |
-| Deadline reached | 500. The worker exits and queued jobs fail, as today |
+| Deadline reached | The worker exits. The timed-out request returns 504 without `Retry-After`. Queued requests return 503 with `Retry-After: 5`. |
 
 - **Dense speech.** The densest meeting used 29,465 tokens in 31 minutes and would reach the
   cap at about 34. V5's density would reach it at about 63.
