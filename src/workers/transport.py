@@ -42,7 +42,7 @@ class WorkerTransport(Protocol):
     receive raises queue.Empty while awaiting data or a terminal exit code,
     WorkerAlarmError for SIGALRM, and RuntimeError for other terminal failures.
     Prior complete messages are delivered first. is_alive reports availability
-    for admission, which ends once receive observes a terminal channel failure.
+    for admission, which ends as soon as the reader detects a terminal channel failure.
     """
 
     def start(self) -> None: ...
@@ -91,6 +91,7 @@ class ProcessTransport:
         self._closed = False
         self._received: queue.Queue[object] = queue.Queue()
         self._receive_thread: threading.Thread | None = None
+        self._result_channel_closed = threading.Event()
         self._terminal_failure: tuple[Exception, float] | None = None
 
     def start(self) -> None:
@@ -129,10 +130,11 @@ class ProcessTransport:
             while True:
                 self._received.put(self._results.get())
         except Exception as exc:
+            self._result_channel_closed.set()
             self._received.put(_ReceiveFailure(exc))
 
     def is_alive(self) -> bool:
-        return not self._closed and self._terminal_failure is None and self._process.is_alive()
+        return not self._closed and not self._result_channel_closed.is_set() and self._process.is_alive()
 
     def close(self) -> None:
         if self._closed:

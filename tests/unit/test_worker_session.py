@@ -12,7 +12,7 @@ import pytest
 from src.core.base_engine import ErrorKind, get_error_kind
 from src.services.worker_session import WorkerRemoteError, WorkerSession, WorkerUnavailableError
 from src.workers.model_worker import WorkerJob
-from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig
+from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig, WorkerTransport
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 CONFIG = WorkerConfig("funasr", "test", 0)
@@ -131,8 +131,12 @@ def test_channel_eof_waits_for_exit_status_after_delivering_frames(exit_code: in
         transport.close()
 
 
-@pytest.mark.parametrize("config", [CONFIG, OTHER], ids=["restart", "switch"])
-async def test_replacement_waits_for_alarm_classification(config: WorkerConfig) -> None:
+@pytest.mark.parametrize(
+    ("config", "eof_consumed"),
+    [(CONFIG, True), (OTHER, True), (OTHER, False)],
+    ids=["restart", "switch", "switch-before-eof-consumed"],
+)
+async def test_replacement_waits_for_alarm_classification(config: WorkerConfig, eof_consumed: bool) -> None:
     process = MagicMock(pid=None, exitcode=None)
     process.is_alive.return_value = True
     with patch("src.workers.transport.multiprocessing.Process", return_value=process):
@@ -140,6 +144,20 @@ async def test_replacement_waits_for_alarm_classification(config: WorkerConfig) 
     replacement = FakeTransport(config)
     transports = iter((transport, replacement))
     session = WorkerSession(lambda _: next(transports))
+    frames: queue.Queue[tuple[str, None] | EOFError] = queue.Queue()
+    frames.put(("READY", None))
+    release_reader = asyncio.Event()
+    read_results = session._read_results
+
+    def next_frame() -> object:
+        frame = frames.get(timeout=1)
+        if isinstance(frame, EOFError):
+            raise frame
+        return frame
+
+    async def read_when_released(source: WorkerTransport) -> None:
+        await release_reader.wait()
+        await read_results(source)
 
     async def replace() -> None:
         if config != CONFIG:
@@ -147,13 +165,25 @@ async def test_replacement_waits_for_alarm_classification(config: WorkerConfig) 
         await session.start(config)
 
     try:
-        with patch.object(transport._results, "get", side_effect=[("READY", None), EOFError()]):
+        with (
+            patch.object(transport._results, "get", side_effect=next_frame),
+            patch.object(session, "_read_results", side_effect=read_when_released),
+        ):
             await session.start(CONFIG)
-        running = session.enqueue(WorkerJob("running", "a.wav", {}))
+            running = session.enqueue(WorkerJob("running", "a.wav", {}))
+            frames.put(EOFError())
+            # The transport thread queues EOF while session polling is held back.
+            receiver = transport._receive_thread
+            assert receiver is not None
+            await asyncio.to_thread(receiver.join, 1)
+            assert not receiver.is_alive()
+        if eof_consumed:
+            with pytest.raises(queue.Empty):
+                transport.receive()
+        assert process.exitcode is None
+        assert process.is_alive()
+
         async with asyncio.timeout(1):
-            while session.alive:
-                await asyncio.sleep(0.01)
-            assert process.is_alive()
             replacement_checked = asyncio.Event()
             is_alive = transport.is_alive
 
@@ -165,17 +195,20 @@ async def test_replacement_waits_for_alarm_classification(config: WorkerConfig) 
                 starting = asyncio.create_task(replace())
                 try:
                     await replacement_checked.wait()
-                    assert not replacement.running
-                    assert not running.done()
+                    replacement_started_early = replacement.running
+                    job_finished_early = running.done()
                     process.close.assert_not_called()
                 finally:
                     process.exitcode = -signal.SIGALRM
                     process.is_alive.return_value = False
+                    release_reader.set()
                     await starting
 
             with pytest.raises(WorkerRemoteError) as failure:
                 await running
             assert failure.value.kind is ErrorKind.DEADLINE_EXCEEDED
+            assert not replacement_started_early
+            assert not job_finished_early
         process.close.assert_called_once()
         assert replacement.running
     finally:
