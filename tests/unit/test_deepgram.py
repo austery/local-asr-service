@@ -18,7 +18,7 @@ from src.api.routes import router
 from src.core.model_registry import lookup
 from src.core.remote_port import RemoteTranscript, RemoteTranscriptionError
 from src.services.remote_session import RemoteSession
-from src.services.transcription import TranscriptionService
+from src.services.transcription import QueueFullError, TranscriptionService
 from src.services.worker_session import WorkerSession
 from tests.helpers.worker_transport import WorkerHarness
 
@@ -218,7 +218,7 @@ async def test_shared_capacity_includes_native_startup_and_cloud_waiters() -> No
     cloud = asyncio.create_task(service.submit(upload(), {"language": "en"}, "cloud", lookup(ALIAS)))
     await provider.started.wait()
     assert service.queue_size == 2
-    with pytest.raises(RuntimeError, match="Queue is full"):
+    with pytest.raises(QueueFullError, match="Queue is full"):
         await service.submit(upload(), {"language": "en"}, "overflow", lookup(ALIAS))
     provider.allow_close.set()
     cloud.cancel()
@@ -366,7 +366,7 @@ async def test_serial_cloud_capacity_and_queued_cancel_never_uploads() -> None:
     await asyncio.sleep(0)
     assert service.queue_size == 2
     assert provider.calls == 1
-    with pytest.raises(RuntimeError, match="Queue is full"):
+    with pytest.raises(QueueFullError, match="Queue is full"):
         await service.submit(upload(), {}, "native-overflow")
     second.cancel()
     with pytest.raises(asyncio.CancelledError):

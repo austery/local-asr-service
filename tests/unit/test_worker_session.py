@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.core.base_engine import ErrorKind
 from src.services.worker_session import WorkerRemoteError, WorkerSession, WorkerUnavailableError
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerConfig
@@ -111,7 +112,7 @@ async def test_replacement_stops_old_reader_before_new_handshake() -> None:
 
 @pytest.mark.parametrize("message", [
     ("ERROR", "job", "legacy"),
-    ("ERROR", "job", "ValueError", "typed"),
+    ("ERROR", "job", "invalid_input", "typed"),
     ("RESULT", "job", "success"),
 ])
 async def test_completion_types_and_capacity_release(message: tuple[str, ...]) -> None:
@@ -128,7 +129,7 @@ async def test_completion_types_and_capacity_release(message: tuple[str, ...]) -
             await asyncio.wait_for(future, 1)
         if len(message) == 4:
             assert isinstance(caught.value, WorkerRemoteError)
-            assert caught.value.exc_type_name == "ValueError"
+            assert caught.value.kind is ErrorKind.INVALID_INPUT
     assert session.pending_count == 0
     await session.close()
 

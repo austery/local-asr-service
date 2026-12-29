@@ -248,7 +248,7 @@ looks low.
 | 400 or 415 | Check the model, language, format, nonempty file and MIME type against the [API](api.md). |
 | 403 or 413 | Check browser origin and upload limits. Avoid opening all origins to work around a port mismatch. |
 | 422 | Inspect the detail for missing fields, duration violations or rejected model output. Check for repetitions or missing speech before accepting a retry. |
-| 503 | Check for a full queue or worker transition. During a switch or idle exit respect `Retry-After: 5` when present. Disabled Deepgram also returns 503. |
+| 503 | Respect `Retry-After: 5` for a full queue or requests interrupted by a model switch or idle worker exit. Disabled Deepgram also returns 503. |
 | 500 | Match the request ID with the local log. Check model load, file decoding and memory pressure. Share only a redacted excerpt. |
 
 For a model upgrade, see the [FunASR regression evidence](2026-12-06-funasr-1429-upgrade.md)

@@ -4,6 +4,8 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return `Retry-After: 5` with HTTP 503 when the transcription queue is full.
+
 - Accept `language=zh` on `moss-transcribe-diarize` for one recording of at most
   3,100 seconds, with its own prompt, deadline, output checks and a 1 GiB MLX cache
   limit. English results are unchanged. A long recording can fail with HTTP 422

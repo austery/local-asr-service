@@ -4,7 +4,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.core.base_engine import TranscriptionInputError
 from src.workers.model_worker import WorkerJob, run_worker
+
+
+class DecoderInputError(TranscriptionInputError):
+    pass
 
 
 def _get_result(result_q):
@@ -125,8 +130,14 @@ class TestRunWorker:
         assert result_msg[0] == "RESULT"
         assert result_msg[1] == "abc-123"
 
-    def test_puts_error_on_transcription_failure(self):
-        """Worker puts (ERROR, uid, msg) when transcribe_file raises."""
+    @pytest.mark.parametrize(("error_type", "wire_kind"), [
+        (TranscriptionInputError, "invalid_input"),
+        (DecoderInputError, "invalid_input"),
+        (ValueError, "internal"),
+        (RuntimeError, "internal"),
+    ])
+    def test_puts_error_on_transcription_failure(self, error_type: type[Exception], wire_kind: str) -> None:
+        """Worker puts (ERROR, uid, kind, message) when transcribe_file raises."""
         job_q = multiprocessing.Queue()
         result_q = multiprocessing.Queue()
 
@@ -135,7 +146,7 @@ class TestRunWorker:
         job_q.put(None)
 
         mock_engine = MagicMock()
-        mock_engine.transcribe_file.side_effect = RuntimeError("GPU crash")
+        mock_engine.transcribe_file.side_effect = error_type("GPU crash")
 
         with (
             patch("src.workers.model_worker.create_engine", return_value=mock_engine),
@@ -147,7 +158,8 @@ class TestRunWorker:
         err_msg = _get_result(result_q)
         assert err_msg[0] == "ERROR"
         assert err_msg[1] == "fail-1"
-        assert err_msg[2] == "RuntimeError"
+        assert type(err_msg[2]) is str
+        assert err_msg[2] == wire_kind
         assert "GPU crash" in err_msg[3]
 
     def test_idle_exit_when_timeout_reached(self):
@@ -268,7 +280,7 @@ class TestRunWorker:
         err_msg = _get_result(result_q)
         assert err_msg[0] == "ERROR"
         assert err_msg[1] == "diarize-fail"
-        assert err_msg[2] == "RuntimeError"
+        assert err_msg[2] == "internal"
         assert "diarizer crashed" in err_msg[3]
 
     def test_puts_error_on_unsupported_job_kind(self):
@@ -292,7 +304,7 @@ class TestRunWorker:
         err_msg = _get_result(result_q)
         assert err_msg[0] == "ERROR"
         assert err_msg[1] == "bad-kind"
-        assert err_msg[2] == "ValueError"
+        assert err_msg[2] == "internal"
         assert "Unsupported job_kind" in err_msg[3]
         mock_engine.transcribe_file.assert_not_called()
 
@@ -317,5 +329,5 @@ class TestRunWorker:
         err_msg = _get_result(result_q)
         assert err_msg[0] == "ERROR"
         assert err_msg[1] == "missing-alias"
-        assert err_msg[2] == "ValueError"
+        assert err_msg[2] == "internal"
         assert "requested_diarizer_alias" in err_msg[3]
