@@ -101,7 +101,8 @@ Startup configuration rejects both MOSS identifiers.
   duration probe fails, the request returns HTTP 400. Both checks run before
   worker startup or enqueue. The service sends the whole recording.
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
-  and its pending jobs fail.
+  and the timed-out request returns HTTP 504 without `Retry-After`. Queued
+  requests return HTTP 503 with `Retry-After: 5`.
 - **Long recordings can fail.** MOSS sometimes ends early or repeats itself until
   the token budget is gone. In each of two acceptance rounds one of eleven
   Mandarin recordings failed this way with HTTP 422. No partial transcript is
@@ -110,7 +111,7 @@ Startup configuration rejects both MOSS identifiers.
   up to 18 minutes. Do not run recordings of that length while another large
   model is loaded on a 64 GiB Mac. The one test beside a 22 GiB language model
   was stopped when less than 6 GiB was available.
-- After a Mandarin 422 or 500, resubmit to `paraformer` once no other local job is in
+- After a Mandarin 422, 500 or 504, resubmit to `paraformer` once no other local job is in
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text and SRT also carry the speaker labels. Detectable incomplete output,
@@ -178,9 +179,9 @@ The project registers models by runtime contract, not by vendor name.
 - The service should wrap proven upstream runtime capabilities rather than
   reimplementing model internals.
 - A local model switch fails pending requests before the new worker admits jobs.
-  A full queue, a model switch, or an idle worker exit can return HTTP 503 with
-  `Retry-After: 5` (seconds). Worker crashes, startup failures, and unexpected
-  inference errors continue to return HTTP 500.
+  A full queue, a model switch, an idle worker exit, or a MOSS alarm that
+  interrupts queued jobs can return HTTP 503 with `Retry-After: 5` (seconds).
+  Other worker crashes, startup failures, and unexpected inference errors return HTTP 500.
 
 ---
 
