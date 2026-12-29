@@ -146,6 +146,13 @@ def test_preflight_rejects_a_format_outside_the_internal_set(format_name: str) -
     assert caught.value.status_code == 400
 
 
+async def test_service_passes_the_format_to_preflight_before_any_upload() -> None:
+    service = service_with_http(lambda r: pytest.fail("network must not run"))
+    with pytest.raises(RemoteTranscriptionError, match="Deepgram supports json, txt/text, srt, and vtt"):
+        await service.submit(upload(), {"language": "en", "output_format": "yaml"}, model_spec=lookup(ALIAS))
+    assert service.queue_size == 0
+
+
 @pytest.mark.parametrize("format_name", ["json", "txt", "srt", "vtt"])
 def test_preflight_accepts_every_internal_format(format_name: str) -> None:
     RemoteSession().preflight("x.wav", 10, {"language": "en", "output_format": format_name})
