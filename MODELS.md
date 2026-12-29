@@ -91,7 +91,7 @@ Startup configuration rejects both MOSS identifiers.
 | | `en` | `zh` |
 | --- | --- | --- |
 | Longest recording | 1,800 s | 3,100 s |
-| Prompt | [Long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md) | Official upstream default |
+| Prompt | [Long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md) | [Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop), not the upstream default |
 | OS alarm in the worker | 900 s | Audio length, at least 900 s |
 | MLX cache limit during the job | None | 1 GiB |
 | A start earlier than a previous one | Rejected | Sorted up to 0.5 s, else rejected |
@@ -102,8 +102,12 @@ Startup configuration rejects both MOSS identifiers.
   worker startup or enqueue. The service sends the whole recording.
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and its pending jobs fail.
-- The longest Mandarin test, 51 minutes, peaked at 10.54 GiB and took about 16
-  minutes. Acceptance through the live gateway is still open.
+- MOSS can end long recordings early by itself, a known upstream defect. With the
+  upstream default prompt it stopped a 51-minute recording at 40 minutes. The
+  prompt used here finished it, but one recording is no guarantee. A stop that
+  leaves a long uncovered tail or broken segments returns HTTP 422.
+- That recording is the longest Mandarin test. Over HTTP it peaked at 11.84 GiB
+  and took about 18 minutes. Acceptance is still open.
 - After a Mandarin 422, resubmit to `paraformer` once no other local job is in
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.

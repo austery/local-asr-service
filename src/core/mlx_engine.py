@@ -61,11 +61,12 @@ _MOSS_ENGLISH_PROMPT = (
     "segment with the ending timestamp to clearly mark the segment range. "
     "All segment text must remain in the original English."
 )
-# DEFAULT_PROMPT of github.com/OpenMOSS/MOSS-Transcribe-Diarize at 79c675f, copied exactly.
+# The round 4 prompt, copied exactly. With the upstream default prompt the model ended a
+# 51-minute recording at 40 minutes; with this one it finished (SPEC-019, section 3).
 _MOSS_MANDARIN_PROMPT = (
-    "请将音频转写为文本，每一段需以起始时间戳和说话人编号"
-    "（[S01]、[S02]、[S03]…）开头，正文为对应的语音内容，"
-    "并在段末标注结束时间戳，以清晰标明该段语音范围。"
+    "音频中的语言是普通话。请用简体中文逐字转写原始语音，保留原话，不要翻译、改写或总结。"
+    "请将音频转写为文本。每个片段以开始时间戳和说话人标签（[S01]、[S02]、[S03]……）开头，写出对应的说话内容，"
+    "并在片段末尾加上结束时间戳，以清楚标明片段范围。"
 )
 _MOSS_PROMPTS = {"en": _MOSS_ENGLISH_PROMPT, "zh": _MOSS_MANDARIN_PROMPT}
 

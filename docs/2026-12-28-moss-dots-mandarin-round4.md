@@ -113,11 +113,12 @@ for MOSS on MLX.
 
 ### Output length
 
-An open upstream issue describes MOSS ending by itself near 16,384 output tokens on
+An open [upstream issue](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/26) describes MOSS ending by itself near 16,384 output tokens on
 long recordings. Our 20 earlier runs did not show it. Eleven passed that count, and
 every run ended with the end token. The largest uncovered tail was 33 s, on IS1009a,
-without reference speech in it. We do not know why our runs differ. The weight file is
-the same as upstream's current one.
+without reference speech in it. The weight file is the same as upstream's current one. All 20
+used our own prompts. A later run with the official one did stop early, see
+[below](#prompt-and-early-stop).
 
 ### Official prompt
 
@@ -134,8 +135,38 @@ Pooled over the two meetings, cpCER was 12.73% with the official prompt and 12.6
 ours. On V3 the texts differ by 0.2%. The rule fixed beforehand was to use the official
 prompt unless it was more than 1.0 point worse, found a wrong number of people where ours
 was right, or returned output that no relaxation covers. None applied, so the proposal
-uses it. All MOSS
-Mandarin scores elsewhere in this report come from our prompt.
+first used it. **That recommendation was wrong.** The three recordings were at most 36 minutes
+long, and the longest one, V5, was not among them. All MOSS Mandarin scores elsewhere in this
+report come from our prompt.
+
+### Prompt and early stop
+
+The first HTTP acceptance run, on the evening of the same day, used the official prompt. V5
+ended early and was rejected. One control changed only the prompt: same MP3, same gateway code.
+
+| V5, 3,069 s | Output tokens | Covered until | Request time | Result |
+| --- | ---: | ---: | ---: | --- |
+| Official prompt | 16,385 | 2,391 s | 587 s | 422, unparsed text |
+| Our prompt | 26,338 | 3,068 s | 1,066 s | 200 |
+
+The budget was 32,768 tokens, and the generator has no other exit than the budget and an end
+token, so the model ended V5 by itself. There is no fixed cap at 16,384. Seven other runs with
+the official prompt went past it and finished:
+
+| Recording | Tokens, official | Tokens, ours | Covered until, official | Duration |
+| --- | ---: | ---: | ---: | ---: |
+| R8009_M8018 | 16,869 | 16,904 | 1,651.7 s | 1,654.7 s |
+| R8001_M8004 | 16,917 | 16,716 | 1,572.9 s | 1,573.9 s |
+| R8009_M8019 | 17,208 | 16,300 | 1,965.4 s | 1,974.0 s |
+| R8008_M8013 | 17,545 | 17,363 | 2,235.7 s | 2,239.5 s |
+| R8003_M8001 | 19,565 | 19,516 | 2,067.9 s | 2,068.0 s |
+| R8007_M8011 | 20,134 | 20,778 | 1,859.0 s | 1,861.6 s |
+| R8007_M8010 | 29,549 | 29,465 | 1,853.9 s | 1,856.4 s |
+
+Over all eight meetings the mean cpCER is 14.78% with the official prompt and 14.81% with ours,
+so accuracy gives no reason to prefer either. **The proposal now uses our prompt.** One recording
+shows the effect, each prompt ran on it once through the gateway, and the model defect stays. The
+raw text of the stopped run was not kept, so what stands at its end is unknown.
 
 ## Lossless input
 
@@ -244,7 +275,8 @@ here is an error rate.
   engine supplies it, the third recovers at least 70% of its characters and this one under
   half. The search covers at least 12 s on either side, and more where dots returned long
   segments. dots lacked three pieces, all in V5, at 7:52, 9:28 and 9:36.
-  MOSS and Paraformer lacked none.
+  MOSS and Paraformer lacked none. The MP3 input caused this, see
+  [below](#dots-on-v5-from-the-original-track).
 - **Blind listening.** The owner heard eight 24 s clips and preferred Paraformer on
   five, dots on one, and called two ties. The clips were chosen for the largest
   disagreement between dots and Paraformer, so they do not represent the recordings.
@@ -264,7 +296,7 @@ hidden engine names. The column order changed for each interview.
 | --- | --- | --- |
 | V3, three hosts, informal | MOSS, dots, Paraformer | Paraformer had many wrong words. dots found a fourth person |
 | V4, professional | no essential difference | The few speaker errors were Paraformer's |
-| V5, many interjections | MOSS, Paraformer, dots | dots dropped speech. Paraformer had many wrong words |
+| V5, many interjections | MOSS, Paraformer, dots | dots dropped speech (from the MP3). Paraformer had many wrong words |
 
 The remarks that could be checked against the outputs held. On V3 dots had four speaker
 labels and the others three. MOSS wrote the product name Opus correctly all five times,
@@ -273,6 +305,23 @@ wrote TikTok correctly on V3.
 
 This is one listener, and V5 was sampled, not heard in full. Segment length can hint at the
 engine. No reference exists, so no error rate follows.
+
+### dots on V5 from the original track
+
+dots then read V5 decoded from the original YouTube track (Opus, 48 kHz stereo, about
+108 kbit/s for the file) instead of the 64 kbit/s MP3. The 8 s check used the same MOSS and
+Paraformer results as before.
+
+| Input, dots `12b82bf7` | Pieces lacking | Characters from 7:50 to 8:03 (MOSS: 68) |
+| --- | --- | ---: |
+| MP3, 64 kbit/s | 7:52, 9:28, 9:36 | 10 |
+| Original Opus track | none | 69 |
+
+The MP3 run equals the round 3 result from the older binary, so the binary is not the reason.
+**On V5 the dropped speech was an input effect, not a general weakness of dots on interviews.**
+Every engine in the interview comparison read the MP3, and MOSS and Paraformer kept these
+passages from it. The listening order above therefore holds for MP3 input only. V3, V4 and the
+other engines have not been compared on the original tracks. Each input ran once in this check.
 
 ## Deviations
 
@@ -292,7 +341,8 @@ engine. No reference exists, so no error rate follows.
 
 - Seven meetings decide rule 1. AliMeeting contributed to upstream speaker tuning
   of dots, and five of the meetings were used in earlier rounds.
-- Most MOSS Mandarin runs used our own prompt, not the official one.
+- The scored MOSS Mandarin runs used our own prompt, not the official one.
+- The interview comparison used MP3 input for every engine.
 - The longest scored recording is 37.3 minutes. dots also finished a 51-minute
   interview in round 3, without a reference.
 - dots segments can be long. The median was 21.3 s and the longest 146 s on V4.
@@ -300,7 +350,7 @@ engine. No reference exists, so no error rate follows.
   character, so dots looked fragmented. Remarks made on it are void. The listening result
   above comes from the corrected page.
 - Meetings have references and interviews do not.
-- HTTP acceptance has not been done.
+- HTTP acceptance is not complete. The first part failed on V5 with the official prompt.
 
 ## Fingerprints
 

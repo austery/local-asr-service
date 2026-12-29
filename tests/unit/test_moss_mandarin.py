@@ -23,9 +23,10 @@ from src.workers import model_worker
 
 GIB = 1 << 30
 DEFAULT_LIMIT = 48 * GIB
-OFFICIAL_PROMPT = (
-    "请将音频转写为文本，每一段需以起始时间戳和说话人编号（[S01]、[S02]、[S03]…）开头，"
-    "正文为对应的语音内容，并在段末标注结束时间戳，以清晰标明该段语音范围。"
+MANDARIN_PROMPT = (
+    "音频中的语言是普通话。请用简体中文逐字转写原始语音，保留原话，不要翻译、改写或总结。"
+    "请将音频转写为文本。每个片段以开始时间戳和说话人标签（[S01]、[S02]、[S03]……）开头，写出对应的说话内容，"
+    "并在片段末尾加上结束时间戳，以清楚标明片段范围。"
 )
 Turn = tuple[float, float, str, str]
 
@@ -94,13 +95,13 @@ def _run(runtime: Runtime, language: str = "zh") -> dict[str, object]:
 
 
 @pytest.mark.parametrize("language", ["zh", "zh-CN", "zh_cn", "cn", "Chinese", " ZH "])
-def test_mandarin_aliases_use_the_official_prompt(runtime: Runtime, language: str) -> None:
+def test_mandarin_aliases_use_the_round_4_prompt(runtime: Runtime, language: str) -> None:
     assert _run(runtime, language)["language"] == "zh"
     call = dict(runtime.generate.call_args.kwargs)
     assert Path(call.pop("output_path")).name == "transcript"
     assert call == {
         "model": runtime.engine.model, "audio": "recording.wav", "format": "json", "verbose": False,
-        "prompt": OFFICIAL_PROMPT, "max_tokens": 32768, "temperature": 0.0, "prefill_step_size": 4096,
+        "prompt": MANDARIN_PROMPT, "max_tokens": 32768, "temperature": 0.0, "prefill_step_size": 4096,
     }
 
 

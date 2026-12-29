@@ -1,7 +1,7 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Approved 2026-12-28. Live acceptance is open
+status: Approved 2026-12-28. Acceptance part 1 failed on V5 and must be repeated
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
@@ -35,7 +35,7 @@ One policy per language replaces the fixed English values. Anything not listed i
 | Item | `en`, unchanged | `zh`, new |
 | --- | --- | --- |
 | Accepted `language` | `en`, `en-us`, `en_us`, `eng`, `english` | `zh`, `zh-cn`, `zh_cn`, `cn`, `chinese` |
-| Prompt | Fixed English prompt | Official upstream default (section 3) |
+| Prompt | Fixed English prompt | Our round 4 prompt (section 3) |
 | Duration limit | 1,800 s | 3,100 s |
 | Inference deadline | 900 s | 60 min per audio hour, at least 900 s |
 | MLX cache limit | None | 1 GiB during the job |
@@ -53,10 +53,11 @@ Radius is Trunk and Structure is touched.
 
 ## 3. Design
 
-- **Prompt.** `DEFAULT_PROMPT` from the
-  [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py)
-  at `79c675f`, copied exactly and covered by a test. It scored 12.73% against 12.62% for our
-  own prompt on two meetings.
+- **Prompt.** Our own Mandarin prompt from round 4, copied exactly and covered by a test. The
+  first version of this change used `DEFAULT_PROMPT` from the
+  [official repository](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/blob/79c675f/moss_transcribe_diarize/inference_utils.py).
+  With it the model ended V5 early (section 4). Over the eight meetings the mean cpCER is the same
+  within 0.04 points: 14.78% with the official prompt and 14.81% with ours.
 - **Cache limit.** The engine calls `mx.set_cache_limit` before a `zh` job, and in `finally`
   clears the cache and restores the previous value. The experiment set the limit before the
   model loaded, so acceptance must confirm the same peak when it is set later. This is a public
@@ -64,6 +65,7 @@ Radius is Trunk and Structure is touched.
   output and 9.2% more time.
 - **Memory.** Five limited runs fit 5.06 GiB plus 0.082 GiB per 1,000 tokens. A 3,100 s
   recording that also reaches the output cap would need about 11.1 GiB. That is an estimate.
+  V5 later peaked at 11.84 GiB over HTTP, with the gateway process included.
   A 16 GB Mac would have little room left, and this proposal does not claim to support one.
 - **Duration limit.** 3,100 s covers the longest recording tested, V5 at 3,069 s. The longest
   one with a human reference is 2,240 s. A 45-minute limit would exclude V4 and V5, the
@@ -101,8 +103,16 @@ Radius is Trunk and Structure is touched.
 
 - **Dense speech.** The densest meeting used 29,465 tokens in 31 minutes and would reach the
   cap at about 34. V5's density would reach it at about 63.
-- **Early stop.** Upstream users report MOSS ending near 16,384 tokens on long recordings. None
-  of our runs did, and we cannot explain the difference. Each job logs output tokens, whether
+- **Early stop.** Upstream users report MOSS ending near 16,384 tokens on long recordings
+  ([issue 26](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/26)), and a maintainer
+  announced a fix for the next version. With the official prompt V5 ended after 16,385 tokens at
+  2,391 of 3,069 s, and the gateway returned 422. The same MP3 through the same gateway code with
+  only our prompt gave 26,338 tokens and covered 3,068 s. This is not a fixed cap: seven other
+  runs with the official prompt passed 16,384 tokens
+  ([counts](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)).
+- **What the prompt does not solve.** One recording shows its effect. The model defect stays, so
+  another recording can still end early. The explicit 422 and the resubmission to `paraformer`
+  remain necessary. Each job logs output tokens, whether
   the cap was reached, the covered end and the duration, without text.
 - **What is not caught.** A stop with up to 15 s of speech left passes, and so does speech missed
   in the middle. Valid output does not prove completeness.
@@ -170,7 +180,7 @@ This takes about five hours of machine time by estimate.
 
 1. All eleven return 200 in both states. A 422 or 500 on any of them blocks acceptance.
 2. Text, times and speakers are the same in both states. R8009_M8019, R8007_M8011 and V3 also equal
-   the saved official-prompt output after the same sort.
+   the saved round 4 output, made with the same prompt, after the same sort.
 3. On each meeting cpCER is lower than Paraformer's saved score.
 4. Peak process tree is at most 14 GiB, available memory stays above 6 GiB, every job ends inside
    its deadline, and memory returns after idle exit.
@@ -179,6 +189,13 @@ This takes about five hours of machine time by estimate.
 6. A Mandarin 422 and its resubmission, first alone, then with an English job pending. The second
    case must show that the caller waits.
 7. The owner reviews one new interview.
+
+**Part 1, 2026-12-28, Splash not running, commit `3986b31` with the official prompt: failed.**
+Ten of the eleven recordings returned 200. V5 returned 422 because the model ended early. On the
+eight meetings cpCER was below Paraformer's. The three saved outputs and the English one were
+equal. Peaks were at most 10.49 GiB, available memory never fell below 22.6 GiB, all jobs met
+their deadline, and all nine failure checks passed. The prompt has changed since, so all Mandarin
+recordings must run again. The English result still holds, because nothing in its path changed.
 
 **Rollback**
 
