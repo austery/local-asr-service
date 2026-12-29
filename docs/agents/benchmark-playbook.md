@@ -60,18 +60,31 @@ would replace.
 | --- | --- | --- |
 | V5, 51 min | MOSS ended at 40 minutes with the official prompt, while ten other recordings passed. It also has the highest memory peak | No. Both grow with output length |
 | R8007_M8010, 31 min | Closest to the MOSS token cap (29,549 of 32,768), slowest per audio hour, most overlap | No for the cap |
+| R8003_M8001, 34 min | MOSS looped on one character from 18:16 to the token cap and returned 422, twice, with our prompt and the uploaded MP3. Conditional, see below | Not tested |
 | ES2004a, 17 min | English control. One run on MP3 input split a speaker | Not tested |
 | ami-a-180, 3 min | A false rejection around silence | It is the short clip |
 | SOU7LLWCvd8, 34 min | Qwen repetition loop | Not tested |
 | phase3-zh-long, 53 min | Qwen and Cohere joins and coverage on long input | No |
 
-The other seven Mandarin meetings did not change the ranking: MOSS had a lower
+In round 4 the other seven Mandarin meetings did not change the ranking: MOSS had a lower
 cpCER than Paraformer on every one of the eight. They matter when two models are close,
-so they are in the full tier only. If a change touches the order tolerance or the audio
-encoding, run R8009_M8019 as well, outside the medium budget. It adds about 12 minutes
-on MOSS. With our prompt, one start stepped back 0.04 s on the registered MP3 decode
-and 0.14 s on the original WAV. The plan names the prompt, the input file or files and
-the expected outcome. Skip it for an alias or revision that does not accept Mandarin.
+so they are in the full tier only.
+
+**Two of them run on condition,** outside the medium budget. The plan names the prompt,
+the input file or files and the expected outcome. Skip them for an alias or revision
+that does not accept Mandarin.
+
+- **R8003_M8001, for a change to the MOSS prompt or to audio decoding.** Upload the MP3
+  over HTTP, because the registered PCM file
+  [finished without the loop](../2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop).
+  Accept a complete transcript or an explicit 422. A 200 with a loop or missing speech
+  fails. It takes about 9 minutes, or 17 if it loops. The official prompt failed on V5
+  and finished here, and ours did the reverse, so a new prompt can move the failure to
+  yet another recording.
+- **R8009_M8019, for a change to the order tolerance or the audio encoding.** It adds
+  about 12 minutes on MOSS. With our prompt, one start stepped back 0.04 s on the
+  registered MP3 decode and 0.14 s on the original WAV.
+
 Add a recording to small or medium only if it catches a fault the present ones miss,
 and stay within the budget.
 
@@ -79,7 +92,8 @@ and stay within the budget.
 
 - **Small:** early stops, token caps, memory growth, loops on long audio, and small accuracy changes.
 - **Medium:** a fault that appears only on some other recording, and an average accuracy change
-  across meetings. Two long recordings cannot represent all speech.
+  across meetings. Two long recordings cannot represent all speech. The R8003_M8001 loop
+  was such a fault.
 - **Full:** conditions outside the set, such as heavy noise, other accents or languages.
 
 ### Keep the Mac usable
@@ -91,10 +105,12 @@ and stay within the budget.
   saved peak plus 6 GiB, and stop the run-owned process below 6 GiB. In one
   [English test](../2026-12-28-moss-dots-mandarin-round4.md#coexistence-with-a-local-language-model)
   a busy local language model made MOSS 1.85 times slower and left the transcript
-  unchanged. Do not judge speed or peak memory from such a run.
+  unchanged. Do not judge speed or peak memory from such a run. Run V5 on MOSS only
+  when no local language model is loaded: beside a busy one it
+  [fell below 6 GiB](../SPEC-019-MOSS-Mandarin-Multi-Speaker.md#6-verification) and was stopped.
 - **Speed and memory claims need an idle Mac.** Ask the owner for a time window and
   name its length. Behavior under load needs a run only if the change affects
-  memory or deadlines, and then only V5 and R8007_M8010.
+  memory or deadlines, and then only R8007_M8010.
 - **Run small at any time.** Tell the owner before medium. Run full overnight,
   or in pieces when the owner agrees. The rule on port 50700 below still applies.
 
