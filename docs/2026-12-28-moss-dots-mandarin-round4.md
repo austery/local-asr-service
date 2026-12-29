@@ -146,7 +146,7 @@ ended early and was rejected. One control changed only the prompt: same MP3, sam
 
 | V5, 3,069 s | Output tokens | Covered until | Request time | Result |
 | --- | ---: | ---: | ---: | --- |
-| Official prompt | 16,385 | 2,391 s | 587 s | 422, unparsed text |
+| Official prompt | 16,385 | 2,391 s | 587 s | 422, incomplete or unparsed text |
 | Our prompt | 26,338 | 3,068 s | 1,066 s | 200 |
 
 The 422 body named incomplete or unparsed text. The end token itself was not logged. The budget
