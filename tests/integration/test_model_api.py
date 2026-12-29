@@ -620,7 +620,7 @@ _ACCEPTED_FORMATS = "json, verbose_json, text, txt, srt, vtt"
 
 
 def _post_format(
-    data: dict[str, str], *, model: str = "paraformer", content_type: str = "audio/wav",
+    data: dict[str, str], *, model: str = "paraformer", content_type: str = "audio/wav", content: bytes = b"x",
 ) -> tuple[Response, AsyncMock]:
     """Send one request to a service that would accept any format it receives."""
     service = _make_mock_service(EngineCapabilities(timestamp=True), None)
@@ -628,7 +628,7 @@ def _post_format(
     service.submit = submit
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post(
-            "/v1/audio/transcriptions", files={"file": ("a.wav", b"x", content_type)},
+            "/v1/audio/transcriptions", files={"file": ("a.wav", content, content_type)},
             data={"model": model, "language": "en", **data},
         )
     return response, submit
@@ -673,6 +673,15 @@ def test_unknown_response_format_is_not_replaced_by_output_format() -> None:
     response, submit = _post_format({"response_format": "yaml", "output_format": "json"})
     submit.assert_not_called()
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(("content", "limit_mb", "status"), [(b"", 200, 400), (b"x", 0, 413)])
+def test_file_size_errors_precede_format_errors(content: bytes, limit_mb: int, status: int) -> None:
+    with patch("src.api.routes.MAX_UPLOAD_SIZE_MB", limit_mb):
+        response, submit = _post_format({"response_format": "yaml"}, content=content)
+    submit.assert_not_called()
+    assert response.status_code == status
+    assert "output format" not in response.json()["detail"]
 
 
 def test_long_unknown_format_is_truncated_in_the_error() -> None:

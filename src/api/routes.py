@@ -277,6 +277,7 @@ async def create_transcription(
     - **srt**: SRT subtitles as plain text.
     - **vtt**: WebVTT subtitles.
     Any other value returns 400 for every model. Values are case-sensitive.
+    An empty value counts as omitted.
     SRT and VTT need a model with timestamps; models without them return 400.
     """
     request_id = getattr(request.state, "request_id", "unknown")

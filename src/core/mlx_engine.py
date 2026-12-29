@@ -180,10 +180,12 @@ def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
 
 
 def _mlx_output_format(options: dict[str, object]) -> OutputFormat:
-    """Read the format from any accepted option name. An omitted format means txt."""
-    return parse_output_format(
-        options.get("output_format") or options.get("format") or options.get("response_format") or "txt"
-    )
+    """Read the first format that is set. None or an empty string counts as omitted, which means txt."""
+    for name in ("output_format", "format", "response_format"):
+        value = options.get(name)
+        if value is not None and value != "":
+            return parse_output_format(value)
+    return "txt"
 
 
 def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[float, float, str] | None:
