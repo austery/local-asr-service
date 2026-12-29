@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from src.services.execution import ExecutionResult
+from src.services.transcription import QueueFullError
 
 
 class TestFileSizeLimit:
@@ -266,9 +267,7 @@ class TestErrorMessageSanitization:
         request.state.request_id = "test-request-id"
 
         # Mock service 抛出队列满错误
-        request.app.state.service.submit = AsyncMock(
-            side_effect=RuntimeError("Service busy: Queue is full.")
-        )
+        request.app.state.service.submit = AsyncMock(side_effect=QueueFullError())
 
         # Execute
         with pytest.raises(HTTPException) as exc_info:
@@ -284,6 +283,7 @@ class TestErrorMessageSanitization:
         # 验证：503 状态码与明确的队列满消息
         assert exc_info.value.status_code == 503
         assert "Queue Full" in exc_info.value.detail
+        assert exc_info.value.headers == {"Retry-After": "5"}
 
 
 class TestRequestIDGeneration:

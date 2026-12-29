@@ -290,7 +290,7 @@ def test_mandarin_job_without_a_valid_duration_fails(duration: object) -> None:
     with patch.object(model_worker, "create_engine", return_value=engine), pytest.raises(SystemExit):
         model_worker._run_worker(jobs, results, "mlx", MOSS_MODEL_ID, 0)  # type: ignore[arg-type]
     assert results.get_nowait() == ("READY", None)
-    assert results.get_nowait()[:3] == ("ERROR", "job", "ValueError")
+    assert results.get_nowait()[:3] == ("ERROR", "job", "internal")
     engine.transcribe_file.assert_not_called()
 
 

@@ -6,6 +6,7 @@ from io import BytesIO
 import pytest
 from fastapi import UploadFile
 
+from src.services.transcription import QueueFullError
 from tests.helpers.worker_transport import WorkerHarness
 
 
@@ -21,7 +22,7 @@ async def test_queue_backpressure() -> None:
     jobs = [await transport.next_job() for _ in tasks]
     try:
         assert service.queue_size == 5
-        with pytest.raises(RuntimeError, match="Queue is full"):
+        with pytest.raises(QueueFullError, match="Queue is full"):
             await service.submit(upload(), {}, "overflow")
         for job in jobs:
             transport.messages.put(("RESULT", job.uid, job.uid))

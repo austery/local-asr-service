@@ -6,8 +6,9 @@ ASR 引擎抽象接口定义。
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 from html import escape
-from typing import Protocol, TypeGuard, runtime_checkable
+from typing import ClassVar, Protocol, TypeGuard, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -25,16 +26,36 @@ class EngineCapabilities:
     language_detect: bool = False
 
 
+class ErrorKind(StrEnum):
+    INVALID_INPUT = "invalid_input"
+    UNSUPPORTED_DURATION = "unsupported_duration"
+    INVALID_OUTPUT = "invalid_output"
+    QUEUE_FULL = "queue_full"
+    WORKER_UNAVAILABLE = "worker_unavailable"
+    INTERNAL = "internal"
+
+
 class TranscriptionInputError(ValueError):
     """Input falls outside an engine's supported operating scope."""
+
+    kind: ClassVar[ErrorKind] = ErrorKind.INVALID_INPUT
 
 
 class TranscriptionDurationError(TranscriptionInputError):
     """A recording's duration falls outside an engine's supported range."""
 
+    kind = ErrorKind.UNSUPPORTED_DURATION
+
 
 class TranscriptionOutputError(ValueError):
     """Upstream output fails the public transcription contract."""
+
+    kind: ClassVar[ErrorKind] = ErrorKind.INVALID_OUTPUT
+
+
+def get_error_kind(exc: Exception) -> ErrorKind:
+    kind: object = getattr(exc, "kind", None)
+    return kind if isinstance(kind, ErrorKind) else ErrorKind.INTERNAL
 
 
 def is_builtin_number(value: object) -> TypeGuard[int | float]:
