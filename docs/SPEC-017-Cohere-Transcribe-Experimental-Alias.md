@@ -146,7 +146,8 @@ gateway path (not raw mlx-audio), the medium recordings for this alias in the
 - Near-field Mandarin with a human reference. Proposed public set: FLEURS
   `cmn_hans_cn` test (CC BY 4.0, small). Optional: one private clip of Lei's
   typical content with a hand-corrected reference.
-- SOU7LLWCvd8 (Qwen loop case #99), once the audio is on disk.
+- SOU7LLWCvd8 (Qwen loop case #99). This medium recording may wait until the audio
+  is on disk.
 - One natural Chinese–English code-switching clip.
 - A second English meeting (ES2004b).
 - Subtitle listening: 5 clips per language, each starting 5 s early.

@@ -15,7 +15,7 @@ and repeats. They do not replace the HTTP request or isolated run that
 The [upstream A/B tool](upstream-ab.md) keeps its own rules: approval, a stopped
 service, and a fresh run of both sides.
 
-| Tier | Use it for | Budget per alias | MOSS, measured |
+| Tier | Use it for | Budget per alias | MOSS, from measured recordings |
 | --- | --- | ---: | ---: |
 | None | Changes that cannot alter the audio, prompt, options, weights, runtime or worker job. A change to output parsing or validation may replay saved raw output if that covers all changed behavior. Send one HTTP request too if the response or status can change | 0 | 0 |
 | Small | Engine, worker or gateway code that should leave the output identical | 10 min | about 5 min |
@@ -37,19 +37,20 @@ checks and the frozen limits below, including memory where the change affects it
 1. Run the recordings most likely to fail first. A failure that the saved baseline
    does not have ends the run.
 2. Compare each output with the saved baseline. If text, times and speakers are
-   all identical, the tier passes and needs no scoring or listening.
+   all identical, the tier passes. It needs no scoring or listening unless the plan requires it.
 3. If a small run differs, go to medium. If a medium run differs, score the
    recordings that have a reference and listen to the changed ranges in the others.
-   Unless the plan froze a stricter limit, accept up to 1.0 point more cpCER, cpWER, CER or WER on each recording, with no
-   new failure, lost speech or wrong speaker count. Beyond that, reject the change
+   Unless the plan froze a stricter limit, accept up to 1.0 point more cpCER, cpWER,
+   CER or WER on each recording, with no new failure, lost speech or wrong speaker count. Beyond that, reject the change
    or run the full tier.
 4. A full run starts with the medium recordings. If the candidate fails there, skip the rest.
 
 **Do not rerun the baseline** while its weights, packages, prompt, options, audio
-preparation, chunking, limits, execution path and input hashes match the saved
-ones. A new source commit alone does not count as a difference if its diff
+preparation, chunking, limits, execution path, backend, hardware and input hashes
+match the saved ones. A new source commit alone does not count as a difference if its diff
 touches none of these. If one differs, rerun the baseline only on
-the recordings needed. Compare a new model with the saved output of the model it
+the recordings needed. If the reference or grader changed, rescore the saved output
+instead of rerunning. Compare a new model with the saved output of the model it
 would replace.
 
 ### What each hard case is for
@@ -66,8 +67,9 @@ would replace.
 The other seven Mandarin meetings did not change the ranking: MOSS had a lower
 cpCER than Paraformer on every one of the eight. They matter when two models are close,
 so they are in the full tier only. If a change touches the order tolerance or the audio
-encoding, add R8009_M8019, which had a start 0.14 s before the previous one. Add a recording to small or medium
-only if it catches a fault the present ones miss, and stay within the budget.
+encoding, run R8009_M8019 as well, outside the medium budget. It adds about 12 minutes
+on MOSS. With our prompt, one start stepped back 0.04 s on the registered MP3 decode
+and 0.14 s on the original WAV. Add a recording to small or medium only if it catches a fault the present ones miss, and stay within the budget.
 
 ### What each tier cannot show
 
@@ -203,14 +205,19 @@ whole Mandarin meetings, the interviews and IS1009a are those of the decoded PCM
 [round 3 record](../2026-12-27-dots-moss-paraformer-round3.md#input-fingerprints).
 Record the hash of the uploaded file as well when a run sends MP3. V3 to V5
 have no reference. The ES2004a hash is the original WAV, the English control. The
-ES2004b hash is the decoded MP3 of round 3. Never compare results across input variants.
+ES2004b hash is the decoded MP3 of round 3. Compare results
+across input variants only in a declared encoding test that pins both files and holds
+everything else fixed.
 
 Respect the selected model's supported language and duration. Record inapplicable
 rows and why. Mandarin MOSS rows need a revision that accepts Mandarin. For an
-English-only MOSS change, replace V5 and R8007_M8010 with a standalone run of
-ES2004b, which exceeds the 30-minute English limit. For example, use a standalone benchmark for an approved MOSS trial
+English-only MOSS change, V5, R8007_M8010 and R8009_M8018-excerpt do not apply. Run
+ES2004b standalone instead, because it exceeds the 30-minute English limit. That run
+does not test the gateway limit. Use a standalone benchmark for an approved MOSS trial
 outside its HTTP duration limit. Keep its results separate from HTTP results.
-Missing required hard-case results leave the comparison incomplete.
+If a listed recording is not on disk, skip it, name it in the report and state which
+fault was therefore not tested. Any other missing hard-case result leaves the
+comparison incomplete.
 
 ## Baselines and plans
 
