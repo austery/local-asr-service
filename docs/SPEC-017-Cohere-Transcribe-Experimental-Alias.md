@@ -125,8 +125,12 @@ project instead).
    Tune the grouping thresholds on the tuning clip only.
 4. JSON keeps the upstream `segments` and adds per-segment `words`
    (`word`, `start`, `end`, in seconds from the start of the recording).
-5. Join chunk texts with no separator for `zh`/`ja` or for `auto` when most
-   letters in the transcript are CJK. Use a space otherwise.
+5. Join segment and chunk texts at each boundary with the rule that Qwen also
+   uses ([issue 164](https://github.com/austery/local-asr-service/issues/164)):
+   no space next to CJK or fullwidth punctuation, or when the nearest letter or
+   digit on both sides is Han or kana. Use one space otherwise. Spacing between
+   words inside a cue keeps its rule: no separator for `zh`/`ja` or for `auto`
+   when most letters are CJK, and a space otherwise.
 6. Output contract checks, raising `TranscriptionOutputError`: word times
    finite, `0 <= start <= end <= duration + 0.05`, non-decreasing; text present
    but no words when subtitles are requested.

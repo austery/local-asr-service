@@ -14,9 +14,9 @@ from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_seri
 
 from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB, WORKER_RETRY_AFTER_SECONDS
 from src.core.base_engine import (
-    TranscriptionDurationError,
-    TranscriptionInputError,
+    ErrorKind,
     TranscriptionOutputError,
+    get_error_kind,
     parse_output_format,
 )
 from src.core.model_registry import (
@@ -29,9 +29,18 @@ from src.core.model_registry import (
 )
 from src.core.remote_port import RemoteTranscriptionError
 from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
-from src.services.worker_session import WorkerRemoteError, WorkerUnavailableError
 
 logger = logging.getLogger(__name__)
+
+# HTTP status, whether to send Retry-After, and public detail (None uses the exception message).
+_ERROR_RESPONSES: dict[ErrorKind, tuple[int, bool, str | None]] = {
+    ErrorKind.INVALID_INPUT: (400, False, None),
+    ErrorKind.UNSUPPORTED_DURATION: (422, False, None),
+    ErrorKind.INVALID_OUTPUT: (422, False, None),
+    ErrorKind.QUEUE_FULL: (503, True, "Server is busy (Queue Full). Please try again later."),
+    ErrorKind.WORKER_UNAVAILABLE: (503, True, "Worker temporarily unavailable. Please try again later."),
+    ErrorKind.INTERNAL: (500, False, "Internal server error occurred. (Request ID: {request_id})"),
+}
 
 # 支持的音频 MIME 类型白名单
 ALLOWED_AUDIO_TYPES = {
@@ -324,21 +333,16 @@ async def create_transcription(
     # 3. Resolve the requested model. Retired aliases fail before submission.
     resolved_spec = _resolve_model(model, getattr(request.app.state, "model_id", None))
 
-    # 4. Resolve effective output format
+    # 4. Resolve effective output format. The error table below maps an unknown value to 400.
     requested_format = response_format if response_format is not None else output_format
+    service = request.app.state.service
     try:
         effective_format = parse_output_format(requested_format)
-    except TranscriptionInputError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from None
-
-    service = request.app.state.service
-    logger.info(
-        "[%s] Processing file: %s (%.2fMB, format=%s, requested_model=%s)",
-        request_id, file.filename, file_size_mb, effective_format,
-        resolved_spec.alias if resolved_spec is not None else "current",
-    )
-
-    try:
+        logger.info(
+            "[%s] Processing file: %s (%.2fMB, format=%s, requested_model=%s)",
+            request_id, file.filename, file_size_mb, effective_format,
+            resolved_spec.alias if resolved_spec is not None else "current",
+        )
         params: dict[str, object] = {
             "language": language,
             "output_format": effective_format,
@@ -435,49 +439,15 @@ async def create_transcription(
     except RemoteTranscriptionError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from None
 
-    except (TranscriptionDurationError, TranscriptionOutputError) as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
-
-    except TranscriptionInputError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from None
-
-    except WorkerRemoteError as e:
-        status = {
-            "TranscriptionInputError": 400,
-            "TranscriptionOutputError": 422,
-            "TranscriptionDurationError": 422,
-        }.get(e.exc_type_name)
-        if status is not None:
-            raise HTTPException(status_code=status, detail=str(e)) from None
-        logger.error(f"[{request_id}] Worker error: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail=f"Internal server error occurred. (Request ID: {request_id})"
-        ) from None
-
-    except WorkerUnavailableError:
-        raise HTTPException(
-            status_code=503,
-            detail="Worker temporarily unavailable. Please try again later.",
-            headers={"Retry-After": str(WORKER_RETRY_AFTER_SECONDS)},
-        ) from None
-
-    except RuntimeError as e:
-        if "Queue is full" in str(e):
-            raise HTTPException(
-                status_code=503, detail="Server is busy (Queue Full). Please try again later."
-            ) from None
-        logger.error(f"[{request_id}] Runtime error: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error occurred. (Request ID: {request_id})",
-        ) from None
-
     except Exception as e:
-        logger.error(f"[{request_id}] Unexpected error: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error occurred. (Request ID: {request_id})",
-        ) from None
+        kind = get_error_kind(e)
+        status, retry_after, detail = _ERROR_RESPONSES[kind]
+        public_detail = str(e) if detail is None else detail
+        if kind is ErrorKind.INTERNAL:
+            logger.exception("[%s] Transcription failed: %s", request_id, e)
+            public_detail = public_detail.format(request_id=request_id)
+        headers = {"Retry-After": str(WORKER_RETRY_AFTER_SECONDS)} if retry_after else None
+        raise HTTPException(status_code=status, detail=public_detail, headers=headers) from None
 
 
 @router.get("/v1/models")

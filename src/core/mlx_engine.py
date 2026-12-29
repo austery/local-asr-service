@@ -29,6 +29,7 @@ except ImportError:
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
 from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
+from src.adapters.text import join_transcript_texts
 from src.core.base_engine import (
     EngineCapabilities,
     OutputFormat,
@@ -395,9 +396,9 @@ class MlxAudioEngine:
             else:
                 texts = []
                 for result in results:
-                    text = result.text.strip() if hasattr(result, "text") else str(result).strip()
+                    text = result.text if hasattr(result, "text") else str(result)
                     texts.append(text)
-                final_result = " ".join(texts)
+                final_result = join_transcript_texts(texts)
 
             if len(chunks) > 1:
                 print(f"✅ Successfully merged {len(chunks)} chunks")
@@ -481,7 +482,7 @@ class MlxAudioEngine:
                     adjusted_segment["end"] += chunk.start_seconds
                 all_segments.append(adjusted_segment)
 
-        return {"text": " ".join(all_text), "segments": all_segments}
+        return {"text": join_transcript_texts(all_text), "segments": all_segments}
 
     def _result_to_dict(self, result: object) -> dict[str, Any]:
         """

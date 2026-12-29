@@ -6,7 +6,7 @@ Queues using a simple IPC protocol:
   ("READY", None)          — engine loaded, ready for jobs
   ("LOAD_ERROR", str)      — engine.load() failed; process exits with code 1
   ("RESULT", uid, result)  — job succeeded
-  ("ERROR", uid, exc_type, str) — job raised an exception
+  ("ERROR", uid, kind, message) — job failed; kind is an ErrorKind string value
   ("IDLE_EXIT", None)      — idle timeout reached; process exits with code 0
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import LOG_FILE, LOG_LEVEL, open_log_file
+from src.core import get_error_kind
 from src.core.model_registry import MOSS_MODEL_ID, moss_policy
 
 if TYPE_CHECKING:
@@ -35,11 +36,13 @@ _LOG_FORMAT = "[worker] %(asctime)s %(levelname)s %(message)s"
 _LOG_DATE_FORMAT = "%H:%M:%S"
 MOSS_INFERENCE_TIMEOUT_SECONDS = 900.0
 
+# The last two fields carry the ErrorKind value and exception message as plain strings.
+type _WorkerErrorMessage = tuple[Literal["ERROR"], str, str, str]
 _WorkerMessage = (
     tuple[Literal["READY", "IDLE_EXIT"], None]
     | tuple[Literal["LOAD_ERROR"], str]
     | tuple[Literal["RESULT"], str, object]
-    | tuple[Literal["ERROR"], str, str, str]
+    | _WorkerErrorMessage
 )
 
 
@@ -290,7 +293,7 @@ def _run_worker(
                     _put_result(result_queue, ("RESULT", job.uid, result))
                 except Exception as exc:
                     logger.exception("%s failed for job %s", job.job_kind.title(), job.uid)
-                    _put_result(result_queue, ("ERROR", job.uid, type(exc).__name__, str(exc)))
+                    _put_result(result_queue, ("ERROR", job.uid, get_error_kind(exc).value, str(exc)))
         finally:
             _release_aligners(aligners)
             _release_diarizers(diarizers)

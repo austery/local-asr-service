@@ -101,6 +101,53 @@ async def _post_transcription(client: AsyncClient, model: str = "paraformer") ->
     )
 
 
+async def test_queue_full_returns_retry_after() -> None:
+    harness = WorkerHarness()
+    service = harness.service(capacity=1)
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        try:
+            async with asyncio.TaskGroup() as requests:
+                first = requests.create_task(_post_transcription(client))
+                transport = await harness.next_transport()
+                job = await transport.next_job()
+                assert service.queue_size == service.max_queue_size == 1
+                response = await asyncio.wait_for(_post_transcription(client), 1)
+                assert response.status_code == 503
+                assert response.headers["Retry-After"] == "5"
+                assert response.json() == {"detail": "Server is busy (Queue Full). Please try again later."}
+                assert transport.jobs.empty()
+                transport.messages.put(("RESULT", job.uid, "completed"))
+                assert (await asyncio.wait_for(first, 1)).status_code == 200
+        finally:
+            await service.stop_worker()
+
+
+@pytest.mark.parametrize("wire_kind", ["future_kind", None], ids=["unknown-kind", "legacy-frame"])
+async def test_unclassified_worker_error_is_sanitized(wire_kind: str | None) -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+        try:
+            async with asyncio.TaskGroup() as requests:
+                pending = requests.create_task(_post_transcription(client))
+                transport = await harness.next_transport()
+                job = await transport.next_job()
+                message = "Worker failed at /private/model"
+                if wire_kind is None:
+                    transport.messages.put(("ERROR", job.uid, message))
+                else:
+                    transport.messages.put(("ERROR", job.uid, wire_kind, message))
+                response = await asyncio.wait_for(pending, 1)
+            assert service.model_loaded
+            assert not transport.closed
+        finally:
+            await service.stop_worker()
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error occurred. (Request ID: unknown)"}
+    assert message not in response.text
+    assert "Retry-After" not in response.headers
+
+
 @pytest.mark.parametrize(("outcome", "status"), [
     ("switch", 503),
     ("idle", 503),
@@ -131,7 +178,7 @@ async def test_pending_request_reports_worker_failure(outcome: str, status: int)
                 elif outcome == "shutdown":
                     await service.stop_worker()
                 else:
-                    first.messages.put(("ERROR", job.uid, "RuntimeError", "Worker exited while idle"))
+                    first.messages.put(("ERROR", job.uid, "internal", "Worker exited while idle"))
                 response = await asyncio.wait_for(pending, 1)
         finally:
             await service.stop_worker()

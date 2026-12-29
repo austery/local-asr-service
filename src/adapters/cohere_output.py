@@ -4,6 +4,7 @@ import math
 import unicodedata
 from typing import TypedDict
 
+from src.adapters.text import join_transcript_texts
 from src.core.base_engine import TranscriptionOutputError, render_srt, render_webvtt
 
 _WORD_TIME_TOLERANCE = 0.05
@@ -113,8 +114,7 @@ def normalize_cohere_chunks(
             raise TranscriptionOutputError("Cohere word timestamps decrease within the recording.")
         previous_start = word["start"]
 
-    separator = "" if _uses_no_spaces(language, "".join(text_parts)) else " "
-    return {"text": separator.join(text_parts), "language": language, "segments": segments}
+    return {"text": join_transcript_texts(text_parts), "language": language, "segments": segments}
 
 
 def _cue(start: float, end: float, text: str) -> tuple[float, float, str]:

@@ -28,7 +28,7 @@ Rules (from `~/Documents/global-skills/agents/DOC-LIFECYCLE.md`):
 | `docs/superpowers/specs/2026-05-21-qwen3-sortformer-experimental-repositioning-design.md` | 2026-11-11 | [ADR-002](../ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md), [SPEC-016](SPEC-016-runtime-module-deepening.md) |
 | `docs/SPEC-001-Interface-And-Schemas.md` | 2026-11-11 | [`src/api/routes.py`](../../src/api/routes.py), [`README.md`](../../README.md) |
 | `docs/SPEC-002-Service-And-Engine.md` | 2026-11-11 | [`src/services/transcription.py`](../../src/services/transcription.py), [`src/core/base_engine.py`](../../src/core/base_engine.py) |
-| `docs/SPEC-003-Audio-And-Text-Processing.md` | 2026-11-11 | [`src/adapters/text.py`](https://github.com/austery/local-asr-service/blob/d5040b519cdd20e7e5291c8baf18d5dd2b766ece/src/adapters/text.py), [`src/services/transcription.py`](../../src/services/transcription.py) |
+| `docs/SPEC-003-Audio-And-Text-Processing.md` | 2026-11-11 | [`src/adapters/text.py`](../../src/adapters/text.py), [`src/services/transcription.py`](../../src/services/transcription.py) |
 | `docs/SPEC-004-Testing-Strategy.md` | 2026-11-11 | [`tests/`](../../tests/), [`AGENTS.md`](../../AGENTS.md) |
 | `docs/SPEC-005-Speaker-Diarization.md` | 2026-11-11 | [`src/core/funasr_engine.py`](../../src/core/funasr_engine.py), [`MODELS.md`](../../MODELS.md) |
 | `docs/SPEC-006-Security-And-Quality-Hardening.md` | 2026-11-11 | [`tests/unit/test_security.py`](../../tests/unit/test_security.py), [`src/api/routes.py`](../../src/api/routes.py) |
