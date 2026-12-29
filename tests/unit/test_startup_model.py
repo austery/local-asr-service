@@ -1,7 +1,11 @@
+import json
 import logging
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from importlib import reload
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -75,6 +79,17 @@ def test_qwen_alias_reaches_service_as_mlx_and_full_id(
         assert service_constructor.call_args.kwargs["model_id"] == _QWEN_MODEL_ID
 
 
+def test_qwen_alias_logs_resolved_engine_and_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_startup_settings(monkeypatch, model_id="qwen3-asr")
+    with caplog.at_level(logging.INFO, logger="local_asr.main"), client:
+        pass
+
+    assert "📋 Engine type: mlx" in caplog.messages
+    assert f"📋 Model ID: {_QWEN_MODEL_ID}" in caplog.messages
+
+
 def test_legacy_mlx_setting_starts_qwen_and_warns_once(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -88,6 +103,47 @@ def test_legacy_mlx_setting_starts_qwen_and_warns_once(
     assert "ENGINE_TYPE" in warning
     assert "removed in the next release" in warning
     assert "MODEL_ID=qwen3-asr" in warning
+
+
+@pytest.mark.parametrize("legacy_settings", [
+    pytest.param({"ENGINE_TYPE": "mlx"}, id="engine-only"),
+    pytest.param({
+        "ENGINE_TYPE": "mlx",
+        "FUNASR_MODEL_ID": _PARAFORMER_MODEL_ID,
+        "MLX_MODEL_ID": _QWEN_MODEL_ID,
+    }, id="all-legacy-settings"),
+])
+def test_legacy_mlx_environment_starts_qwen_in_fresh_process(legacy_settings: dict[str, str]) -> None:
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", """
+import logging
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from src.main import app
+
+logging.basicConfig(format="%(levelname)s:%(name)s:%(message)s", force=True)
+with patch("src.main.TranscriptionService", autospec=True), TestClient(app) as client:
+    response = client.get("/health")
+    response.raise_for_status()
+    print(response.text)
+"""],
+        cwd=Path(__file__).resolve().parents[2],
+        env={"PYTHON_DOTENV_DISABLED": "1", **legacy_settings},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "status": "healthy", "engine_type": "mlx", "model": _QWEN_MODEL_ID,
+    }, result.stderr
+    warnings = [
+        line for line in result.stderr.splitlines()
+        if line.startswith("WARNING:local_asr.main:") and "deprecated" in line
+    ]
+    assert len(warnings) == 1, result.stderr
+    for name in legacy_settings:
+        assert name in warnings[0], result.stderr
 
 
 def test_model_id_takes_precedence_over_legacy_engine(

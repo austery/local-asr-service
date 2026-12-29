@@ -106,8 +106,8 @@ memory. Model libraries may contact the registries to check cached files.
 ## Configuration
 
 ```bash
-# Startup model alias or full model ID. The model determines the engine.
-MODEL_ID=paraformer
+# Startup model alias or full model ID. With no startup settings, the default is Paraformer.
+# MODEL_ID=paraformer
 # ENGINE_TYPE, FUNASR_MODEL_ID and MLX_MODEL_ID are deprecated fallbacks.
 # They will be removed in the next release.
 
@@ -130,6 +130,13 @@ SILENCE_NOISE_DB=-30dB
 
 Copy [the sample configuration](../.env.example) to a new `.env` only if you need overrides.
 Environment variables take precedence. Restart your own instance to apply changes.
+
+Registry aliases and registered IDs determine the engine by exact match. For
+unregistered IDs, the case-sensitive prefixes `mlx-community/` and `iic/` select
+MLX and FunASR, respectively. After the prefix checks, names containing `funasr`
+in any case select FunASR. For other supported IDs, set `ENGINE_TYPE` during the
+deprecation period. Leave `MODEL_ID` unset if you still select the startup model
+through `ENGINE_TYPE` in the launching shell.
 
 With `python -m src.main`, both processes log to stderr at `LOG_LEVEL`. Set
 `LOG_FILE=logs/service.log` to also write the parent log there and the worker log
