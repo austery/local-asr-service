@@ -1,6 +1,7 @@
 import gc
 import math
 import time
+from typing import assert_never
 
 import torch
 from funasr import AutoModel
@@ -9,6 +10,7 @@ from src.core.base_engine import (
     EngineCapabilities,
     TranscriptionOutputError,
     is_builtin_number,
+    parse_output_format,
     render_webvtt,
 )
 
@@ -127,7 +129,7 @@ class FunASREngine:
         self,
         file_path: str,
         language: str = "auto",
-        output_format: str = "json",  # 选项: 'json', 'txt', 'srt'
+        output_format: str = "json",  # 选项: 'json', 'txt', 'srt', 'vtt'
         with_timestamp: bool = False,  # txt/srt 中是否包含时间戳
         **kwargs: object,
     ) -> dict[str, object] | str:
@@ -141,6 +143,8 @@ class FunASREngine:
                 - 'json': 返回完整结构化数据 (推荐存储，包含时间戳和说话人)
                 - 'txt': 返回人类易读文本 (适合 RAG/LLM)
                 - 'srt': 返回 SRT 字幕格式
+                - 'vtt': 返回 WebVTT 字幕格式
+                其他值在推理前抛出 TranscriptionInputError
             with_timestamp: 如果是 txt 格式，是否在行首保留 [00:12] 时间标记
 
         Returns:
@@ -148,11 +152,14 @@ class FunASREngine:
             - json: {"text": str, "segments": List[Dict]}
             - txt: str
             - srt: str
+            - vtt: str
 
         注意：这是同步阻塞方法，必须在 Service 层通过线程池调用。
         """
         if not self.model:
             raise RuntimeError("Model not loaded! Call engine.load() first.")
+
+        effective_format = parse_output_format(output_format)
 
         # 从 kwargs 提取 FunASR 特定参数
         use_itn = kwargs.get("use_itn", True)
@@ -179,23 +186,24 @@ class FunASREngine:
         elif self.device == "cuda":
             torch.cuda.empty_cache()
 
-        if output_format == "vtt":
+        if effective_format == "vtt":
             return self._format_as_webvtt(text, sentence_info)
 
         # 兜底：如果模型没返回分句信息，直接返回全文
         if not sentence_info:
-            if output_format == "json":
+            if effective_format == "json":
                 return {"text": text, "segments": None}
             return text
 
-        # 根据 output_format 格式化输出
-        if output_format == "txt":
+        # 根据输出格式渲染
+        if effective_format == "txt":
             return self._format_as_txt(sentence_info, with_timestamp)
-        if output_format == "srt":
+        if effective_format == "srt":
             return self._format_as_srt(sentence_info)
 
-        # 默认返回 JSON
-        return self._format_as_json(text, sentence_info)
+        if effective_format == "json":
+            return self._format_as_json(text, sentence_info)
+        assert_never(effective_format)
 
     @staticmethod
     def _format_as_webvtt(text: str, sentence_info: list[dict]) -> str:

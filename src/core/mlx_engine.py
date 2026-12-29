@@ -32,8 +32,10 @@ from src.adapters.moss_output import format_moss_output, log_moss_run, normalize
 from src.adapters.text import seconds_to_srt_time
 from src.core.base_engine import (
     EngineCapabilities,
+    OutputFormat,
     TranscriptionOutputError,
     is_builtin_number,
+    parse_output_format,
     render_webvtt,
 )
 from src.core.model_registry import (
@@ -177,13 +179,11 @@ def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
     return best_caps
 
 
-def _normalize_mlx_output_format(options: dict[str, object]) -> str:
-    output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
-    if output_format in ("json", "verbose_json"):
-        return "json"
-    if isinstance(output_format, str) and output_format in ("srt", "vtt"):
-        return output_format
-    return "txt"
+def _mlx_output_format(options: dict[str, object]) -> OutputFormat:
+    """Read the format from any accepted option name. An omitted format means txt."""
+    return parse_output_format(
+        options.get("output_format") or options.get("format") or options.get("response_format") or "txt"
+    )
 
 
 def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[float, float, str] | None:
@@ -293,7 +293,7 @@ class MlxAudioEngine:
     def _transcribe_cohere(
         self, file_path: str, language: str, options: dict[str, object]
     ) -> str | dict[str, object]:
-        output_format = _normalize_mlx_output_format(options)
+        output_format = _mlx_output_format(options)
         code = normalize_cohere_language(language)
         chunks = self.chunking_service.process_audio_with_offsets(file_path)
         results: list[object] = []
@@ -348,7 +348,7 @@ class MlxAudioEngine:
             json 格式: 包含 text 和 segments 的字典（说话人信息）
         """
         verbose = kwargs.get("verbose", False)
-        output_format = _normalize_mlx_output_format(kwargs)
+        output_format = _mlx_output_format(kwargs)
 
         subtitle_output = output_format in ("srt", "vtt")
         # The upstream subtitle exporter raises on untimed text before returning
@@ -412,8 +412,7 @@ class MlxAudioEngine:
     def _transcribe_moss(
         self, file_path: str, language: str, options: dict[str, object]
     ) -> str | dict[str, object]:
-        output_format = options.get("output_format") or options.get("format") or options.get("response_format", "txt")
-        output_format = {"verbose_json": "json", "text": "txt"}.get(str(output_format), str(output_format))
+        output_format = _mlx_output_format(options)
         policy = validate_moss_request(language, output_format)
         duration = self.chunking_service.get_audio_duration(file_path)
         validate_moss_duration(duration, policy)

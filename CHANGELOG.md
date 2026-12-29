@@ -4,6 +4,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Reject an unknown `response_format` or `output_format` with HTTP 400 for every
+  model. Before this change Paraformer, Qwen and Cohere answered HTTP 200 with the
+  transcript text and no segments, so a misspelled `srt` lost its timestamps
+  without an error. The accepted values are `json`, `verbose_json`, `text`, `txt`,
+  `srt` and `vtt`, in lower case. MOSS still rejects `vtt`.
+
 - Accept `language=zh` on `moss-transcribe-diarize` for one recording of at most
   3,100 seconds, with its own prompt, deadline, output checks and a 1 GiB MLX cache
   limit. English results are unchanged. A long recording can fail with HTTP 422

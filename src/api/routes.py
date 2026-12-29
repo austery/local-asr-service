@@ -6,6 +6,7 @@ import logging
 import math
 import os
 from dataclasses import asdict
+from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -16,6 +17,7 @@ from src.core.base_engine import (
     TranscriptionDurationError,
     TranscriptionInputError,
     TranscriptionOutputError,
+    parse_output_format,
 )
 from src.core.model_registry import (
     COHERE_2B_MODEL_ALIAS,
@@ -53,12 +55,6 @@ ALLOWED_AUDIO_EXTENSIONS = {
     ".flac",
     ".ogg",
     ".webm",
-}
-
-# OpenAI response_format → internal output_format mapping
-_RESPONSE_FORMAT_MAP = {
-    "verbose_json": "json",
-    "text": "txt",
 }
 
 
@@ -197,13 +193,13 @@ async def create_transcription(
             "Use 'auto' with language-detecting engines or with cohere-transcribe-2b."
         ),
     ),
-    response_format: str | None = Form(
-        None,
+    response_format: Annotated[str | None, Form(
         description=(
-            "OpenAI-compatible format: json, verbose_json, text, vtt, srt. "
+            "OpenAI-compatible format: json, verbose_json, text, txt, vtt, srt. "
+            "Any other value returns 400. "
             "For Deepgram in Swagger, select verbose_json to inspect speaker segments."
         ),
-    ),
+    )] = None,
     output_format: str = Form("json", description="Older name for response_format: json (default), verbose_json, txt, text, srt, vtt"),
     with_timestamp: bool = Form(
         False, description="Include timestamps in txt output (e.g., [02:15] [Speaker 0]: ...)"
@@ -280,6 +276,7 @@ async def create_transcription(
       where the model provides them; no segments.
     - **srt**: SRT subtitles as plain text.
     - **vtt**: WebVTT subtitles.
+    Any other value returns 400 for every model. Values are case-sensitive.
     SRT and VTT need a model with timestamps; models without them return 400.
     """
     request_id = getattr(request.state, "request_id", "unknown")
@@ -327,7 +324,10 @@ async def create_transcription(
 
     # 4. Resolve effective output format
     requested_format = response_format if response_format is not None else output_format
-    effective_format = _RESPONSE_FORMAT_MAP.get(requested_format, requested_format)
+    try:
+        effective_format = parse_output_format(requested_format)
+    except TranscriptionInputError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     service = request.app.state.service
     logger.info(
