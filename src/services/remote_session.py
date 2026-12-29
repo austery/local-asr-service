@@ -10,7 +10,7 @@ from src.config import (
     DEEPGRAM_TOTAL_TIMEOUT_SEC,
     MAX_UPLOAD_SIZE_MB,
 )
-from src.core.base_engine import render_webvtt
+from src.core.base_engine import OUTPUT_FORMATS, render_webvtt
 from src.core.remote_port import RemoteTranscriber, RemoteTranscript, RemoteTranscriptionError
 from src.services.execution import TranscriptionResult
 from src.services.worker_session import finish_cleanup
@@ -51,7 +51,7 @@ class RemoteSession:
             raise RemoteTranscriptionError(503, reason)
         if params.get("language") not in {"en", "zh"}:
             raise RemoteTranscriptionError(400, "Deepgram requires explicit language=en or language=zh; auto/multi modes are not enabled.")
-        if params.get("output_format", "json") not in {"json", "txt", "srt", "vtt"}:
+        if params.get("output_format", "json") not in OUTPUT_FORMATS:
             raise RemoteTranscriptionError(400, "Deepgram supports json, txt/text, srt, and vtt output only.")
         if size > min(_GATEWAY_CEILING, MAX_UPLOAD_SIZE_MB * 1024 * 1024):
             raise RemoteTranscriptionError(413, "Deepgram upload exceeds gateway size limit (at most 200 MiB).")

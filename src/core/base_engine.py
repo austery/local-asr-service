@@ -8,7 +8,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from html import escape
-from typing import ClassVar, Protocol, TypeGuard, runtime_checkable
+from typing import ClassVar, Literal, Protocol, TypeGuard, get_args, runtime_checkable
+
+OutputFormat = Literal["json", "txt", "srt", "vtt"]
+OUTPUT_FORMATS: frozenset[str] = frozenset(get_args(OutputFormat))
+
+# Every accepted request value. The OpenAI names verbose_json and text are aliases.
+_OUTPUT_FORMAT_NAMES: dict[str, OutputFormat] = {
+    "json": "json",
+    "verbose_json": "json",
+    "text": "txt",
+    "txt": "txt",
+    "srt": "srt",
+    "vtt": "vtt",
+}
+_MAX_ECHOED_FORMAT_LENGTH = 40
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,18 @@ class TranscriptionOutputError(ValueError):
 def get_error_kind(exc: Exception) -> ErrorKind:
     kind: object = getattr(exc, "kind", None)
     return kind if isinstance(kind, ErrorKind) else ErrorKind.INTERNAL
+
+
+def parse_output_format(value: object) -> OutputFormat:
+    """Return the output format for an accepted name. Match exactly and never guess."""
+    if isinstance(value, str) and value in _OUTPUT_FORMAT_NAMES:
+        return _OUTPUT_FORMAT_NAMES[value]
+    received = repr(value)
+    if len(received) > _MAX_ECHOED_FORMAT_LENGTH:
+        received = received[:_MAX_ECHOED_FORMAT_LENGTH] + "..."
+    raise TranscriptionInputError(
+        f"Unsupported output format {received}. Accepted values: {', '.join(_OUTPUT_FORMAT_NAMES)}."
+    )
 
 
 def is_builtin_number(value: object) -> TypeGuard[int | float]:

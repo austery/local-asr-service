@@ -4,6 +4,12 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Reject an unknown `response_format` or `output_format` with HTTP 400 for every
+  model. Before this change Paraformer, Qwen and Cohere answered HTTP 200 with the
+  transcript text and no segments, so a misspelled `srt` lost its timestamps
+  without an error. The accepted values are `json`, `verbose_json`, `text`, `txt`,
+  `srt` and `vtt`, in lower case. MOSS still rejects `vtt`.
+
 - Return HTTP 504 for the MOSS request stopped by its inference deadline.
   Queued requests return HTTP 503 with `Retry-After: 5`.
 

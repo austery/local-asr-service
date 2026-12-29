@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 import pytest
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from src.api.routes import _ERROR_RESPONSES
 from src.core.base_engine import (
@@ -638,3 +639,97 @@ def test_transcription_errors_have_bounded_http_responses(
         assert any(record.exc_info and request_id in record.getMessage() for record in caplog.records)
     else:
         assert response.json() == {"detail": fixed_detail or message}
+
+
+_FORMAT_MODELS = [
+    "paraformer", "qwen3-asr", "cohere-transcribe-2b", "moss-transcribe-diarize", "deepgram-nova-3-diarize",
+]
+_ACCEPTED_FORMATS = "json, verbose_json, text, txt, srt, vtt"
+
+
+def _post_format(
+    data: dict[str, str], *, model: str = "paraformer", content_type: str = "audio/wav", content: bytes = b"x",
+) -> tuple[Response, AsyncMock]:
+    """Send one request to a service that would accept any format it receives."""
+    service = _make_mock_service(EngineCapabilities(timestamp=True), None)
+    submit = AsyncMock(return_value=ExecutionResult("WEBVTT\n\n", model))
+    service.submit = submit
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": ("a.wav", content, content_type)},
+            data={"model": model, "language": "en", **data},
+        )
+    return response, submit
+
+
+@pytest.mark.parametrize("model", _FORMAT_MODELS)
+@pytest.mark.parametrize("field", ["response_format", "output_format"])
+@pytest.mark.parametrize("value", ["yaml", "SRT", "srtt", " srt"])
+def test_unknown_format_is_rejected_before_submission(model: str, field: str, value: str) -> None:
+    response, submit = _post_format({field: value}, model=model)
+    submit.assert_not_called()
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"Unsupported output format '{value}'. Accepted values: {_ACCEPTED_FORMATS}."
+    )
+
+
+@pytest.mark.parametrize("field", ["response_format", "output_format"])
+@pytest.mark.parametrize(("value", "internal"), [
+    ("json", "json"), ("verbose_json", "json"), ("text", "txt"), ("txt", "txt"),
+    ("srt", "srt"), ("vtt", "vtt"), ("", "json"),
+])
+def test_accepted_format_reaches_submission(field: str, value: str, internal: str) -> None:
+    response, submit = _post_format({field: value})
+    assert response.status_code == 200
+    assert submit.call_args.args[1]["output_format"] == internal
+
+
+@pytest.mark.parametrize(("data", "internal"), [
+    ({}, "json"),
+    ({"response_format": "srt", "output_format": "txt"}, "srt"),
+    ({"response_format": "text", "output_format": "yaml"}, "txt"),
+    ({"response_format": "", "output_format": "srt"}, "srt"),
+])
+def test_format_default_and_precedence(data: dict[str, str], internal: str) -> None:
+    response, submit = _post_format(data)
+    assert response.status_code == 200
+    assert submit.call_args.args[1]["output_format"] == internal
+
+
+def test_unknown_response_format_is_not_replaced_by_output_format() -> None:
+    response, submit = _post_format({"response_format": "yaml", "output_format": "json"})
+    submit.assert_not_called()
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(("content", "limit_mb", "status"), [(b"", 200, 400), (b"x", 0, 413)])
+def test_file_size_errors_precede_format_errors(content: bytes, limit_mb: int, status: int) -> None:
+    with patch("src.api.routes.MAX_UPLOAD_SIZE_MB", limit_mb):
+        response, submit = _post_format({"response_format": "yaml"}, content=content)
+    submit.assert_not_called()
+    assert response.status_code == status
+    assert "output format" not in response.json()["detail"]
+
+
+def test_long_unknown_format_is_truncated_in_the_error() -> None:
+    response, submit = _post_format({"response_format": "y" * 5000})
+    submit.assert_not_called()
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "yyyy..." in detail
+    assert len(detail) < 200
+
+
+@pytest.mark.parametrize(("model", "content_type", "status", "detail"), [
+    ("no-such-model", "text/plain", 415, "Unsupported file type"),
+    ("no-such-model", "audio/wav", 400, "no-such-model"),
+])
+def test_file_and_model_errors_precede_format_errors(
+    model: str, content_type: str, status: int, detail: str,
+) -> None:
+    response, submit = _post_format({"response_format": "yaml"}, model=model, content_type=content_type)
+    submit.assert_not_called()
+    assert response.status_code == status
+    assert detail in response.json()["detail"]
+    assert "output format" not in response.json()["detail"]

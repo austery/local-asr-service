@@ -139,6 +139,25 @@ def test_preflight_limits(size: int, filename: str, format_name: str, status: in
     assert caught.value.status_code == status
 
 
+@pytest.mark.parametrize("format_name", ["yaml", "SRT", "srtt", "verbose_json"])
+def test_preflight_rejects_a_format_outside_the_internal_set(format_name: str) -> None:
+    with pytest.raises(RemoteTranscriptionError, match="Deepgram supports json, txt/text, srt, and vtt") as caught:
+        RemoteSession().preflight("x.wav", 10, {"language": "en", "output_format": format_name})
+    assert caught.value.status_code == 400
+
+
+async def test_service_passes_the_format_to_preflight_before_any_upload() -> None:
+    service = service_with_http(lambda r: pytest.fail("network must not run"))
+    with pytest.raises(RemoteTranscriptionError, match="Deepgram supports json, txt/text, srt, and vtt"):
+        await service.submit(upload(), {"language": "en", "output_format": "yaml"}, model_spec=lookup(ALIAS))
+    assert service.queue_size == 0
+
+
+@pytest.mark.parametrize("format_name", ["json", "txt", "srt", "vtt"])
+def test_preflight_accepts_every_internal_format(format_name: str) -> None:
+    RemoteSession().preflight("x.wav", 10, {"language": "en", "output_format": format_name})
+
+
 @pytest.mark.parametrize("field,value", [("speaker", None), ("speaker", True), ("speaker", -1), ("speaker", "0"), ("start", float("nan")), ("end", float("inf")), ("end", 0.0), ("transcript", 7), ("words", [])])
 def test_malformed_utterances_fail_closed(field: str, value: object) -> None:
     data = response_data()
