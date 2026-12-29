@@ -169,6 +169,20 @@ so accuracy gives no reason to prefer either. **The proposal now uses our prompt
 shows the effect, each prompt ran on it once through the gateway, and the model defect stays. The
 raw text of the stopped run was not kept, so what stands at its end is unknown.
 
+**Update, 2026-12-29.** With our prompt and Transformers 5.25.0, V5 finished again, with the same
+segments as in the control. R8003_M8001 now failed. It had finished with the official prompt.
+
+| R8003_M8001, 2,068 s, our prompt | Output tokens | Covered until | Request time | Result |
+| --- | ---: | ---: | ---: | --- |
+| MP3, acceptance | 32,768 (cap) | 1,096 s | 952 s | 422 |
+| Same MP3 again | 32,768 (cap) | 1,096 s | 994 s | 422 |
+| Same audio as ffmpeg PCM | 19,516 | 2,068 s | 499 s | 200, equal to the output in this report |
+
+In the second run, the only failed one whose raw text was kept, one character repeated 22,940 times
+from 1,096 s to the cap. The gateway decodes MP3 with another decoder, which differs from ffmpeg by
+one or two 16-bit steps. So the prompt is not a cure, and neither is the decoder. [SPEC-019](SPEC-019-MOSS-Mandarin-Multi-Speaker.md#6-verification)
+has both acceptance rounds.
+
 ## Lossless input
 
 | Recording | Input | CER or WER | cpCER or cpWER | DER | People | Validator |
@@ -351,7 +365,8 @@ other engines have not been compared on the original tracks. Each input ran once
   character, so dots looked fragmented. Remarks made on it are void. The listening result
   above comes from the corrected page.
 - Meetings have references and interviews do not.
-- HTTP acceptance is not complete. The first part failed on V5 with the official prompt.
+- The MOSS scores come from ffmpeg PCM in a harness. The live gateway decodes MP3 itself, and one
+  recording that finished here failed there.
 
 ## Fingerprints
 

@@ -58,7 +58,9 @@ each value.
   11.84 GiB and took about 18 minutes. A 16 GB Mac is not claimed to be enough.
 - A fallback switches the worker and fails other pending jobs. The caller must wait until it has
   none.
-- MOSS can end a long recording early by itself. In the first acceptance run it ended a
-  51-minute recording at 40 minutes. Another prompt avoided this there, but the defect remains. The explicit failure and the resubmission to
-  `paraformer` therefore stay necessary.
+- MOSS sometimes fails on a long recording. In two acceptance rounds it ended a 51-minute interview
+  at 40 minutes, and it repeated one character to the token cap in a 34-minute meeting. Both
+  requests failed with 422. No prompt we tested prevents both. On 2026-12-29 the owner accepted
+  such failures, provided that they are explicit and `paraformer` takes over.
+- A caller must have that automatic resubmission before it sends Mandarin to MOSS.
 - An early stop with up to 15 seconds of speech left is not detected.

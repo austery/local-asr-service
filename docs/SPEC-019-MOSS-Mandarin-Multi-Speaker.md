@@ -1,7 +1,7 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Approved 2026-12-28. Acceptance part 1 failed on V5 and must be repeated
+status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed, part 2 pending
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
@@ -110,12 +110,18 @@ Radius is Trunk and Structure is touched.
   only our prompt gave 26,338 tokens and covered 3,068 s. This is not a fixed cap: seven other
   runs with the official prompt passed 16,384 tokens
   ([counts](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)).
-- **What the prompt does not solve.** One recording shows its effect. The model defect stays, so
-  another recording can still end early. The explicit 422 and the resubmission to `paraformer`
-  remain necessary. Each job logs output tokens, whether
+- **Loop.** With our prompt R8003_M8001 failed instead: from 1,096 s one character repeated about
+  22,900 times until the token cap. The same MP3 failed at the same place twice
+  ([numbers](2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop)). The same audio decoded
+  by ffmpeg finished and equaled the round 4 output, so a decoder difference of one or two
+  16-bit steps decided it.
+- **No setting here removes the defect.** Each prompt failed on one of the eleven recordings, and
+  not on the same one. The explicit 422 and the resubmission to `paraformer` are part of the
+  design, not an exception. Each job logs output tokens, whether
   the cap was reached, the covered end and the duration, without text.
 - **What is not caught.** A stop with up to 15 s of speech left passes, and so does speech missed
-  in the middle. Valid output does not prove completeness.
+  in the middle. A loop that ends by itself with valid segments would pass too. A check of the ten
+  accepted outputs for long repeats found none. Valid output does not prove completeness.
 
 **Fallback above the limit or after a 422**
 
@@ -175,10 +181,15 @@ added, so the other rules of ADR-002 hold.
 
 **HTTP acceptance on an isolated instance, then live with approval**
 
-Eleven recordings: V3 to V5 and the eight meetings, each with Splash idle and with it generating.
-This takes about five hours of machine time by estimate.
+Part 1: eleven recordings, V3 to V5 and the eight meetings, with Splash not generating. Part 2: V5
+and the densest meeting, R8007_M8010, while Splash generates. The owner reduced part 2 from eleven
+recordings to these two on 2026-12-29. It covers memory, the deadline and equal output under load.
+It does not repeat the other nine recordings or the failure cases under load.
 
-1. All eleven return 200 in both states. A 422 or 500 on any of them blocks acceptance.
+1. **A recording may fail, but it must fail with an explicit error and be recoverable with
+   `paraformer`.** The owner decided this on 2026-12-29. Before, any 422 or 500 blocked acceptance.
+   The reason: MOSS can end early or loop on a long recording, no setting we tested prevents both,
+   and the gateway rejected every such case.
 2. Text, times and speakers are the same in both states. R8009_M8019, R8007_M8011 and V3 also equal
    the saved round 4 output, made with the same prompt, after the same sort.
 3. On each meeting cpCER is lower than Paraformer's saved score.
@@ -195,7 +206,27 @@ Ten of the eleven recordings returned 200. V5 returned 422 because the model end
 eight meetings cpCER was below Paraformer's. The three saved outputs and the English one were
 equal. Peaks were at most 10.49 GiB, available memory never fell below 22.6 GiB, all jobs met
 their deadline, and all nine failure checks passed. The prompt has changed since, so all Mandarin
-recordings must run again. The English result still holds, because nothing in its path changed.
+recordings ran again.
+
+**Part 1 repeated, 2026-12-29, commit `a3b8f4e` with our prompt and Transformers 5.25.0: passed
+under the new rule 1.** Ten of the eleven recordings returned 200, V5 included. R8003_M8001 returned
+422 because of the loop in section 4. On the seven other meetings cpCER was 4.55% to 28.04%, below
+Paraformer's on each. The three saved outputs and the English one were equal. Peaks were at most
+10.41 GiB, available memory never fell below 23.6 GiB and all jobs met their deadline. The prompt
+gives the same token ids on Transformers 5.16.1 and 5.25.0. The failure cases were not repeated,
+because only the prompt and the lock had changed.
+
+`paraformer` transcribed R8003_M8001 in round 3 from the same MP3-decoded audio, with a cpCER of
+31.02%. The resubmission itself was tested on 2026-12-28 with a recording over the limit, alone and
+after an English job.
+
+**Part 2, Splash generating: pending.** A first attempt at V5 on 2026-12-29 was ended after ten minutes
+to give way to a transcription on the live service, and has no result.
+
+**English over 30 minutes, 2026-12-29, one trial outside this change.** With the English limit
+raised in a scratch copy, MOSS ended the first 51 minutes of the Hoover interview at 1,941 s, after
+16,363 tokens and directly after opening a segment. The gateway logic rejected it. The English limit
+stays at 1,800 s.
 
 **Rollback**
 
@@ -217,9 +248,15 @@ Approved on 2026-12-28:
 2. The `zh` duration limit of 3,100 s, as tested.
 3. PureSubs resubmits a failed job to `paraformer`.
 
+Approved on 2026-12-29:
+
+1. Acceptance rule 1 as written in section 6, without repeating the eleven recordings.
+2. The reduced part 2.
+
 Open:
 
-- Merging, live acceptance and deployment, each on its own.
+- Merging and deployment, each on its own. PureSubs must have the automatic fallback in place
+  before it sends Mandarin to MOSS.
 - Lossless input from PureSubs. It waits until this change is in use.
 - What happens to Paraformer after acceptance. It is the fallback here, so it should not be
   retired while option (a) is in use.

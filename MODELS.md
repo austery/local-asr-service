@@ -102,13 +102,13 @@ Startup configuration rejects both MOSS identifiers.
   worker startup or enqueue. The service sends the whole recording.
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and its pending jobs fail.
-- MOSS can end long recordings early by itself, a known upstream defect. With the
-  upstream default prompt it stopped a 51-minute recording at 40 minutes. The
-  prompt used here finished it, but one recording is no guarantee. A stop that
-  leaves a long uncovered tail or broken segments returns HTTP 422.
-- That recording is the longest Mandarin test. Over HTTP it peaked at 11.84 GiB
-  and took about 18 minutes. Acceptance is still open.
-- After a Mandarin 422, resubmit to `paraformer` once no other local job is in
+- **Long recordings can fail.** MOSS sometimes ends early or repeats itself until
+  the token budget is gone. In each of two acceptance rounds one of eleven
+  Mandarin recordings failed this way with HTTP 422. No partial transcript is
+  returned. Always have a fallback.
+- The longest Mandarin test, 51 minutes, peaked at 11.84 GiB over HTTP and took
+  up to 18 minutes.
+- After a Mandarin 422 or 500, resubmit to `paraformer` once no other local job is in
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text and SRT also carry the speaker labels. Detectable incomplete output,
