@@ -64,6 +64,8 @@ logger = logging.getLogger(__name__)
 
 _MOSS_MAX_TOKENS = 32768
 _MOSS_TAIL_CONTEXT_SECONDS = 180.0
+# Containers can round and pad slightly. Finished private recordings differed by well under 0.1 s.
+_MOSS_DECODED_END_TOLERANCE_SECONDS = 2.0
 # MOSS encodes audio in 30 s windows. The second run must drop at least one of them: on (almost)
 # the same input this deterministic model repeats an early stop and would confirm itself.
 _MOSS_MIN_CONFIRM_START_SECONDS = 30.0
@@ -124,6 +126,10 @@ def _confirm_moss_tail(
             "MOSS tail decode failed (%s): covered_end=%.6f duration=%.6f", type(exc).__name__, covered_end, duration
         )
         raise TranscriptionOutputError(str(tail)) from exc
+    decoded_end = clip_start + clip.duration
+    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS:
+        logger.info("MOSS tail rejected by short decode: decoded_end=%.6f duration=%.6f", decoded_end, duration)
+        raise TranscriptionOutputError(str(tail)) from tail
     audible_tail = max(0.0, clip.last_audible_sample_time - (covered_end - clip_start))
     if audible_tail <= MANDARIN_OUTPUT.max_tail_seconds + MANDARIN_OUTPUT.float_slack:
         logger.info("MOSS tail accepted by audio level: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)

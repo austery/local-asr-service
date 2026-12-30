@@ -40,7 +40,7 @@ One policy per language replaces the fixed English values. Anything not listed i
 | Inference deadline | 900 s | 60 min per audio hour, at least 900 s |
 | MLX cache limit | None | 1 GiB during the job |
 | Start order | Strict | A step back of at most 0.5 s is sorted |
-| Uncovered tail | At most 30 s | Over 15 s triggers an audio level check and, if needed, one confirmation run |
+| Uncovered tail | At most 30 s | Over 15 s triggers decoded duration and audio level checks, then one confirmation run if needed |
 | `language` in JSON | `en` | `zh` |
 
 `auto` and other languages still fail with 400. Text responses keep returning the `language`
@@ -92,7 +92,10 @@ Radius is Trunk and Structure is touched.
   - First validate tokens, segments, labels, raw text and order. If more than 15 s remains,
     decode from 180 s before the covered end (or from the start) to the end of the audio.
     Use an accurate ffmpeg cut and write a mono 16 kHz signed 16-bit WAV in the request's
-    temporary directory. Accept if the last sample at about −60 dBFS or above is at most 15 s
+    temporary directory. Before checking audio level, reject if the decoded end on the
+    recording timeline is more than 2 s short of the probed duration. Containers can round
+    and pad slightly. Finished private recordings differed by well under 0.1 s.
+    Then accept if the last sample at about −60 dBFS or above is at most 15 s
     after the covered end. This threshold filters out low-level noise.
   - For a longer audible tail, run MOSS once on that clip if that tail is at most 600 s
     and the clip starts at least 30 s into the recording, so the first covered end is at 210 s
@@ -113,7 +116,7 @@ Radius is Trunk and Structure is touched.
 | Longer than the limit | 422 before enqueue |
 | Output reaches 32,768 tokens | 422 |
 | Audible tail over 15 s, and one of these: it is over 600 s, the covered end is before 210 s, the confirmation fails validation, or its end differs by more than 2 s | 422 with the original tail message |
-| Audio tail decode fails, or the audio is damaged there | 422 with the original tail message |
+| Audio tail decode fails, or the decoded end is more than 2 s short of the probed duration | 422 with the original tail message |
 | The model raises an error in either run | 500 |
 | No segment markers, as [upstream issue 61](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/61) reports after near-silence | 422 |
 | A larger step back in time, a bad label, empty text, text and segments that disagree | 422 |
@@ -191,6 +194,10 @@ added, so the other rules of ADR-002 hold.
 - WAV fixtures cover digital silence, quiet noise, and the audible limit of 15 s and one
   sample over it. Stubbed generation covers both sides of the 2 s agreement limit, the 600 s
   audible tail limit, and the 210 s limit for a distinct start.
+- A Xing MP3 and a WebM/Opus file cut to two thirds of their bytes are rejected before
+  audio level can accept them. The WebM case uses a stubbed decode if libopus is unavailable.
+  The uncut MP3 with a silent ending passes. Stubbed clips cover the exact 2 s shortfall,
+  both sides of it, and a decoded end past the probed duration.
 - A failed first validation never decodes or confirms. A second validation failure keeps the
   original 422 message. The result stays identical in JSON, text, SRT and WebVTT even when
   the confirmation has different text or speakers.

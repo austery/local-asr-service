@@ -56,7 +56,7 @@ Startup configuration rejects both MOSS identifiers.
 | OS alarm in the worker | 900 s | Audio length, at least 900 s |
 | MLX cache limit during the job | None | 1 GiB |
 | A start earlier than a previous one | Rejected | Sorted up to 0.5 s, else rejected |
-| Uncovered tail | Rejected over 30 s | Over 15 s triggers an audio level check, then one confirmation run if needed |
+| Uncovered tail | Rejected over 30 s | Over 15 s triggers decoded duration and audio level checks, then one confirmation run if needed |
 
 - Send one continuous-speech recording. A longer one returns HTTP 422. If the
   duration probe fails, the request returns HTTP 400. Both checks run before
@@ -77,12 +77,15 @@ Startup configuration rejects both MOSS identifiers.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text, SRT and WebVTT also carry the speaker labels. Detectable incomplete output,
   invalid timestamps or speaker data, and an exhausted token budget return HTTP 422.
-- For Mandarin, a file tail over 15 s can pass if at most 15 s remains audible.
+- For Mandarin, a file tail over 15 s triggers a decode. A decode failure or a
+  decoded end more than 2 s short of the probed duration returns HTTP 422.
+  After this check, the tail passes if the last audible sample is at most 15 s
+  after the covered end.
   Otherwise, MOSS checks the last 180 s before the covered end and the remaining
   audio once. The first end must be at 210 s or later and the audible tail at most 600 s.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
-  The same deadline covers both runs. A tail decode failure also returns HTTP 422.
+  The same deadline covers both runs.
   The check can miss speech in the middle, in a short tail, or after a stop
   repeated by both runs. Silence at the start or in
   the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule

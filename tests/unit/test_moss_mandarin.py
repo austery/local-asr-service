@@ -17,6 +17,7 @@ import pytest
 
 from src.adapters import audio_chunking
 from src.adapters.audio_chunking import DecodedAudioTail, decode_audio_tail
+from src.adapters.media_probe import probe_audio_duration
 from src.core.base_engine import (
     TranscriptionDurationError,
     TranscriptionInputError,
@@ -320,6 +321,94 @@ def test_silence_and_quiet_noise_accept_without_confirmation(
     assert decode.call_args.args[2] == 0.0
     assert "accepted by audio level: audible_tail=0.000000 tail=20.000000" in caplog.text
     assert not Path(decode.call_args.args[1]).parent.exists()
+
+
+def _write_compressed_recording(path: Path, encoder: str) -> None:
+    options = (
+        ["-q:a", "5", "-write_xing", "1"]
+        if encoder == "libmp3lame" else ["-b:a", "32k", "-vbr", "off"]
+    )
+    # A tone stands in for speech, followed by 20 seconds of digital silence.
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=sample_rate=16000:duration=46",
+            "-af", "apad=pad_dur=20", "-c:a", encoder, *options, str(path),
+        ],
+        check=True, capture_output=True, timeout=10,
+    )
+
+
+@pytest.mark.parametrize(("extension", "encoder"), [("mp3", "libmp3lame"), ("webm", "libopus")])
+def test_cut_off_recording_is_rejected_before_audio_level(
+    runtime: Runtime, tmp_path: Path, caplog: pytest.LogCaptureFixture, extension: str, encoder: str,
+) -> None:
+    source = tmp_path / f"recording.{extension}"
+    decode_target = "src.core.mlx_engine.decode_audio_tail"
+    encoders = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"], check=True, capture_output=True, text=True, timeout=10,
+    ).stdout.split()
+    if encoder == "libopus" and encoder not in encoders:
+        duration = 66.0
+        clip = DecodedAudioTail(44.0, 44.0 - 1 / SAMPLE_RATE)
+        decode = patch(decode_target, return_value=clip)
+    else:
+        _write_compressed_recording(source, encoder)
+        uncut_duration = probe_audio_duration(str(source))
+        encoded = source.read_bytes()
+        if extension == "mp3":
+            assert b"Xing" in encoded[:1024]
+        source.write_bytes(encoded[: len(encoded) * 2 // 3])
+        duration = probe_audio_duration(str(source))
+        assert duration == pytest.approx(uncut_duration, abs=0.1)
+        clip = decode_audio_tail(str(source), str(tmp_path / "decoded.wav"), 0.0, duration)
+        decode = patch(decode_target, wraps=decode_audio_tail)
+    assert duration - clip.duration > 15.0  # Enter the tail check.
+    assert clip.last_audible_sample_time == pytest.approx(clip.duration, abs=0.1)
+
+    runtime.set_duration(duration)
+    runtime.generate.return_value = _result((0.0, clip.duration, "S01", "你好。"))
+    with decode as read_tail, caplog.at_level("INFO"), pytest.raises(TranscriptionOutputError) as error:
+        _run(runtime, audio=str(source))
+    read_tail.assert_called_once()
+    assert str(error.value) == TAIL_ERROR
+    assert [record.getMessage() for record in caplog.records if record.name == "src.core.mlx_engine"] == [
+        f"MOSS tail rejected by short decode: decoded_end={clip.duration:.6f} duration={duration:.6f}",
+    ]
+    runtime.generate.assert_called_once()
+
+
+def test_uncut_mp3_with_a_silent_ending_is_accepted(
+    runtime: Runtime, tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    source = tmp_path / "recording.mp3"
+    _write_compressed_recording(source, "libmp3lame")
+    runtime.set_duration(probe_audio_duration(str(source)))
+    runtime.generate.return_value = _result((0.0, 46.0, "S01", "你好。"))
+
+    with caplog.at_level("INFO"):
+        assert _run(runtime, audio=str(source))["text"] == "你好。"
+    assert "accepted by audio level" in caplog.text
+    runtime.generate.assert_called_once()
+
+
+@pytest.mark.parametrize(("clip_duration", "accepted"), [
+    (207.999, False), (208.0, True), (208.001, True), (213.0, True),
+])
+def test_decoded_end_uses_the_recording_timeline_and_allows_a_two_second_shortfall(
+    runtime: Runtime, clip_duration: float, accepted: bool,
+) -> None:
+    runtime.set_duration(270.0)
+    runtime.generate.return_value = _result((0.0, 240.0, "S01", "你好。"))
+    clip = DecodedAudioTail(clip_duration, 180.0)
+    with patch("src.core.mlx_engine.decode_audio_tail", return_value=clip) as decode:
+        if accepted:
+            assert _run(runtime)["text"] == "你好。"
+        else:
+            with pytest.raises(TranscriptionOutputError) as error:
+                _run(runtime)
+            assert str(error.value) == TAIL_ERROR
+    assert decode.call_args.args[2:] == (60.0, 270.0)
+    runtime.generate.assert_called_once()
 
 
 def test_a_48_khz_stereo_recording_is_measured_on_its_own_timeline(runtime: Runtime, tmp_path: Path) -> None:
