@@ -240,7 +240,7 @@ translation failure in [issue #42](https://github.com/austery/local-asr-service/
 
 ## Explicit cloud extension (2026-10-29, issue #62)
 
-Retired on 2026-12-30. A paid cloud API need not pass through a local gateway.
+Retired on 2026-12-30 (owner approval pending). A paid cloud API need not pass through a local gateway.
 Call the provider directly.
 
 The owner approved a narrow extension for explicit cloud diarized file

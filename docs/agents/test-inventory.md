@@ -148,8 +148,8 @@ separately from guard removal.
 
 ### Paid call counts
 
-| Guard and location | Protecting pytest nodes | Fault injection |
-| --- | --- | --- |
+The gateway has no paid path. The retired Deepgram names are covered in
+[Guards and fitness rules](#guards-and-fitness-rules).
 
 ### Do not return success on failure
 

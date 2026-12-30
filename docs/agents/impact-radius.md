@@ -309,7 +309,7 @@ Other paths still marked **Unknown**:
   runs through `tests/unit/test_pipeline_registry.py` to prove the retired
   `qwen3-sortformer` pipeline stays retired (SPEC-016).
 - **Plans cited as design, scope or decision records.**
-  `docs/plans/2026-10-29-cloud-diarized-transcription.md` (retired, cited by ADR-002),
+  `docs/plans/2026-10-29-cloud-diarized-transcription.md` (retired; scope record of the cloud extension),
   `docs/_archive/2026-03-08-subprocess-model-isolation-design.md` and
   `docs/_archive/2026-03-08-subprocess-model-isolation.md` (cited by SPEC-009),
   `docs/plans/2026-10-23-nemotron-diarization-poc.md` and
