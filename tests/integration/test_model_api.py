@@ -614,6 +614,7 @@ def test_moss_split_http_result(
         result = response.json()
         assert result["unlinked_speakers"] == (["S02"] if new_label else [])
         assert result["duration"] == seconds
+        assert result["text"] and result["text"] == " ".join(segment["text"] for segment in result["segments"])
         assert result["language"] == language
         assert result["segments"][-1]["speaker"] == ("S02" if new_label else "S01")
 

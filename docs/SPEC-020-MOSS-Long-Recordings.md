@@ -193,7 +193,7 @@ Brief for its own project, after deployment:
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
-A set of 87 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
+A set of 91 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
 missed voice, a third voice under the others and divided turns. It counts characters and tenths of a second on its own, not with
 the join code. The cuts, links, labels and all other segments equal the experiment on the 22 saved joins (private check).
 Those joins were also used to choose the rule, so they do not prove it. The acceptance recordings EN2009d and the Mandarin one were not.

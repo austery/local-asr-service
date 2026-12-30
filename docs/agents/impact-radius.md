@@ -92,7 +92,7 @@ make it structure.
 - Response normalization: `src/services/execution.py` (`TranscriptionResultDict`,
   `TranscriptionResult`) and `src/services/transcription.py`
   (`_coerce_transcription_result`, an allowlist that keeps only `text`,
-  `segments`, `duration` and `language`; it also builds `WorkerJob`).
+  `segments`, `duration`, `language` and `unlinked_speakers`; it also builds `WorkerJob`).
 - Transcript text producers, whose output PureSubs stores as
   `[<speaker>]: <text>` (`LocalWhisperService.ts`, lines ~238-244):
   `src/core/funasr_engine.py` (`Speaker N` labels, txt rendering, subtitle cues),

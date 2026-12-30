@@ -396,6 +396,32 @@ def test_a_sentence_that_repeats_the_end_of_the_one_before_comes_back() -> None:
     assert _restored([question, lost], _around((1250, 1255)), [*_around((1250, 1255)), whole]) == []
 
 
+def test_an_answer_that_repeats_the_whole_question_comes_back() -> None:
+    """The case from review 4 of the simplified code: the question stood in for half of the answer."""
+    question = _segment(1250, 1251.5, "S01", "今天能不能签合同？")
+    answer = _segment(1251.6, 1254.8, "S02", "今天能不能签合同，必须先让律师确认。")
+    meanwhile = _segment(1251.6, 1254.8, "S03", "喂，大家听得到我说话吗？声音有点小。")
+    assert _restored([answer], [*_around((1250, 1251.5)), question, meanwhile]) == [answer["text"]]
+
+
+def test_a_piece_of_a_neighbour_does_not_stand_in_for_a_lost_sentence() -> None:
+    """The other part divides the sentence before. Its second piece shares half of the lost words."""
+    before = _segment(1250, 1252.5, "S01", "再说一下下个月的房租吧")
+    lost = _segment(1252.5, 1255, "S01", "下个月的房租千万别再转了")
+    meanwhile = _segment(1252.5, 1255, "S02", "我刚刚跟中介通过电话")
+    pieces = [_segment(1250, 1251.2, "S01", "再说一下"), _segment(1251.2, 1252.5, "S01", "下个月的房租吧")]
+    around = _around((1250, 1252.5))
+    assert lost["text"] in _restored([before, lost], [*around, meanwhile], [*around, *pieces, meanwhile])
+
+
+def test_pieces_of_a_sentence_count_when_a_neighbour_says_the_same_and_more() -> None:
+    said = _segment(1250, 1252, "S01", "one two three four")
+    longer = _segment(1252, 1254, "S02", "one two three four five")
+    pieces = [_segment(1250, 1251, "S01", "one two"), _segment(1251, 1252, "S01", "three four")]
+    around = _around((1250, 1252))
+    assert _restored([said], [*around, longer], [*around, *pieces, longer]) == []
+
+
 def test_every_chinese_character_counts() -> None:
     """The zero in a year is outside the main block, and a run of them must not count as one word."""
     text = "二〇〇一年到二〇〇三年的档案目前都还不能对外开放"

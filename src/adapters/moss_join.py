@@ -247,13 +247,17 @@ def _found(words: list[str], other_words: list[str]) -> int:
 
 
 def _belongs_to_another(other: MossSegment, segment: MossSegment, own: list[MossSegment]) -> bool:
-    """Whether a neighbour of `segment` has all the words of a kept segment, and `segment` does not.
+    """Whether a kept segment is the other part's version of a neighbour and says nothing about `segment`.
 
-    Then the kept segment is the other part's version of that neighbour and says nothing about `segment`.
+    It is when a neighbour has the same words, or has all of them and `segment` does not.
     """
-    words = _words(other)
-    return _found(words, _words(segment)) < len(words) and any(
-        _found(words, _words(neighbour)) == len(words) for neighbour in own if neighbour is not segment
+    words, segment_words = _words(other), _words(segment)
+    if words == segment_words:
+        return False
+    neighbours = [_words(neighbour) for neighbour in own if neighbour is not segment]
+    return words in neighbours or (
+        _found(words, segment_words) < len(words)
+        and any(_found(words, neighbour) == len(words) for neighbour in neighbours)
     )
 
 
