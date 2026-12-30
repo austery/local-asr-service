@@ -114,6 +114,7 @@ not learn about parts.
    Repeating is better than losing words without a trace. A reply of a second or two can still be lost: in 1,182
    synthetic overlaps made for this case, 34 s in total and at most 2.4 s in one. The log gives the split seconds.
    None of the 22 saved joins split a turn.
+   Times are matched in milliseconds. All 54,530 timestamps of 72 saved MOSS outputs have two decimals.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
 
 **Files:** a new `src/adapters/moss_join.py` (pure functions, no model, no audio), `mlx_engine.py`,
@@ -188,7 +189,7 @@ Brief for its own project, after deployment:
 
 The model-free tests detected 58 targeted faults injected in the test processes. These covered
 admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 43 faults, written by the reviewer, was caught too.
+repeat safeguards, and the optional JSON field. A second set of 44 faults, written by the reviewer, was caught too.
 The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
 timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
 

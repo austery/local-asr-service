@@ -150,10 +150,14 @@ def test_decode_failure_returns_uncovered_tail_before_inference(split: SplitRunt
     split.generate.assert_not_called()
 
 
-def test_a_decode_exactly_two_seconds_short_survives_binary_rounding(split: SplitRuntime) -> None:
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_a_decode_exactly_two_seconds_short_survives_binary_rounding(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, language: str,
+) -> None:
+    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     split.duration = 4096.006
-    split.shortfall = 4096.006 - 4094.006
-    assert split.transcribe()["duration"] == pytest.approx(4094.006)
+    split.decode.side_effect = lambda audio, dest, duration: Path(dest).write_bytes(b"decoded") and 65_504_096 / 16000
+    assert split.transcribe(language)["duration"] == 4094.006
 
 
 @pytest.mark.parametrize(("extra", "accepted"), [(2.0, True), (2.001, False)])

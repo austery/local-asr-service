@@ -92,6 +92,8 @@ class _MossPartRejected(TranscriptionOutputError):
 _MOSS_TAIL_CONTEXT_SECONDS = 180.0
 # Containers can round and pad slightly. Finished private recordings differed by well under 0.1 s.
 _MOSS_DECODED_END_TOLERANCE_SECONDS = 2.0
+# Keeps a shortfall of exactly that size from failing through binary rounding, in every language.
+_MOSS_TIME_SLACK_SECONDS = 1e-6
 # MOSS encodes audio in 30 s windows. The second run must drop at least one of them: on (almost)
 # the same input this deterministic model repeats an early stop and would confirm itself.
 _MOSS_MIN_CONFIRM_START_SECONDS = 30.0
@@ -342,7 +344,7 @@ def _transcribe_moss_split(  # noqa: PLR0913
     except _MOSS_DECODE_ERRORS as exc:
         logger.info("MOSS recording decode failed (%s): duration=%.6f", type(exc).__name__, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an unreadable tail.") from None
-    if duration - decoded_duration > _MOSS_DECODED_END_TOLERANCE_SECONDS + policy.output.float_slack:
+    if duration - decoded_duration > _MOSS_DECODED_END_TOLERANCE_SECONDS + _MOSS_TIME_SLACK_SECONDS:
         logger.info("MOSS recording decode was short: decoded_end=%.6f duration=%.6f", decoded_duration, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an uncovered tail after decoding.")
     if decoded_duration - _MOSS_DECODED_END_TOLERANCE_SECONDS > policy.total_seconds:

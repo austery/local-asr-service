@@ -281,9 +281,10 @@ def join(parts: list[Part]) -> Joined:
         segment for index, part in enumerate(mapped) for segment in part
         if bounds[index] <= _middle(segment) < bounds[index + 1]
     ]
+    # A cut in a pause crosses no segment, so there is nothing to restore. Do not ask split_seconds:
+    # it is rounded for the log, and a cut 2 ms into a turn can still drop all of it.
     for report, before, after in zip(reports, mapped, mapped[1:], strict=False):
-        if report.split_seconds > 0:
-            segments += _restore_lost(before, after, report)
+        segments += _restore_lost(before, after, report)
     segments.sort(key=lambda segment: segment["start"])
     unlinked = list(dict.fromkeys(
         segment["speaker"] for segment in segments if segment["speaker"] in new_labels

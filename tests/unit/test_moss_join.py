@@ -196,6 +196,15 @@ def test_speech_that_the_parts_divide_at_different_points_is_never_lost(first_pi
     assert joined.segments == sorted(joined.segments, key=lambda seg: seg["start"])
 
 
+def test_a_turn_that_only_one_part_has_survives_a_cut_just_inside_it() -> None:
+    joined = join([
+        Part(0, 1320, [_segment(0, 1229.998, "S01"), _segment(1229.998, 1240, "S01", "only here"), _segment(1240, 1320, "S01")]),
+        Part(1140, 2460, [_segment(1140, 1230, "S01"), _segment(1240, 2460, "S01")]),
+    ])
+    assert joined.reports[0].cut == 1230 and joined.reports[0].split_seconds == 0
+    assert [seg["text"] for seg in joined.segments].count("only here") == 1
+
+
 @pytest.mark.parametrize("duration", [3600.0, 5402.26, 7766.19, 17327.01])
 def test_every_overlap_is_exactly_three_minutes(duration: float) -> None:
     parts = plan(duration)
