@@ -27,12 +27,7 @@ _MAX_ECHOED_FORMAT_LENGTH = 40
 
 @dataclass(frozen=True)
 class EngineCapabilities:
-    """
-    Declares what a loaded ASR model can produce.
-
-    Frozen so capabilities are immutable after engine initialization.
-    Used by the API layer to validate requests before they reach the engine.
-    """
+    """Immutable declaration of model features for request validation before inference."""
 
     timestamp: bool = False
     diarization: bool = False
@@ -143,11 +138,6 @@ class ASREngine(Protocol):
     ASR 引擎抽象接口。
     所有引擎实现必须遵循此接口。
     """
-
-    @property
-    def capabilities(self) -> EngineCapabilities:
-        """Return the capabilities of the currently loaded model."""
-        ...
 
     def load(self) -> None:
         """

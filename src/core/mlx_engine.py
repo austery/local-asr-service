@@ -31,7 +31,6 @@ from src.adapters.cohere_output import format_cohere_output, normalize_cohere_ch
 from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
 from src.adapters.text import join_transcript_texts
 from src.core.base_engine import (
-    EngineCapabilities,
     OutputFormat,
     TranscriptionOutputError,
     is_builtin_number,
@@ -41,11 +40,10 @@ from src.core.base_engine import (
 )
 from src.core.model_registry import (
     COHERE_2B_MODEL_ID,
-    MOSS_MODEL_ALIAS,
     MOSS_MODEL_ID,
     QWEN3_ASR_MODEL_ID,
+    alias_for,
     is_qwen3_asr_model,
-    lookup,
     model_revision_for,
     moss_policy,
     normalize_cohere_language,
@@ -92,24 +90,6 @@ def _mlx_cache_limit(limit: int | None) -> Iterator[None]:
         finally:
             mx.set_cache_limit(previous)
 
-
-# Per-model capability profiles (prefix-matched, longest prefix wins)
-_MLX_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
-    "mlx-community/Qwen3-ASR": EngineCapabilities(
-        timestamp=True,
-        language_detect=True,
-    ),
-    "mlx-community/whisper": EngineCapabilities(
-        timestamp=True,
-        language_detect=True,
-    ),
-    "mlx-community/parakeet": EngineCapabilities(
-        timestamp=True,
-    ),
-}
-
-# Conservative default for unknown MLX models
-_MLX_DEFAULT_CAPS = EngineCapabilities()
 
 # Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
 # characters. Every other file had a maximum repeated span of 969 or less.
@@ -165,21 +145,6 @@ def _reject_repetition_loop(result: object, chunk_index: int) -> None:
         )
 
 
-def _resolve_mlx_capabilities(model_id: str) -> EngineCapabilities:
-    """Resolve capabilities via longest-prefix match against model_id."""
-    if model_id == MOSS_MODEL_ID:
-        return lookup(MOSS_MODEL_ALIAS).capabilities
-    if model_id == COHERE_2B_MODEL_ID:
-        return lookup(model_id).capabilities
-    best_match = ""
-    best_caps = _MLX_DEFAULT_CAPS
-    for prefix, caps in _MLX_MODEL_CAPABILITIES.items():
-        if model_id.startswith(prefix) and len(prefix) > len(best_match):
-            best_match = prefix
-            best_caps = caps
-    return best_caps
-
-
 def _mlx_output_format(options: dict[str, object]) -> OutputFormat:
     """Read the first format that is set. None or an empty string counts as omitted, which means txt."""
     for name in ("output_format", "format", "response_format"):
@@ -206,7 +171,9 @@ def _subtitle_cue(segment: object, offset: float, output_format: str) -> tuple[f
     return None
 
 
-def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_format: str) -> str:
+def _render_subtitles(
+    results: list[object], chunks: list[AudioChunk], output_format: str, model: str,
+) -> str:
     cues: list[tuple[float, float, str]] = []
     for result, chunk in zip(results, chunks, strict=True):
         cue_count_before_chunk = len(cues)
@@ -224,7 +191,7 @@ def _render_subtitles(results: list[object], chunks: list[AudioChunk], output_fo
             and chunk_text.strip()
         ):
             raise TranscriptionOutputError(
-                "qwen3-asr returned text without segment timestamps. "
+                f"{model} returned text without segment timestamps. "
                 f"{output_format.upper()} cannot be built. Use response_format=verbose_json or text."
             )
     if output_format == "vtt":
@@ -241,14 +208,9 @@ class MlxAudioEngine:
 
     def __init__(self, model_id: str = QWEN3_ASR_MODEL_ID):
         self.model_id = model_id
-        self._capabilities = _resolve_mlx_capabilities(model_id)
         self.model = None
         self.chunking_service = AudioChunkingService()
         print(f"⚙️ MLX Engine initialized. Model: {self.model_id}")
-
-    @property
-    def capabilities(self) -> EngineCapabilities:
-        return self._capabilities
 
     def load(self) -> None:
         """
@@ -392,7 +354,9 @@ class MlxAudioEngine:
             if output_format == "json":
                 final_result = self._merge_json_results(results, chunks)
             elif subtitle_output:
-                final_result = _render_subtitles(results, chunks, output_format)
+                final_result = _render_subtitles(
+                    results, chunks, output_format, alias_for(self.model_id) or self.model_id,
+                )
             else:
                 texts = []
                 for result in results:

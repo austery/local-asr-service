@@ -2,43 +2,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.core.base_engine import EngineCapabilities
-from src.core.funasr_engine import (
-    DEFAULT_MODEL_ID,
-    FunASREngine,
-    _resolve_capabilities,
-)
+from src.core.funasr_engine import DEFAULT_MODEL_ID, FunASREngine
 
 
-class TestEngineCapabilities:
-    """Test EngineCapabilities dataclass and prefix-matching resolution."""
-
-    def test_paraformer_capabilities(self):
-        """Paraformer models get timestamp + diarization + language_detect."""
-        caps = _resolve_capabilities(DEFAULT_MODEL_ID)
-        assert caps.timestamp is True
-        assert caps.diarization is True
-        assert caps.language_detect is True
-        assert caps.emotion_tags is False
-
-    @pytest.mark.parametrize("model_id", ["iic/SenseVoiceSmall", "iic/SenseVoiceLarge"])
-    def test_sensevoice_has_no_funasr_capability_profile(self, model_id: str) -> None:
-        assert _resolve_capabilities(model_id) == EngineCapabilities()
-
-    def test_unknown_model_conservative_defaults(self):
-        """Unknown models get all-false capabilities (conservative)."""
-        caps = _resolve_capabilities("iic/some_unknown_model")
-        assert caps.timestamp is False
-        assert caps.diarization is False
-        assert caps.emotion_tags is False
-        assert caps.language_detect is False
-
-    def test_capabilities_frozen(self):
-        """Capabilities dataclass is immutable."""
-        caps = EngineCapabilities(timestamp=True)
-        with pytest.raises(AttributeError):
-            caps.timestamp = False  # type: ignore[misc]
-
+class TestFunASRSpeakerModel:
     def test_custom_model_loads_without_speaker_model(self) -> None:
         """A custom FunASR model without diarization still uses VAD and punctuation."""
         with patch("src.core.funasr_engine.AutoModel") as mock_auto:
@@ -49,28 +16,16 @@ class TestEngineCapabilities:
             assert call_kwargs["vad_model"] == "fsmn-vad"
             assert call_kwargs["punc_model"] == "ct-punc"
 
-    def test_paraformer_load_with_spk_model(self):
+    @pytest.mark.parametrize("model_id", [
+        DEFAULT_MODEL_ID, "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    ])
+    def test_paraformer_load_with_spk_model(self, model_id: str) -> None:
         """Paraformer model SHOULD load spk_model='cam++' during load()."""
         with patch("src.core.funasr_engine.AutoModel") as mock_auto:
-            engine = FunASREngine(model_id=DEFAULT_MODEL_ID, device="cpu")
+            engine = FunASREngine(model_id=model_id, device="cpu")
             engine.load()
             call_kwargs = mock_auto.call_args.kwargs
             assert call_kwargs["spk_model"] == "cam++"
-
-    def test_longest_prefix_match(self):
-        """Longer prefix should win over shorter prefix."""
-        # "iic/speech_seaco_paraformer" is longer than "iic/speech_paraformer"
-        caps = _resolve_capabilities(
-            "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
-        )
-        assert caps.timestamp is True
-        assert caps.diarization is True
-
-    def test_capabilities_property_on_engine(self):
-        """Engine exposes capabilities as a property."""
-        engine = FunASREngine(model_id=DEFAULT_MODEL_ID, device="cpu")
-        assert engine.capabilities.emotion_tags is False
-        assert engine.capabilities.diarization is True
 
 
 class TestFunASREngine:

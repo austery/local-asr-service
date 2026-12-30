@@ -12,7 +12,7 @@ import pytest
 
 from src.core.base_engine import TranscriptionInputError, TranscriptionOutputError
 from src.core.mlx_engine import MlxAudioEngine
-from src.core.model_registry import MOSS_MODEL_ID, lookup
+from src.core.model_registry import MOSS_MODEL_ID
 
 _Runtime = tuple[MlxAudioEngine, MagicMock, MagicMock]
 
@@ -38,16 +38,6 @@ def runtime() -> Iterator[_Runtime]:
         engine = MlxAudioEngine(MOSS_MODEL_ID)
         engine.model = object()
         yield engine, generate, chunker.return_value
-
-
-def test_alias_and_engine_declare_the_same_native_capabilities(runtime: _Runtime) -> None:
-    engine, _, _ = runtime
-    spec = lookup("moss-transcribe-diarize")
-    assert lookup(MOSS_MODEL_ID) == spec
-    assert spec.engine_type == "mlx"
-    assert spec.capabilities == engine.capabilities
-    assert engine.capabilities.timestamp and engine.capabilities.diarization
-    assert not engine.capabilities.language_detect
 
 
 def test_whole_recording_uses_tested_budget_and_normalizes_speakers(runtime: _Runtime) -> None:

@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Accept SRT, VTT and `with_timestamp` requests for unregistered Paraformer,
+  Qwen3-ASR and Whisper paths when `ALLOW_CUSTOM_MODELS=true`. They returned HTTP
+  400 before.
+
 - Return WebVTT from `moss-transcribe-diarize` for `response_format=vtt`. It
   returned HTTP 400 before. MOSS output checks are unchanged.
 

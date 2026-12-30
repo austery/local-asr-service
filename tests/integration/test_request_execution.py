@@ -40,6 +40,7 @@ class WorkerControl:
     release: asyncio.Event = field(default_factory=asyncio.Event)
     admitted: asyncio.Event = field(default_factory=asyncio.Event)
     jobs: list[tuple[str, WorkerJob]] = field(default_factory=list)
+    started_models: list[str] = field(default_factory=list)
     fail_start: bool = False
 
 
@@ -65,6 +66,7 @@ class ControlledService(TranscriptionService):
         class ControlledTransport(FakeTransport):
             def start(self) -> None:
                 self.running = True
+                control.started_models.append(self.config.model_id)
                 control.starting.set()
 
             def receive(self) -> object:
@@ -83,7 +85,11 @@ class ControlledService(TranscriptionService):
     def _deliver(self, transport: FakeTransport, job: WorkerJob) -> None:
         assert self.current_model_spec is not None
         self.control.jobs.append((self.current_model_spec.alias, job))
-        transport.messages.put(("RESULT", job.uid, {"text": "controlled result"}))
+        payload = (
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\ncontrolled result\n"
+            if job.params.get("output_format") == "vtt" else {"text": "controlled result"}
+        )
+        transport.messages.put(("RESULT", job.uid, payload))
 
 
 def _app(service: TranscriptionService) -> FastAPI:
@@ -757,6 +763,60 @@ async def test_custom_model_returns_its_full_path_identity() -> None:
     assert response.status_code == 200
     assert response.json()["model"] == "mlx-community/custom"
     await service.stop_worker()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_id", [
+    "mlx-community/whisper-large-v3", "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+])
+@pytest.mark.parametrize(("response_format", "output_format", "with_timestamp"), [
+    ("srt", "srt", False), ("vtt", "vtt", False), ("text", "txt", True),
+])
+async def test_custom_model_family_accepts_timed_output(
+    model_id: str, response_format: str, output_format: str, with_timestamp: bool,
+) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    try:
+        with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True):
+            async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+                response = await client.post(
+                    "/v1/audio/transcriptions",
+                    data={
+                        "model": model_id, "response_format": response_format, "with_timestamp": str(with_timestamp),
+                    },
+                    files={"file": ("request.wav", b"audio", "audio/wav")},
+                )
+        assert response.status_code == 200, response.text
+        assert control.started_models == [model_id]
+        [(selected, job)] = control.jobs
+        assert selected == model_id
+        assert job.params["output_format"] == output_format
+        assert job.params["with_timestamp"] is with_timestamp
+    finally:
+        await service.stop_worker()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_id", ["mlx-community/parakeet-tdt-0.6b-v2", "mlx-community/custom"])
+async def test_custom_model_without_timestamps_rejects_srt_before_startup(model_id: str) -> None:
+    control = WorkerControl()
+    control.release.set()
+    service = ControlledService(lookup("paraformer"), control)
+    try:
+        with patch("src.api.routes.ALLOW_CUSTOM_MODELS", True):
+            async with AsyncClient(transport=ASGITransport(app=_app(service)), base_url="http://test") as client:
+                response = await client.post(
+                    "/v1/audio/transcriptions", data={"model": model_id, "response_format": "srt"},
+                    files={"file": ("request.wav", b"audio", "audio/wav")},
+                )
+        assert response.status_code == 400
+        assert "SRT format requires timestamp support" in response.json()["detail"]
+        assert not control.starting.is_set()
+        assert control.jobs == []
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.asyncio

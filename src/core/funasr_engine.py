@@ -7,45 +7,17 @@ import torch
 from funasr import AutoModel
 
 from src.core.base_engine import (
-    EngineCapabilities,
     TranscriptionOutputError,
     is_builtin_number,
     parse_output_format,
     render_srt,
     render_webvtt,
 )
+from src.core.model_registry import capabilities_for
 
 # 推荐使用的 Paraformer 模型 ID (支持时间戳，必须用于说话人分离)
 # SEACO-Paraformer 是目前阿里最成熟的串联模型，中文识别 SOTA
 DEFAULT_MODEL_ID = "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
-
-# Per-model capability profiles (prefix-matched, longest prefix wins)
-_FUNASR_MODEL_CAPABILITIES: dict[str, EngineCapabilities] = {
-    "iic/speech_seaco_paraformer": EngineCapabilities(
-        timestamp=True,
-        diarization=True,
-        language_detect=True,
-    ),
-    "iic/speech_paraformer": EngineCapabilities(
-        timestamp=True,
-        diarization=True,
-        language_detect=True,
-    ),
-}
-
-# Conservative default for unknown FunASR models
-_FUNASR_DEFAULT_CAPS = EngineCapabilities()
-
-
-def _resolve_capabilities(model_id: str) -> EngineCapabilities:
-    """Resolve capabilities via longest-prefix match against model_id."""
-    best_match = ""
-    best_caps = _FUNASR_DEFAULT_CAPS
-    for prefix, caps in _FUNASR_MODEL_CAPABILITIES.items():
-        if model_id.startswith(prefix) and len(prefix) > len(best_match):
-            best_match = prefix
-            best_caps = caps
-    return best_caps
 
 
 def _speaker_label(sentence: dict[str, object]) -> str:
@@ -66,7 +38,7 @@ class FunASREngine:
 
     def __init__(self, model_id: str = DEFAULT_MODEL_ID, device: str | None = None):
         self.model_id = model_id
-        self._capabilities = _resolve_capabilities(model_id)
+        self._use_speaker_model = capabilities_for(model_id).diarization
         # 自动检测 Apple Silicon (MPS) 环境
         if device is None:
             self.device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -75,12 +47,8 @@ class FunASREngine:
 
         self.model = None
         print(f"⚙️ Engine initialized. Target device: {self.device}")
-        if not self._capabilities.diarization:
+        if not self._use_speaker_model:
             print(f"ℹ️  Model '{model_id}' does not support diarization. Speaker model disabled.")
-
-    @property
-    def capabilities(self) -> EngineCapabilities:
-        return self._capabilities
 
     def load(self) -> None:
         """
@@ -114,7 +82,7 @@ class FunASREngine:
                 disable_update=True,  # 禁止每次都去 check update，加快启动速度
                 log_level="ERROR",  # 减少刷屏日志
             )
-            if self._capabilities.diarization:
+            if self._use_speaker_model:
                 model_kwargs["spk_model"] = "cam++"  # 声纹识别模型（说话人分离）
 
             self.model = AutoModel(**model_kwargs)
