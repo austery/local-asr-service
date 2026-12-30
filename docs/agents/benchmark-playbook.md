@@ -268,6 +268,9 @@ any diagnostic or measurement repeats in the run manifest.
 
 ## Run hygiene
 
+[ADR-007](../ADR-007-Audio-And-Transcript-Privacy.md) sets the privacy rules for recordings,
+transcripts and what cloud agents may read.
+
 1. Keep port 50700 running unless the owner's approval card authorizes a stop
    for this run. If stopping is approved, record the serving revision and
    restoration command first. Arrange automatic restart on success, failure,
@@ -302,7 +305,9 @@ reference, after deterministic checks. Blind the side names and reverse order
 to check position bias. Use human decisions on listening clips as calibration
 labels. Start the clips at least 5 s before the compared region. Record the
 judge identity, prompt hash, order, rubric, agreement with listeners, and
-unresolved disagreements. Use the result to locate audio for review. Keep
+unresolved disagreements. For private recordings, a cloud judge gets only the
+doubtful transcript text and never audio, as [ADR-007](../ADR-007-Audio-And-Transcript-Privacy.md) requires.
+Use the result to locate audio for review. Keep
 human listening and deterministic evidence as the basis for the verdict.
 
 ## Decision

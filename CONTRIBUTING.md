@@ -56,5 +56,6 @@ other users' gateways, model caches and paid services out of the test.
   A passing mock test cannot establish transcription quality.
 - Describe what changed, which checks ran, and any skipped checks in the PR.
   Keep recordings, raw transcripts, logs, private paths and credentials out of Git.
+  See [audio and transcript privacy](docs/ADR-007-Audio-And-Transcript-Privacy.md).
 
 See the [roadmap](ROADMAP.md) for useful small contributions.
