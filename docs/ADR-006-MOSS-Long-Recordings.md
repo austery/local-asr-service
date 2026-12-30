@@ -1,7 +1,7 @@
 ---
 specId: ADR-006
 title: MOSS Splits Long Recordings and Matches Speakers in the Overlap
-status: Accepted for Mandarin on 2026-12-30. English added the same day at the owner's request, enabled only after its own test
+status: Accepted for Mandarin on 2026-12-30. English waits for the owner after its first test
 creationDate: 2026-12-30
 lastUpdateDate: 2026-12-30
 deciders:
@@ -50,8 +50,8 @@ original download, and the gateway does any conversion. Size is no second reason
 - **It never guesses.** Without that evidence a label becomes a new speaker. One person with two
   labels is a smaller error than two people with one label.
 - **All or nothing.** A part that fails twice fails the request. No transcript mixes two models.
-- **MOSS only, one rule for both languages.** The splitting experiment covered Mandarin only. English is
-  enabled when it passes the test in SPEC-020 section 7. If it fails, English keeps 1,800 s and the owner decides.
+- **MOSS only, one rule for both languages.** English failed its first test, because MOSS
+  gave two people one label inside a part. It keeps 1,800 s until the owner decides.
 
 This supersedes the row "MOSS in chunks with speaker matching" and the English limit in ADR-004, and for this case only
 the ADR-002 rule against more reconciliation logic. Everything else there holds. In particular, these
@@ -75,5 +75,7 @@ repair of speaker labels. Each needs its own decision.
 - Splitting costs some accuracy: 1.79 points of cpCER on two hard meetings, 22.13% against 20.34%
   in one pass. Paraformer has about 87% on the same two.
 - A person who says almost nothing in an overlap can get a second label.
+- MOSS can give two people one label inside a part. The overlap shows about half of these faults, and such a part is
+  repeated once. The rest stays undetected, as in one pass today.
 - One long recording holds the only queue for up to about 95 minutes.
 - When upstream MOSS handles such recordings reliably in one pass, this module should be deleted.

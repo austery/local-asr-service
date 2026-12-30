@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Mandarin approved 2026-12-30. Revised the same day for English and file size. Not implemented
+status: Mandarin approved 2026-12-30. English waits for the owner after its first test. Not implemented
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
@@ -44,8 +44,28 @@ before the first model run. The link values were chosen earlier on saved outputs
 - **English was not in this experiment.** Known: one pass stopped at about 32 of 51 minutes (issue 165).
   In the [English benchmark](plans/2026-12-02-longform-english-benchmark-results.md) a 57-minute interview
   in two parts of under 30 minutes finished with 9.7% WER, but its speakers were linked by voice, not by overlap.
-- **Not covered:** a recording over 52 minutes with three or more people, one over 132 minutes, and a
-  part rescued by the retry. No retry has succeeded yet.
+- **Not covered:** a Mandarin recording over 52 minutes with three or more people, and one over 132 minutes.
+  No retry of a rejected part has succeeded yet.
+
+### English test and shared labels, 2026-12-30
+
+A **shared label** holds two people: the second has at least 30 s and 10% of its clean speech.
+
+| Recording | Parts | Error rate, against the saved result | Shared label |
+| --- | ---: | --- | --- |
+| AMI ES2004b, 39 min, 4 people | 2 | cpWER 9.75%, 9.03% in one pass | none |
+| Hoover interview, 57 min, 4 people | 3 | WER 9.96%, 9.71% in two parts | **one, in part 3** |
+
+- **The English test failed its frozen rules.** MOSS itself gave two guests one label inside part 3. The join was
+  not the cause: it refused to link that label, because it matched two earlier ones almost equally.
+- **How common.** That is the only case in all saved MOSS results. Against human references, MOSS had none in 13
+  Mandarin runs and parts and none in 5 English ones. Paraformer had three in 8 Mandarin runs, with 13.4% of the
+  clean speech under the wrong person. A voice check agrees for the other Mandarin parts. It could not
+  separate the voices in the Hoover interview, so that case rests on a second method chosen afterwards.
+- **A moved start repaired it.** Part 3 again, starting 17 s earlier: four labels for four people, all links right. One case
+  only, tried after the fault was known.
+- **The mark in section 3, step 6** was fixed before it was counted. In 22 saved joins it marked that part and nothing else.
+  In simulation it gave no false alarm in 1,305 windows and found 493 of 928 planted faults (53%).
 
 ## 3. Design
 
@@ -65,6 +85,11 @@ not learn about parts.
 6. **Link** two labels when they share at least 3 s in which nobody else speaks, at least twice as
    much as any rival on either side, and at least half of the smaller label's own time. Otherwise the
    label gets the next free number.
+   **Mark a suspect part.** When a label shares at least 3 s with each of two labels across the overlap, and the larger
+   share is less than twice the smaller, the part that holds the single label may have given two people one label.
+   Repeat that part once with its start moved as in step 5, link all parts again, and keep the new version only if
+   the mark is gone. A part is repeated at most once for any reason. This repeat is optional: it is skipped when it may not
+   fit before the deadline, and if it fails, the first version stays. It finds about half of such faults.
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
    Without a pause, cut where the least speech is split. A segment belongs to the side that holds its midpoint.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
@@ -127,6 +152,9 @@ Brief for its own project, after deployment:
 
 - Permuted labels over several joins, a person silent in the overlap, crosstalk, two people merged in one part, a
   link just under and at each limit.
+- Every label matches `S` plus digits, unlinked ones included. An unlinked label never reuses a number.
+- The mark: in both directions, at and just past each limit. Its repeat is kept, dropped, skipped for lack of time, and
+  failed. None of these fails a request that would otherwise pass.
 - A cut with and without a pause: every turn exactly once.
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
@@ -140,7 +168,7 @@ With the existing harness and unchanged link rules, on public recordings that ha
 - Hoover interview, 57 min, host and three guests, human captions: every part finishes, WER at most 2.0 points above
   the saved 9.7%, and the voice comparison finds no two people under one label.
 
-If either fails, English keeps 1,800 s, Mandarin goes on, and the owner decides about English.
+**Result: failed**, see section 2. Until the owner decides, English keeps 1,800 s and callers keep their English split.
 
 **Real recordings over HTTP on an isolated instance, about 2.5 hours, best at night**
 
@@ -162,4 +190,4 @@ Stored transcripts keep their labels.
 Approved on 2026-12-30: the boundary change in ADR-006, the 5-hour limit, the field `unlinked_speakers`, and removing
 the unused matcher. The same day the owner asked for one rule in both languages, with file size as the only other limit.
 
-Open: merging, deployment, and the `.env` upload limit, each on its own.
+Open: whether English is enabled, merging, deployment, and the `.env` upload limit, each on its own.
