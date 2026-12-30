@@ -19,8 +19,8 @@ from src.core.model_registry import (
     moss_policy,
     normalize_cohere_language,
     normalize_qwen3_language,
-    validate_moss_request,
 )
+from src.services.execution import ExecutionPlan
 
 
 class TestLookup:
@@ -223,11 +223,14 @@ def test_moss_rejects_unsupported_language_before_checking_format(language: obje
     with pytest.raises(TranscriptionInputError) as policy_error:
         moss_policy(language)
     with pytest.raises(TranscriptionInputError) as request_error:
-        validate_moss_request(language, "vtt")
+        ExecutionPlan.select(lookup("moss-transcribe-diarize"), "").validate(
+            {"language": language, "output_format": "ass"}
+        )
     assert str(policy_error.value) == str(request_error.value) == expected
 
 
 def test_moss_rejects_unsupported_format_for_supported_language() -> None:
-    with pytest.raises(TranscriptionInputError) as exc:
-        validate_moss_request("en-us", "vtt")
-    assert str(exc.value) == "MOSS supports json, text, and srt output formats."
+    with pytest.raises(TranscriptionInputError, match="Unsupported output format 'ass'"):
+        ExecutionPlan.select(lookup("moss-transcribe-diarize"), "").validate(
+            {"language": "en-us", "output_format": "ass"}
+        )

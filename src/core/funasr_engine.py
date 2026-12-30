@@ -11,6 +11,7 @@ from src.core.base_engine import (
     TranscriptionOutputError,
     is_builtin_number,
     parse_output_format,
+    render_srt,
     render_webvtt,
 )
 
@@ -178,7 +179,7 @@ class FunASREngine:
         result_data = res[0] if res else {}
         text = result_data.get("text", "")
 
-        sentence_info = result_data.get("sentence_info", [])
+        sentence_info = result_data.get("sentence_info") or []
 
         # === 内存优化：打扫战场 ===
         if self.device == "mps":
@@ -186,8 +187,9 @@ class FunASREngine:
         elif self.device == "cuda":
             torch.cuda.empty_cache()
 
-        if effective_format == "vtt":
-            return self._format_as_webvtt(text, sentence_info)
+        if effective_format in ("srt", "vtt"):
+            cues = self._subtitle_cues(text, sentence_info)
+            return render_webvtt(cues) if effective_format == "vtt" else render_srt(cues)
 
         # 兜底：如果模型没返回分句信息，直接返回全文
         if not sentence_info:
@@ -198,16 +200,14 @@ class FunASREngine:
         # 根据输出格式渲染
         if effective_format == "txt":
             return self._format_as_txt(sentence_info, with_timestamp)
-        if effective_format == "srt":
-            return self._format_as_srt(sentence_info)
-
         if effective_format == "json":
             return self._format_as_json(text, sentence_info)
         assert_never(effective_format)
 
     @staticmethod
-    def _format_as_webvtt(text: str, sentence_info: list[dict]) -> str:
-        if text.strip() and not sentence_info:
+    def _subtitle_cues(text: str, sentence_info: list[dict]) -> list[tuple[float, float, str]]:
+        """Build cues in seconds. Speech without usable sentence times fails the request."""
+        if not sentence_info and text.strip():
             raise TranscriptionOutputError("Model returned speech without subtitle timestamps.")
         cues = []
         for sentence in sentence_info:
@@ -217,7 +217,7 @@ class FunASREngine:
             speaker = _speaker_label(sentence)
             payload = sentence.get("text", "")
             cues.append((start / 1000, end / 1000, f"[{speaker}]: {payload}"))
-        return render_webvtt(cues)
+        return cues
 
     def _format_as_json(self, text: str, sentence_info: list[dict]) -> dict:
         """
@@ -270,43 +270,6 @@ class FunASREngine:
             lines.append(line)
 
         return "\n".join(lines)
-
-    def _format_as_srt(self, sentence_info: list[dict]) -> str:
-        """
-        生成标准 SRT 字幕格式。
-
-        格式:
-        1
-        00:00:05,000 --> 00:00:20,000
-        [Speaker 0]: so what is some of the questions？
-        """
-        lines = []
-
-        for idx, info in enumerate(sentence_info, start=1):
-            text = info.get("text", "")
-            start_ms = info.get("start", 0)
-            end_ms = info.get("end", 0)
-
-            # 毫秒转 SRT 时间格式 (HH:MM:SS,mmm)
-            start_srt = self._ms_to_srt_time(start_ms)
-            end_srt = self._ms_to_srt_time(end_ms)
-
-            # SRT 格式
-            lines.append(str(idx))
-            lines.append(f"{start_srt} --> {end_srt}")
-            lines.append(f"[{_speaker_label(info)}]: {text}")
-            lines.append("")  # 空行分隔
-
-        return "\n".join(lines)
-
-    def _ms_to_srt_time(self, ms: int) -> str:
-        """将毫秒转换为 SRT 时间格式 (HH:MM:SS,mmm)"""
-        ms = max(ms, 0)
-        hours = ms // 3600000
-        minutes = (ms % 3600000) // 60000
-        seconds = (ms % 60000) // 1000
-        milliseconds = ms % 1000
-        return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
 
     def release(self) -> None:
         """

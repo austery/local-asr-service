@@ -66,7 +66,7 @@ def test_request_owned_exports_are_cleaned_without_touching_cwd(
             elif output_format == "srt":
                 assert result == (
                     "1\n00:00:00,000 --> 00:00:01,000\nspeech\n\n"
-                    "2\n00:00:30,000 --> 00:00:31,000\nspeech\n\n"
+                    "2\n00:00:30,000 --> 00:00:31,000\nspeech\n"
                 )
             else:
                 if isinstance(result, dict):

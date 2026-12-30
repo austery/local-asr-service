@@ -668,7 +668,7 @@ async def test_mixed_runs_render_through_gateway_with_sequential_ids(format_name
                 "1\n00:00:00,250 --> 00:00:01,750\n[Speaker 4]: Alpha, beta\n\n"
                 "2\n00:00:02,250 --> 00:00:02,750\n[Speaker 9]: Gamma!\n\n"
                 "3\n00:00:03,250 --> 00:00:03,750\n[Speaker 4]: delta?\n\n"
-                "4\n00:00:04,250 --> 00:00:05,750\n[Speaker 9]: Epsilon zeta"
+                "4\n00:00:04,250 --> 00:00:05,750\n[Speaker 9]: Epsilon zeta\n"
             )
         else:
             body = response.json()

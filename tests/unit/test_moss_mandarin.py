@@ -18,7 +18,7 @@ from src.core.base_engine import (
     TranscriptionOutputError,
 )
 from src.core.mlx_engine import MlxAudioEngine
-from src.core.model_registry import MOSS_MODEL_ID, validate_moss_request
+from src.core.model_registry import MOSS_MODEL_ID
 from src.workers import model_worker
 
 GIB = 1 << 30
@@ -118,10 +118,21 @@ def test_english_call_is_unchanged_and_never_touches_the_cache_limit(runtime: Ru
     assert runtime.mlx.calls == []
 
 
-@pytest.mark.parametrize("output_format", ["vtt", "ass"])
-def test_mandarin_rejects_unsupported_formats(output_format: str) -> None:
-    with pytest.raises(TranscriptionInputError, match="json, text, and srt"):
-        validate_moss_request("zh", output_format)
+def test_mandarin_rejects_unsupported_formats(runtime: Runtime) -> None:
+    with pytest.raises(TranscriptionInputError, match="Unsupported output format 'ass'"):
+        runtime.engine.transcribe_file("recording.wav", "zh", output_format="ass")
+    runtime.generate.assert_not_called()
+
+
+def test_mandarin_subtitles_follow_the_sorted_segment_order(runtime: Runtime) -> None:
+    runtime.set_duration(3.0)
+    runtime.generate.return_value = _result((1.0, 2.0, "S01", "一。"), (0.9, 3.0, "S02", "二。"))
+    assert runtime.engine.transcribe_file("recording.wav", "zh", output_format="srt") == (
+        "1\n00:00:00,900 --> 00:00:03,000\n[S02]: 二。\n\n2\n00:00:01,000 --> 00:00:02,000\n[S01]: 一。\n"
+    )
+    assert runtime.engine.transcribe_file("recording.wav", "zh", output_format="vtt") == (
+        "WEBVTT\n\n1\n00:00:00.900 --> 00:00:03.000\n[S02]: 二。\n\n2\n00:00:01.000 --> 00:00:02.000\n[S01]: 一。\n"
+    )
 
 
 def test_mandarin_accepts_exactly_3100_seconds(runtime: Runtime) -> None:

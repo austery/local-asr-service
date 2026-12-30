@@ -493,11 +493,11 @@ def test_verbose_duration_distinguishes_missing_from_measured_zero(duration, exp
     assert response.json()["duration"] == expected
 
 
-def _paraformer_vtt_response(sentences):
+def _paraformer_subtitle_response(sentences, response_format, text="speech"):
     service = _make_mock_service(EngineCapabilities(timestamp=True), None)
     engine = FunASREngine(device="cpu")
     engine.model = MagicMock()
-    engine.model.generate.return_value = [{"text": "speech", "sentence_info": sentences}]
+    engine.model.generate.return_value = [{"text": text, "sentence_info": sentences}]
 
     async def submit(file, params, **kwargs):
         return ExecutionResult(engine.transcribe_file(file.filename, **params), "paraformer")
@@ -505,7 +505,46 @@ def _paraformer_vtt_response(sentences):
     service.submit = AsyncMock(side_effect=submit)
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         return client.post("/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
-                           data={"response_format": "vtt"})
+                           data={"response_format": response_format})
+
+
+def _paraformer_vtt_response(sentences):
+    return _paraformer_subtitle_response(sentences, "vtt")
+
+
+def test_paraformer_srt_accepts_float_and_equal_times():
+    response = _paraformer_subtitle_response([
+        {"start": -5, "end": 1500.0, "text": "one", "spk": 0},
+        {"start": 1500.4, "end": 1500.4, "text": "two\n\n<b>", "spk": 1},
+    ], "srt")
+    assert response.status_code == 200
+    assert response.text == (
+        "1\n00:00:00,000 --> 00:00:01,500\n[Speaker 0]: one\n\n"
+        "2\n00:00:01,500 --> 00:00:01,500\n[Speaker 1]: two\n<b>\n"
+    )
+
+
+def test_paraformer_srt_uses_sentences_when_the_full_text_is_missing():
+    response = _paraformer_subtitle_response([{"start": 0, "end": 1000, "text": "a", "spk": 0}], "srt", text=None)
+    assert (response.status_code, response.text) == (200, "1\n00:00:00,000 --> 00:00:01,000\n[Speaker 0]: a\n")
+
+
+@pytest.mark.parametrize("response_format", ["srt", "vtt"])
+@pytest.mark.parametrize("sentences", [
+    [], None, [{"text": "a"}], [{"text": "a", "start": 0}], [{"text": "a", "start": None, "end": 1000}],
+    [{"text": "a", "start": "0", "end": 1000}], [{"text": "a", "start": 0, "end": float("nan")}],
+])
+def test_paraformer_subtitles_need_usable_sentence_times(sentences, response_format):
+    response = _paraformer_subtitle_response(sentences, response_format)
+    assert response.status_code == 422
+    assert "Model returned" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(("response_format", "body"), [("srt", ""), ("vtt", "WEBVTT\n\n")])
+@pytest.mark.parametrize("sentences", [[], None])
+def test_paraformer_silence_gives_an_empty_subtitle_document(sentences, response_format, body):
+    response = _paraformer_subtitle_response(sentences, response_format, text="")
+    assert (response.status_code, response.text) == (200, body)
 
 
 def test_webvtt_converts_only_cue_timing_and_escapes_speech():

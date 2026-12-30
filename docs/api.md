@@ -65,15 +65,17 @@ curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 
 ### Subtitles
 
-`srt` returns a plain SRT document. `vtt` returns WebVTT on supported paths.
-MOSS accepts JSON, text and SRT only. The command prints subtitles to stdout.
+`srt` returns a plain SRT document and `vtt` returns WebVTT, for every model with
+timestamps. A nonempty SRT document ends with one newline. The command prints
+subtitles to stdout.
 MOSS can fail on a long recording with HTTP 422, or with HTTP 504 at its
 deadline. It returns no partial transcript. For Mandarin, send the file to
 `paraformer` once no other local job is in flight. See
 [the MOSS limits](../MODELS.md#bounded-moss-opt-in).
 If Qwen returns speech text without any valid cue times for a chunk, the
-server rejects subtitle export with HTTP 422. Use `verbose_json` or `text`
-to inspect the transcript.
+server rejects subtitle export with HTTP 422. Paraformer does the same when
+speech has no usable sentence times. Use `verbose_json` or `text` to inspect the
+transcript.
 
 With experimental Cohere, missing word times can leave large gaps even
 when subtitle export succeeds. Compare cue text with `verbose_json`.

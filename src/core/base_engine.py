@@ -90,11 +90,11 @@ def is_builtin_number(value: object) -> TypeGuard[int | float]:
     return type(value) in (int, float)
 
 
-def _vtt_timestamp(milliseconds: int) -> str:
+def _subtitle_timestamp(milliseconds: int, separator: str) -> str:
     hours, rest = divmod(milliseconds, 3_600_000)
     minutes, rest = divmod(rest, 60_000)
     seconds, millis = divmod(rest, 1_000)
-    return f"{hours:02}:{minutes:02}:{seconds:02}.{millis:03}"
+    return f"{hours:02}:{minutes:02}:{seconds:02}{separator}{millis:03}"
 
 
 def render_webvtt(cues: Iterable[tuple[float, float, str]]) -> str:
@@ -111,10 +111,30 @@ def render_webvtt(cues: Iterable[tuple[float, float, str]]) -> str:
             raise TranscriptionOutputError("Model returned an invalid WebVTT cue interval.")
         payload = "\n".join(escape(line, quote=False) for line in text.splitlines() if line.strip())
         if payload:
-            timing = f"{_vtt_timestamp(start_ms)} --> {_vtt_timestamp(end_ms)}"
+            timing = f"{_subtitle_timestamp(start_ms, '.')} --> {_subtitle_timestamp(end_ms, '.')}"
             rendered.append((start_ms, f"{index}\n{timing}\n{payload}\n"))
     rendered.sort(key=lambda item: item[0])
     return "WEBVTT\n\n" + "\n".join(cue for _, cue in rendered)
+
+
+def _srt_timestamp(seconds: float) -> str:
+    try:
+        milliseconds = round(seconds * 1000)
+    except (OverflowError, ValueError) as exc:
+        raise TranscriptionOutputError("Model returned an invalid SRT cue time.") from exc
+    return _subtitle_timestamp(max(milliseconds, 0), ",")
+
+
+def render_srt(cues: Iterable[tuple[float, float, str]]) -> str:
+    """Render cues in the given order. The document ends with exactly one newline."""
+    rendered: list[str] = []
+    for start, end, text in cues:
+        timing = f"{_srt_timestamp(start)} --> {_srt_timestamp(end)}"
+        # A blank line inside the text would end the cue early.
+        payload = "\n".join(line for line in text.splitlines() if line.strip())
+        if payload:
+            rendered.append(f"{len(rendered) + 1}\n{timing}\n{payload}\n")
+    return "\n".join(rendered)
 
 
 @runtime_checkable

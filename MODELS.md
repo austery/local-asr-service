@@ -114,7 +114,7 @@ Startup configuration rejects both MOSS identifiers.
 - After a Mandarin 422, 500 or 504, resubmit to `paraformer` once no other local job is in
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
-  Text and SRT also carry the speaker labels. Detectable incomplete output,
+  Text, SRT and WebVTT also carry the speaker labels. Detectable incomplete output,
   invalid timestamps or speaker data, an exhausted token budget, and a
   long uncovered tail return HTTP 422. Speech missed in the middle or in a
   shorter tail is not detected. Silence at the start or in
