@@ -210,9 +210,17 @@ added, so the other rules of ADR-002 hold.
 
 **HTTP acceptance on an isolated instance, then live with approval**
 
-**Tail change real acceptance is pending.** Run the finished recordings with digital silence
-and closing music and a known early stop. Check the returned transcript, tail decisions, job
-time, and peak memory with confirmation inside the existing deadline.
+**Tail change, 2026-12-30, commit `7274935`, Splash not running: passed.**
+
+| Case | Result | Time | Peak |
+| --- | --- | ---: | ---: |
+| Finished podcast with 20 s of digital silence, last 27 minutes | 200 by the audio level. The transcript equals the saved raw output | 342 s | 7.73 GiB |
+| Finished podcast with about 113 s of closing music, last 28 minutes | 200 by confirmation. Both runs end within 0.04 s. The transcript equals the saved raw output | 218 s, 15 s of it for the confirmation | 7.50 GiB |
+| R8009_M8018-excerpt | 200, equal to main | 30 s | |
+| Speech that goes on: V5 cut to 2,900 s, with a claimed end at 2,391 s | Rejected. The second run went on to 2,900 s | 112 s with loading | |
+
+The first three ran over HTTP. The last one called the confirmation directly, because the real early stop
+of V5 leaves 678 s and is rejected without a second run.
 
 Part 1: eleven recordings, V3 to V5 and the eight meetings, with Splash not generating. Part 2: V5
 and the densest meeting, R8007_M8010, while Splash generates. The owner reduced part 2 from eleven
