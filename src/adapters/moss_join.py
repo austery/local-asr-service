@@ -346,7 +346,8 @@ def join(parts: list[Part]) -> Joined:
         segment for index, part in enumerate(mapped) for segment in part
         if not bounds[index] <= _middle(segment) < bounds[index + 1]
     ]
-    segments += _restore_lost(segments, dropped)
+    # Two short replies can each fall on the other side of the cut. Never turn speech into an empty result.
+    segments += _restore_lost(segments, dropped) if segments else dropped
     segments.sort(key=lambda segment: segment["start"])
     unlinked = list(dict.fromkeys(
         segment["speaker"] for segment in segments if segment["speaker"] in new_labels

@@ -8,8 +8,10 @@ MLX Audio 推理引擎封装类。
 import gc
 import logging
 import math
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 import wave
 from collections.abc import Callable, Iterator
@@ -91,6 +93,7 @@ _MOSS_RETRY_SHIFT_SECONDS = 17.0
 # Reserve time for a slower repeat, the earlier worker alarm, and the final join.
 _MOSS_REPEAT_TIME_FACTOR = 3
 _MOSS_REPEAT_MARGIN_SECONDS = 60
+_MOSS_REPEAT_STOP_INTERVAL_SECONDS = 5.0
 _MOSS_REPEAT_TOKEN_FACTOR = 1.5
 _MOSS_DECODE_ERRORS = (OSError, RuntimeError, EOFError, wave.Error, subprocess.CalledProcessError)
 
@@ -166,6 +169,8 @@ def _confirm_moss_tail(  # noqa: PLR0913
     clip_start = max(0.0, covered_end - _MOSS_TAIL_CONTEXT_SECONDS)
     clip_path = str(output_dir / "tail.wav")
     uncovered = duration - covered_end
+    # One English pass keeps its exact limits. Parts allow for binary rounding in every language.
+    slack = max(rules.float_slack, _MOSS_TIME_SLACK_SECONDS) if decoded else rules.float_slack
     rejection = _MossPartRejected(str(tail)) if decoded else TranscriptionOutputError(str(tail))
     try:
         clip = _read_moss_tail(file_path, clip_path, clip_start, duration, decoded=decoded)
@@ -176,11 +181,11 @@ def _confirm_moss_tail(  # noqa: PLR0913
         )
         raise rejection from exc
     decoded_end = clip_start + clip.duration
-    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS + rules.float_slack:
+    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS + slack:
         logger.info("MOSS tail rejected by short decode: decoded_end=%.6f duration=%.6f", decoded_end, duration)
         raise rejection from tail
     audible_tail = max(0.0, clip.last_audible_sample_time - (covered_end - clip_start))
-    if audible_tail <= rules.max_tail_seconds + rules.float_slack:
+    if audible_tail <= rules.max_tail_seconds + slack:
         logger.info("MOSS tail accepted by audio level: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
         return
     if generate is None:
@@ -236,11 +241,46 @@ def _join_moss_runs(runs: list[_MossPartRun], first: list[MossSegment]) -> Joine
             report.earlier_marks, report.later_marks,
         )
     # Always compare with the first transcripts. Small losses of several repeats would add up unseen.
-    lost = lost_seconds(first, joined.segments)
+    lost = lost_seconds(first, joined.segments) if joined.segments else math.inf
     logger.info("MOSS join check: lost speech=%.2f s", lost)
     if lost > MAX_LOST_SECONDS + _MOSS_TIME_SLACK_SECONDS:
         raise _MossPartRejected(f"MOSS join lost {lost:.2f} s of speech.")
     return joined
+
+
+class _MossRepeatTimeoutError(RuntimeError):
+    """The optional repeat used up its time."""
+
+
+def _run_within[T](seconds: float, action: Callable[[], T]) -> T:
+    """Run `action` in the main thread and raise in it after `seconds`, between two generated tokens.
+
+    The job alarm would end the process and lose the finished result. This leaves the alarm alone, so
+    it still ends a native call that hangs.
+    """
+    main, active, done = threading.get_ident(), True, threading.Event()
+
+    def interrupt(_signum: int, _frame: object) -> None:
+        if active:
+            raise _MossRepeatTimeoutError
+
+    def watch() -> None:
+        # Python drops an exception that a signal raises inside a finalizer, so ask again.
+        wait = seconds
+        while not done.wait(wait):
+            signal.pthread_kill(main, signal.SIGUSR1)
+            wait = _MOSS_REPEAT_STOP_INTERVAL_SECONDS
+
+    previous = signal.signal(signal.SIGUSR1, interrupt)
+    watcher = threading.Thread(target=watch, name="MossRepeatWatch", daemon=True)
+    try:
+        watcher.start()
+        return action()
+    finally:
+        active = False  # First, so that a late signal cannot interrupt this cleanup.
+        done.set()
+        watcher.join()
+        signal.signal(signal.SIGUSR1, previous)
 
 
 class _MossSplitJob:
@@ -342,10 +382,16 @@ class _MossSplitJob:
             return joined
 
         cap = min(_MOSS_MAX_TOKENS, int(_MOSS_REPEAT_TOKEN_FACTOR * run.tokens))
+        bounds = _retry_bounds(index, (run.part.start, run.part.end))
+
+        def attempt() -> tuple[_MossPartRun, Joined]:
+            repeated = self._run(index, bounds, 2, repeat_cap=cap)
+            return repeated, _join_moss_runs([*runs[:index], repeated, *runs[index + 1:]], first)
+
         try:
-            bounds = _retry_bounds(index, (run.part.start, run.part.end))
-            replacement = self._run(index, bounds, 2, repeat_cap=cap)
-            candidate = _join_moss_runs([*runs[:index], replacement, *runs[index + 1:]], first)
+            replacement, candidate = _run_within(
+                self.deadline - time.monotonic() - _MOSS_REPEAT_MARGIN_SECONDS, attempt,
+            )
             marks = candidate.marked_parts
         except Exception as exc:
             logger.info(

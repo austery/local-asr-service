@@ -25,34 +25,40 @@ def _ffmpeg_timeout(duration_seconds: float) -> float:
     return _FFMPEG_BASE_TIMEOUT_SECONDS + _FFMPEG_TIMEOUT_PER_AUDIO_SECOND * duration_seconds
 
 
-def _run_and_end_with_process(  # noqa: PLR0913
-    command: list[str], *, stdout: int, stderr: int, check: bool, text: bool, errors: str, timeout: float,
+def _run_and_end_with_process(
+    command: list[str], *, stdout: int, stderr: int, check: bool, timeout: float,
 ) -> subprocess.CompletedProcess[str]:
     """subprocess.run for the main thread, whose tool also stops when SIGTERM ends this process.
 
-    The default action ends only this process, and the tool would keep writing for minutes. The
-    signal waits while the tool starts. Otherwise it could arrive before anything can stop the tool.
+    The default action ends only this process, and the tool would keep writing for minutes. A signal
+    that arrives while the tool starts waits until there is a process to stop. Blocking it would not
+    help, because the system can then deliver it to another thread.
     """
+    process: subprocess.Popen[str] | None = None
+    ending = False
+
     def stop(signum: int, _frame: object) -> None:
-        raise SystemExit(128 + signum)
+        nonlocal ending
+        ending = True
+        if process is not None:
+            raise SystemExit(128 + signum)
 
     previous = signal.signal(signal.SIGTERM, stop)
     try:
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-        try:
-            process = subprocess.Popen(command, stdout=stdout, stderr=stderr, text=text, errors=errors)
-        except BaseException:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-            raise
-        with process:
-            try:
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-                output, error = process.communicate(timeout=timeout)
-            except BaseException:
+        # A tool can quote raw bytes from the file. That must not hide its exit status.
+        process = subprocess.Popen(command, stdout=stdout, stderr=stderr, text=True, errors="replace")
+        if ending:
+            raise SystemExit(128 + signal.SIGTERM)
+        output, error = process.communicate(timeout=timeout)
+    except BaseException:
+        if process is not None:
+            with process:
                 process.kill()
-                raise
+        raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+    if ending:
+        raise SystemExit(128 + signal.SIGTERM)
     if check and process.returncode:
         raise subprocess.CalledProcessError(process.returncode, command, output, error)
     return subprocess.CompletedProcess(command, process.returncode, output, error)
@@ -74,10 +80,10 @@ def _run_media_tool(  # noqa: PLR0913
     output = Path(output_path) if output_path is not None else None
     original = output.stat() if output is not None and output.exists() else None
     try:
-        run = _run_and_end_with_process if end_with_process else subprocess.run
-        # A tool can quote raw bytes from the file. That must not hide its exit status.
-        return run(
-            command, stdout=stdout, stderr=stderr, check=check, text=True, errors="replace", timeout=timeout
+        if end_with_process:
+            return _run_and_end_with_process(command, stdout=stdout, stderr=stderr, check=check, timeout=timeout)
+        return subprocess.run(
+            command, stdout=stdout, stderr=stderr, check=check, text=True, timeout=timeout
         )
     except subprocess.TimeoutExpired:
         # Both ways to run a tool kill and reap the child before raising.

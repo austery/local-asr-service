@@ -62,7 +62,10 @@ def _decode_pcm_wav(
 ) -> None:
     seek = [] if start is None else ["-ss", f"{start:.6f}"]
     # -t follows the timestamps in the file, which can run slower than its samples. -fs bounds the bytes.
-    stop = [] if limit is None else ["-t", f"{limit:.6f}", "-fs", str(math.ceil(limit * _TAIL_SAMPLE_RATE * 2))]
+    # It counts the header, so leave out metadata, which can be larger than seconds of sound.
+    stop = [] if limit is None else [
+        "-map_metadata", "-1", "-t", f"{limit:.6f}", "-fs", str(math.ceil(limit * _TAIL_SAMPLE_RATE * 2)),
+    ]
     _run_media_tool(
         [
             "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, *seek,

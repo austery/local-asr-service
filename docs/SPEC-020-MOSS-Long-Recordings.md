@@ -106,7 +106,9 @@ not learn about parts.
    A repeat never runs tail confirmation. Link all parts with the replacement and keep it only
    if its mark clears, no part is newly marked, and the result passes the speech rule in step 7
    against the first transcripts. Any exception leaves the accepted version in place.
-   The time check uses the observed first attempt. A native hang can still hit the job alarm.
+   The time check uses the observed first attempt. If the repeat runs
+   longer than that, a signal stops it between two tokens 60 s before the deadline, and the finished result is
+   returned. A native call that hangs, or one step longer than those 60 s, can still hit the job alarm.
    Very long or dense recordings will often have no time left for a repeat. The log then says so with times only.
    The mark finds about half of such faults (section 2).
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
@@ -121,7 +123,7 @@ not learn about parts.
    holds, those that repeat the least first, so part of a turn can appear twice. A repeat that breaks the rule is not
    used. If the join itself ever breaks it, the request fails with 422 instead of returning a shortened text.
    The 22 saved joins set the limits: good runs of the same audio differ by at most 1.23 s in one stretch, and no
-   segment there is mostly without kept speech, so nothing comes back. Losses up to these limits remain possible. The
+   segment there is mostly without kept speech, so nothing comes back. Speech never turns into an empty result. Losses up to these limits remain possible. The
    rule sees only times: it cannot find words that both parts missed, or a voice under another that speaks at the same time.
    Times are matched in milliseconds. All 54,530 timestamps of 72 saved MOSS outputs have two decimals.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
@@ -198,7 +200,7 @@ Brief for its own project, after deployment:
 
 The model-free tests detected 58 targeted faults injected in the test processes. These covered
 admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 73 faults, written by the reviewer, was caught too. It
+repeat safeguards, and the optional JSON field. A second set of 86 faults, written by the reviewer, was caught too. It
 puts back the four faults of review rounds 4 and 5, and the random test alone finds each. That test marks tenths of a second
 independently of the join code, over 240 random recordings with missed stretches, one missed voice, divided turns and up to two repeats.
 The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,

@@ -7,6 +7,7 @@ import random
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import wave
@@ -53,10 +54,15 @@ class SplitRuntime:
     duration: float = 3600.0
     shortfall: float = 0.0
     decode_wall: float = 0.0
+    probe_wall: float = 0.0
     clock: float = 0.0
     runs: Iterator[SimpleNamespace | Exception] | None = None
     bounds: list[tuple[float, float]] = field(default_factory=list)
     caps: list[int] = field(default_factory=list)
+
+    def probe(self, _audio: str) -> float:
+        self.clock += self.probe_wall
+        return self.duration
 
     def decode_pcm(self, audio: str, dest: str, duration: float, limit: float) -> float:
         assert Path(audio) == self.audio
@@ -68,6 +74,9 @@ class SplitRuntime:
 
     def cut_pcm(self, source: str, dest: str, start: float, end: float) -> float:
         assert Path(source).is_file()
+        # The parent cleans the request directory after an alarm. Nothing may lie outside it.
+        assert Path(dest).is_relative_to(self.audio.parent) and Path(source).is_relative_to(self.audio.parent)
+        assert Path(source).name == ("part.wav" if Path(dest).name == "tail.wav" else "decoded.wav")
         if Path(dest).name == "part.wav":
             assert not list(self.audio.parent.rglob("part.wav"))
             self.bounds.append((start, end))
@@ -77,6 +86,7 @@ class SplitRuntime:
     def infer(self, *, audio: str, output_path: str, max_tokens: int, **options: object) -> SimpleNamespace:
         assert self.mlx.limit == 1 << 30
         assert Path(audio).is_file()
+        assert Path(audio).is_relative_to(self.audio.parent) and Path(output_path).is_relative_to(self.audio.parent)
         assert options["temperature"] == 0.0 and options["prefill_step_size"] == 4096
         assert options["format"] == "json" and options["verbose"] is False
         Path(output_path).with_suffix(".json").write_text(_PRIVATE)
@@ -105,7 +115,7 @@ def split(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SplitRunt
         engine = MlxAudioEngine(MOSS_MODEL_ID)
     engine.model = object()
     runtime = SplitRuntime(engine, audio, mlx, MagicMock(), MagicMock(), MagicMock())
-    engine.chunking_service.get_audio_duration.side_effect = lambda _: runtime.duration
+    engine.chunking_service.get_audio_duration.side_effect = runtime.probe
     runtime.decode.side_effect = runtime.decode_pcm
     runtime.cut.side_effect = runtime.cut_pcm
     runtime.generate.side_effect = runtime.infer
@@ -297,6 +307,36 @@ def test_a_failed_join_or_check_of_the_repeat_keeps_the_first_result(
     assert f"MOSS repeat part 2 failed ({type(error).__name__})" in caplog.text and _PRIVATE not in caplog.text
 
 
+def test_short_replies_on_both_sides_of_the_cut_never_give_an_empty_success(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    split.duration = 3120.0
+    split.runs = iter([_turns(0, (1564.0, 1564.4, "S01")), _turns(1470, (1556.0, 1556.4, "S01"))])
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", MagicMock(return_value=DecodedAudioTail(1800.0, 0.0)))
+    assert [(seg["start"], seg["end"]) for seg in split.transcribe()["segments"]] == [(1556.0, 1556.4), (1564.0, 1564.4)]
+
+    split.bounds.clear()
+    split.mlx.calls.clear()
+    split.runs = iter([_turns(0, (1564.0, 1564.4, "S01")), _turns(1470, (1556.0, 1556.4, "S01"))])
+    real = mlx_engine.join
+    monkeypatch.setattr(mlx_engine, "join", lambda parts: replace(real(parts), segments=[]))
+    with pytest.raises(TranscriptionOutputError, match="join lost"):
+        split.transcribe()
+
+
+def test_an_english_part_with_exactly_thirty_seconds_of_tail_is_accepted(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
+    assert 80.01 - 50.01 > 30
+    split.runs = iter([
+        _turns(0, (0, 50.01, "S01")), _turns(1140, (1140, 2460, "S01")), _turns(2280, (2280, 3600, "S01")),
+    ])
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", MagicMock(return_value=DecodedAudioTail(1320.0, 80.01)))
+    split.transcribe("en")
+    assert split.bounds == _PARTS and split.generate.call_count == 3
+
+
 def test_a_join_that_loses_speech_is_an_explicit_error(split: SplitRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
     real = mlx_engine.join
 
@@ -375,16 +415,23 @@ def test_ending_the_worker_during_the_decode_also_ends_ffmpeg(tmp_path: Path) ->
             os.kill(pid, signal.SIGKILL)
 
 
-def test_sigterm_while_the_tool_starts_still_ends_it(tmp_path: Path) -> None:
-    """The signal arrives after the tool exists and before the caller can wait for it."""
+@pytest.mark.parametrize("threads", [0, 1])
+def test_sigterm_while_the_tool_starts_still_ends_it(tmp_path: Path, threads: int) -> None:
+    """The signal arrives after the tool exists and before the caller can wait for it.
+
+    The worker has queue threads, so the system may deliver the signal to one of them.
+    """
     code = f"""
-import os, pathlib, signal, subprocess
+import os, pathlib, signal, subprocess, threading, time
 from src.adapters import media_probe
+for _ in range({threads}):
+    threading.Thread(target=time.sleep, args=(20,), daemon=True).start()
 real = subprocess.Popen.__init__
 def start(self, *args, **kwargs):
     real(self, *args, **kwargs)
     pathlib.Path({str(tmp_path / 'pid')!r}).write_text(str(self.pid))
     os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(0.05)
 subprocess.Popen.__init__ = start
 media_probe._run_media_tool(["sleep", "30"], step="Test", timeout=30, end_with_process=True)
 """
@@ -399,16 +446,16 @@ media_probe._run_media_tool(["sleep", "30"], step="Test", timeout=30, end_with_p
         raise
 
 
-@pytest.mark.parametrize("end_with_process", [False, True])
-def test_a_tool_error_with_raw_bytes_keeps_its_exit_status(end_with_process: bool) -> None:
+def test_only_the_split_decode_accepts_raw_bytes_in_a_tool_error() -> None:
+    """Other models keep today's behavior for the same file."""
+    command = ["sh", "-c", "printf '\\377' >&2; exit 3"]
     before = signal.getsignal(signal.SIGTERM)
     with pytest.raises(subprocess.CalledProcessError) as error:
-        media_probe._run_media_tool(
-            ["sh", "-c", "printf '\\377' >&2; exit 3"], step="Test", timeout=20, end_with_process=end_with_process,
-        )
+        media_probe._run_media_tool(command, step="Test", timeout=20, end_with_process=True)
     assert error.value.returncode == 3 and error.value.stderr == "\ufffd"
     assert signal.getsignal(signal.SIGTERM) == before
-    assert signal.SIGTERM not in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    with pytest.raises(UnicodeDecodeError):
+        media_probe._run_media_tool(command, step="Test", timeout=20)
 
 
 def test_a_tool_that_ends_with_the_process_still_has_a_timeout(tmp_path: Path) -> None:
@@ -463,17 +510,56 @@ def test_optional_repeat_never_replaces_a_result_with_an_invalid_one(
     assert _PRIVATE not in caplog.text and turn not in caplog.text
 
 
+@pytest.mark.parametrize("probe", [0.0, 10.0])
 @pytest.mark.parametrize(("elapsed_decode", "repeat"), [(3480, True), (3480.001, False)])
 def test_repeat_reserves_three_times_wall_time_plus_sixty_seconds(
-    split: SplitRuntime, caplog: pytest.LogCaptureFixture, elapsed_decode: float, repeat: bool,
+    split: SplitRuntime, caplog: pytest.LogCaptureFixture, elapsed_decode: float, repeat: bool, probe: float,
 ) -> None:
+    """The time counts from engine entry, so a slow probe leaves less of it."""
     caplog.set_level("INFO")
-    split.decode_wall = elapsed_decode
+    split.probe_wall, split.decode_wall = probe, elapsed_decode - probe
     split.runs = iter([*_marked_runs(), _corrected()])
     result = split.transcribe()
     assert ("repeat result" in result["text"]) == repeat
     assert ("MOSS repeat part 2 skipped: time left=89.999 s needed=90.000 s" in caplog.text) != repeat
     assert split.generate.call_count == (4 if repeat else 3)
+
+
+def test_a_repeat_that_runs_too_long_is_stopped_and_the_first_result_returned(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Real signal and thread. The first request is lost to an error inside a finalizer, the second works."""
+    caplog.set_level("INFO")
+    monkeypatch.setattr(mlx_engine, "_MOSS_REPEAT_STOP_INTERVAL_SECONDS", 0.1)
+    before, alarm = signal.getsignal(signal.SIGUSR1), signal.getsignal(signal.SIGALRM)
+    split.runs = iter(_marked_runs())
+    infer = split.infer
+    stopped: list[str] = []
+
+    def slow_repeat(**options: object) -> SimpleNamespace:
+        if split.generate.call_count < 4:
+            return infer(**options)
+        for attempt in ("first", "second"):
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    pass
+            except RuntimeError:
+                stopped.append(attempt)
+                if attempt == "second":
+                    raise
+        raise AssertionError("the repeat was not stopped")
+
+    split.generate.side_effect = slow_repeat
+    limits = []
+    real = mlx_engine._run_within
+    monkeypatch.setattr(mlx_engine, "_run_within", lambda seconds, action: limits.append(seconds) or real(0.1, action))
+    result = split.transcribe()
+    assert result["duration"] == 3600.0 and stopped == ["first", "second"]
+    assert limits == [3600.0 - 30.0 - 60.0]
+    assert "MOSS repeat part 2 failed (_MossRepeatTimeoutError)" in caplog.text
+    assert (signal.getsignal(signal.SIGUSR1), signal.getsignal(signal.SIGALRM)) == (before, alarm)
+    assert not [thread for thread in threading.enumerate() if thread.name == "MossRepeatWatch"]
 
 
 def test_repeat_never_exceeds_the_normal_token_budget(split: SplitRuntime) -> None:
@@ -558,7 +644,7 @@ def test_pcm_decode_and_sample_cut_use_bounded_tools(tmp_path: Path, monkeypatch
     [(command, options)] = calls
     assert command == [
         "ffmpeg", "-v", "error", "-xerror", "-i", "source.m4a",
-        "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", "18003.000000", "-fs", "576096000", "-y", decoded,
+        "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-t", "18003.000000", "-fs", "576096000", "-y", decoded,
     ]
     assert options["timeout"] == 960.0 and options["end_with_process"] is True
 
