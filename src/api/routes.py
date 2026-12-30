@@ -199,10 +199,11 @@ async def create_transcription(
     language: str = Form(
         "auto",
         description=(
-            "Language code. MOSS requires explicit 'en' or 'zh'. "
-            "Deepgram requires explicit 'en' or 'zh'; the default 'auto' "
-            "is invalid and returns 400. "
-            "Use 'auto' with language-detecting engines or with cohere-transcribe-2b."
+            "Paraformer ignores this field. Qwen3-ASR accepts 31 language codes, their English "
+            "names (case-insensitive), or 'auto'. Cohere accepts supported codes or 'auto'. "
+            "MOSS requires explicit 'en' or 'zh' or a recognized spelling. "
+            "Deepgram requires exactly 'en' or 'zh'. The default 'auto' is invalid for MOSS "
+            "and Deepgram. Unsupported values return 400. See Language values in MODELS.md."
         ),
     ),
     response_format: Annotated[str | None, Form(

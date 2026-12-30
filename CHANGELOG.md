@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Accept all 31 upstream Qwen3-ASR language codes, including `ja`, and match
+  English language names case-insensitively.
+
 - Accept SRT, VTT and `with_timestamp` requests for unregistered Paraformer,
   Qwen3-ASR and Whisper paths when `ALLOW_CUSTOM_MODELS=true`. They returned HTTP
   400 before.

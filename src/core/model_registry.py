@@ -197,43 +197,38 @@ def normalize_cohere_language(language: object) -> str:
 
 
 _QWEN3_LANGUAGE_NAMES: dict[str, str] = {
+    "ar": "Arabic",
+    "cs": "Czech",
+    "da": "Danish",
+    "de": "German",
+    "el": "Greek",
     "en": "English",
-    "zh": "Chinese",
+    "es": "Spanish",
+    "fa": "Persian",
+    "fi": "Finnish",
+    "fil": "Filipino",
+    "fr": "French",
+    "hi": "Hindi",
+    "hu": "Hungarian",
+    "id": "Indonesian",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "mk": "Macedonian",
+    "ms": "Malay",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sv": "Swedish",
+    "th": "Thai",
+    "tl": "Filipino",
+    "tr": "Turkish",
+    "vi": "Vietnamese",
     "yue": "Cantonese",
+    "zh": "Chinese",
 }
-
-_QWEN3_SUPPORTED_LANGUAGES = frozenset({
-    "Chinese",
-    "English",
-    "Cantonese",
-    "Arabic",
-    "German",
-    "French",
-    "Spanish",
-    "Portuguese",
-    "Indonesian",
-    "Italian",
-    "Korean",
-    "Russian",
-    "Thai",
-    "Vietnamese",
-    "Japanese",
-    "Turkish",
-    "Hindi",
-    "Malay",
-    "Dutch",
-    "Swedish",
-    "Danish",
-    "Finnish",
-    "Polish",
-    "Czech",
-    "Filipino",
-    "Persian",
-    "Greek",
-    "Romanian",
-    "Hungarian",
-    "Macedonian",
-})
 
 
 def is_qwen3_asr_model(model_id: str) -> bool:
@@ -245,13 +240,15 @@ def normalize_qwen3_language(language: object) -> str | None:
     if code == "auto":
         # Qwen detects each chunk independently only when no language is forced.
         return None
-    if code is not None and isinstance(language, str):
-        normalized = _QWEN3_LANGUAGE_NAMES.get(code) or language.strip()
-        if normalized in _QWEN3_SUPPORTED_LANGUAGES:
-            return normalized
+    if code is not None and code in _QWEN3_LANGUAGE_NAMES:
+        return _QWEN3_LANGUAGE_NAMES[code]
+    for name in _QWEN3_LANGUAGE_NAMES.values():
+        if code == name.lower():
+            return name
     raise TranscriptionInputError(
         f"Unsupported Qwen3-ASR language: {language}. "
-        f"Expected one of: {', '.join(sorted(_QWEN3_SUPPORTED_LANGUAGES))}"
+        f"Expected one of: {', '.join(sorted(_QWEN3_LANGUAGE_NAMES))}, auto. "
+        "English language names are also accepted."
     )
 
 

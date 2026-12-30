@@ -695,6 +695,7 @@ async def test_explicit_invalid_request_never_waits_for_worker(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["jp", "uk"])
 @pytest.mark.parametrize(("startup_model", "requested_model"), [
     ("paraformer", "qwen3-asr"),
     ("paraformer", QWEN3_ASR_MODEL_ID),
@@ -703,12 +704,12 @@ async def test_explicit_invalid_request_never_waits_for_worker(
     ("paraformer", "mlx-community/custom-Qwen3-ASR"),
 ])
 async def test_qwen_language_is_rejected_before_startup_or_enqueue(
-    startup_model: str, requested_model: str | None,
+    startup_model: str, requested_model: str | None, language: str,
 ) -> None:
     control = WorkerControl()
     control.release.set()
     service = ControlledService(lookup(startup_model), control)
-    data = {"language": "jp"}
+    data = {"language": language}
     if requested_model is not None:
         data["model"] = requested_model
     try:
@@ -719,7 +720,7 @@ async def test_qwen_language_is_rejected_before_startup_or_enqueue(
                     files={"file": ("request.wav", b"audio", "audio/wav")},
                 )
         assert (response.status_code, control.starting.is_set(), control.jobs) == (400, False, [])
-        assert "Unsupported Qwen3-ASR language: jp" in response.json()["detail"]
+        assert f"Unsupported Qwen3-ASR language: {language}" in response.json()["detail"]
     finally:
         await service.stop_worker()
 
@@ -730,6 +731,7 @@ async def test_qwen_language_is_rejected_before_startup_or_enqueue(
     ("qwen3-asr", "auto"),
     ("qwen3-asr", " yue "),
     ("qwen3-asr", "Japanese"),
+    ("qwen3-asr", "ja"),
 ])
 async def test_model_language_allowed_by_precheck(model: str, language: str) -> None:
     control = WorkerControl()
