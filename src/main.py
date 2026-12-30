@@ -78,8 +78,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         initial_spec = None
         logger.warning(f"⚠️  Startup model '{startup_model_id}' not in registry; model tracking disabled.")
 
-    if initial_spec is not None and initial_spec.engine_type == "deepgram":
-        raise ValueError("Cloud aliases cannot be startup MODEL_ID; keep a local startup model and select Deepgram per request.")
     if initial_spec is not None and initial_spec.model_id == MOSS_MODEL_ID:
         raise ValueError("Invalid startup MODEL_ID: select MOSS explicitly per request.")
     if initial_spec is not None and initial_spec.model_id == COHERE_2B_MODEL_ID:

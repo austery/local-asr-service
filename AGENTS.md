@@ -31,7 +31,9 @@ for the product boundary.
 
 - [src/core/model_registry.py](src/core/model_registry.py) owns public aliases and
   model capabilities. Consult [MODELS.md](MODELS.md) for limits and usage.
-  Deepgram stays default-off and explicit, with the paid-call gate intact.
+  The Deepgram alias and model ID are retired and must stay rejected.
+  Any cloud or paid provider needs an owner-approved ADR and must be explicit
+  and default-off.
   Production submits transcription jobs only. Keep
   `qwen3-sortformer` retired and preserve standalone `qwen3-asr`, experimental
   adapters, and historical pipeline evidence. Do not restore pipeline

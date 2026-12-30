@@ -27,8 +27,6 @@ from src.core.model_registry import (
     list_all,
     lookup,
 )
-from src.core.remote_port import RemoteTranscriptionError
-from src.services.remote_session import deepgram_configured, deepgram_unavailable_reason
 
 logger = logging.getLogger(__name__)
 
@@ -166,10 +164,8 @@ async def create_transcription(
     file: UploadFile = File(
         ...,
         description=(
-            "Audio file. For Deepgram, choose a nonempty wav/mp3/m4a/mp4/flac/ogg/webm file, "
-            "at most 200 MiB or the lower configured MAX_UPLOAD_SIZE_MB limit. "
-            "For this alias, Execute uploads the file to Deepgram externally and costs credits. "
-            "There is no audio-minute cap; processing timeouts are not duration limits."
+            "Choose a nonempty wav/mp3/m4a/mp4/flac/ogg/webm file within the "
+            "configured MAX_UPLOAD_SIZE_MB limit (200 MiB by default)."
         ),
     ),
     model: str | None = Form(
@@ -188,11 +184,6 @@ async def create_transcription(
             "It does not select Whisper, download Whisper, or call OpenAI. "
             "Select MOSS explicitly on each request, even when it is the current model. "
             "Passthrough returns 400 while the MOSS worker is loaded and uses the startup model after it exits. "
-            "For cloud transcription, explicitly select deepgram-nova-3-diarize, set "
-            "language=en or zh and response_format=verbose_json. This does not switch "
-            "the resident local model. The operator must enable DEEPGRAM_ENABLED=true "
-            "and set DEEPGRAM_API_KEY server-side after acceptance; never enter the key "
-            "in Swagger. Disabled requests return 503 without a paid upload. "
             "Examples: " + ", ".join(f"'{spec.alias}'" for spec in list_all()) + "."
         ),
     ),
@@ -201,9 +192,7 @@ async def create_transcription(
         description=(
             "Language code such as 'en', 'zh' or 'ja', or 'auto'. "
             "Qwen3-ASR accepts 31 codes and Cohere accepts 14. "
-            "MOSS requires explicit 'en' or 'zh'. "
-            "Deepgram requires explicit 'en' or 'zh', written exactly like that. "
-            "For both, the default 'auto' is invalid. "
+            "MOSS requires explicit 'en' or 'zh'. The default 'auto' is invalid for MOSS. "
             "Paraformer ignores this field. Other models return 400 for an unsupported "
             "language. See Language values in MODELS.md."
         ),
@@ -211,8 +200,7 @@ async def create_transcription(
     response_format: Annotated[str | None, Form(
         description=(
             "OpenAI-compatible format: json, verbose_json, text, txt, vtt, srt. "
-            "Any other value returns 400. "
-            "For Deepgram in Swagger, select verbose_json to inspect speaker segments."
+            "Any other value returns 400."
         ),
     )] = None,
     output_format: str = Form("json", description="Older name for response_format: json (default), verbose_json, txt, text, srt, vtt"),
@@ -239,15 +227,9 @@ async def create_transcription(
       `ar de el en es fr it ja ko nl pl pt vi zh`, or `auto`; other values return 400.
       No speaker labels. Select it explicitly on each request; passthrough returns 400
       while it is loaded and uses the startup model after it exits.
-    - Pass `model=deepgram-nova-3-diarize` for optional cloud diarized transcription,
-      with explicit `language=en` or `language=zh` and `response_format=verbose_json`.
-      This is a cloud request, not a resident model switch. Keep startup `MODEL_ID` local.
-      Deepgram is disabled by default pending acceptance. Disabled requests return 503
-      without a paid upload; invalid language (including the default `auto`) returns 400.
-      No automatic retry, fallback, or local model change occurs.
     - By default, a fresh server starts with `paraformer`. Set `MODEL_ID` to the alias
       or full model ID of another local model, for example `MODEL_ID=qwen3-asr`.
-      MOSS, `cohere-transcribe-2b` and Deepgram cannot be the startup model.
+      MOSS and `cohere-transcribe-2b` cannot be the startup model.
       `ENGINE_TYPE`, `FUNASR_MODEL_ID`, and `MLX_MODEL_ID` are deprecated fallbacks
       and will be removed in the next release.
     - Use `GET /v1/models` or `GET /v1/models/current` to inspect runtime aliases.
@@ -257,32 +239,6 @@ async def create_transcription(
     model, just like omitting `model`. You do not need an OpenAI-compatible client
     or an installed Whisper model. You can ignore this compatibility value when using Swagger.
     It does not select Whisper, download Whisper, or call OpenAI.
-
-    Deepgram operator setup and Swagger steps:
-
-    1. Load the merged code and current docs. After acceptance, the server operator
-       sets `DEEPGRAM_ENABLED=true` and `DEEPGRAM_API_KEY` on the server.
-       Bind `HOST=127.0.0.1` or use an authenticated proxy. Never enter the key in
-       a Swagger form. Keep startup `MODEL_ID` local.
-    2. Plan a server restart to apply code or environment changes. A browser refresh
-       does not apply server environment changes. This documentation does not restart
-       or enable the service.
-    3. Check the `deepgram-nova-3-diarize` entry in `GET /v1/models`:
-       inspect `configured`, `requestable`, and `unavailable_reason` before submitting.
-       Configured status alone does not prove live acceptance.
-    4. In Swagger `/docs`, expand `POST /v1/audio/transcriptions` and click **Try it out**.
-    5. Click **Choose file** and select a nonempty wav/mp3/m4a/mp4/flac/ogg/webm file.
-    6. Set **model** to `deepgram-nova-3-diarize`.
-    7. Set **language** to `en` or `zh`; replace the invalid default `auto`.
-    8. Set **response_format** to `verbose_json` to inspect speaker segments.
-    9. Click **Execute** only when ready to upload audio externally to Deepgram and
-       spend credits. An ambiguous failure does not authorize an automatic resend.
-
-    Deepgram accepts at most 200 MiB or the lower configured `MAX_UPLOAD_SIZE_MB` limit.
-    There is no audio-minute cap. Processing timeouts are not recording-duration limits.
-    The output validator accepts a single-channel provider response; the gateway does
-    not downmix audio or preserve separate stereo channels. See `MODELS.md` for the
-    full limits table and acceptance status.
 
     Output formats (`response_format`; the older `output_format` field accepts the same values):
     - **json** / **verbose_json** (default): JSON with text and timed segments
@@ -442,9 +398,6 @@ async def create_transcription(
                 segments=None,
             )
 
-    except RemoteTranscriptionError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from None
-
     except Exception as e:
         kind = get_error_kind(e)
         status, retry_after, detail = _ERROR_RESPONSES[kind]
@@ -475,11 +428,6 @@ async def list_models(request: Request) -> ModelsResponse:
             capabilities={
                 k: v for k, v in asdict(spec.capabilities).items()
             },
-            requestable=spec.engine_type != "deepgram" or deepgram_unavailable_reason() is None,
-            execution_location="cloud" if spec.engine_type == "deepgram" else "local",
-            provider="deepgram" if spec.engine_type == "deepgram" else None,
-            configured=spec.engine_type != "deepgram" or deepgram_configured(),
-            unavailable_reason=deepgram_unavailable_reason() if spec.engine_type == "deepgram" else None,
         )
         for spec in list_all()
     ]
