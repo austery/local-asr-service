@@ -1,6 +1,7 @@
 """Join MOSS parts: match speakers by time, and keep speech by time and text."""
 
 import math
+import re
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -28,12 +29,16 @@ _SLACK = 1e-6
 _MIN_SEGMENT_SECONDS = 0.001
 # A dropped segment comes back when more than this share of its time or of its text is missing.
 _MAX_MISSING_SHARE = 0.5
+# Or when more words than this are missing. Good runs differ by at most 8 letters in one segment there.
+_MAX_MISSING_WORDS = 10
 # Two good runs of the same audio differ by at most 1.23 s in one stretch in the 22 saved overlaps.
 _MAX_LOST_SECONDS = 2.0
 # So the two parts can date the same words this far apart.
 _TEXT_WINDOW_SECONDS = 1.5
 # Bounds the text comparison. Real segments stay far below it. Only a runaway segment can pass it.
 _MAX_TEXT_PAIRS = 50_000_000
+# A Chinese character counts as a word. Single letters would match between unrelated English sentences.
+_WORD = re.compile(r"[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+")
 
 type Span = tuple[float, float]
 type Speech = dict[str, list[Span]]
@@ -222,34 +227,30 @@ def _lost_stretches(speech: list[Span], cover: list[Span]) -> list[tuple[Span, f
     return stretches
 
 
-def _letters(segment: MossSegment, lo: float = -math.inf, hi: float = math.inf) -> str:
-    """Return the letters and digits that a segment has from `lo` to `hi`, if it speaks evenly."""
-    letters = "".join(char for char in segment["text"].casefold() if char.isalnum())
+def _words(segment: MossSegment, lo: float = -math.inf, hi: float = math.inf) -> list[str]:
+    """Return the words that a segment has from `lo` to `hi`, if it speaks evenly."""
+    words = _WORD.findall(segment["text"].casefold())
     start, end = segment["start"], segment["end"]
-    first = (max(lo, start) - start) / (end - start) * len(letters)
-    last = (min(hi, end) - start) / (end - start) * len(letters)
-    return letters[math.floor(first + _SLACK):math.ceil(last - _SLACK)]
+    first = (max(lo, start) - start) / (end - start) * len(words)
+    last = (min(hi, end) - start) / (end - start) * len(words)
+    return words[math.floor(first + _SLACK):math.ceil(last - _SLACK)]
 
 
 def _lacks_text(segment: MossSegment, others: list[MossSegment]) -> bool:
-    """Whether most of a segment's text is not in the other part's kept text at that time.
+    """Whether the other part's kept text lacks too many words of a segment at that time.
 
     Time alone cannot see a second voice under another, or different words. A neighbour counts only near
     the segment. All of its text could hide a lost sentence that says something similar.
     """
-    text = _letters(segment)
-    lo, hi = segment["start"], segment["end"]
+    words = _words(segment)
+    lo, hi = segment["start"] - _TEXT_WINDOW_SECONDS, segment["end"] + _TEXT_WINDOW_SECONDS
     near = [other for other in others if other["start"] < hi and other["end"] > lo]
-    other_text = "".join(
-        _letters(other, lo - _TEXT_WINDOW_SECONDS, hi + _TEXT_WINDOW_SECONDS)
-        for other in sorted(near, key=lambda seg: seg["start"])
-    )
-    if text in other_text:
-        return False
-    if len(text) * len(other_text) > _MAX_TEXT_PAIRS:
-        return True
-    blocks = SequenceMatcher(None, text, other_text, autojunk=False).get_matching_blocks()
-    return len(text) - sum(block.size for block in blocks) > _MAX_MISSING_SHARE * len(text)
+    other_words = [word for other in sorted(near, key=lambda seg: seg["start"]) for word in _words(other, lo, hi)]
+    if len(words) * len(other_words) > _MAX_TEXT_PAIRS:
+        return words != other_words
+    blocks = SequenceMatcher(None, words, other_words, autojunk=False).get_matching_blocks()
+    missing = len(words) - sum(block.size for block in blocks)
+    return missing > _MAX_MISSING_WORDS or missing > _MAX_MISSING_SHARE * len(words)
 
 
 def _restore(parts: list[list[MossSegment]], cuts: list[float]) -> tuple[list[MossSegment], list[list[MossSegment]]]:

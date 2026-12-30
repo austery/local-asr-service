@@ -45,8 +45,8 @@ The gateway accepts a Mandarin or English recording of up to 5 hours for `moss-t
 splits it when needed and returns one transcript with one set of labels. The caller sends the
 original download, and the gateway does any conversion. Size is no second reason to split.
 
-- **It says what it cannot do.** Speech that one part misses in time or in most of its words is brought back from the other.
-  Short replies, single words and words that no part has can still be lost.
+- **It says what it cannot do.** Speech that one part misses in time or in many of its words is brought back from the other.
+  Up to 10 words of a segment, 2 s in one stretch, and words that no part has can still be lost.
 - **Only time decides who is who.** Two parts transcribe the same 3 minutes. Labels are linked when
   they speak alone at the same times, with a minimum and a clear lead over any rival.
 - **It never guesses.** Without that evidence a label becomes a new speaker. One person with two
@@ -78,7 +78,7 @@ repair of speaker labels. Each needs its own decision.
   recorded evidence, not settings.
 - Splitting costs some accuracy: 1.79 points of cpCER on two hard meetings, 22.13% against 20.34%
   in one pass. Paraformer has about 87% on the same two.
-- Near a join, part of a turn can appear twice, about 1.7 s per join on the saved recordings.
+- Near a join, part of a turn can appear twice, about 1.6 s per join on the saved recordings.
 - A person who says almost nothing in an overlap can get a second label.
 - MOSS can give two people one label inside a part. This stays undetected, as in one pass today. A second run of
   suspect parts was built and removed: it repaired one known case and caused many faults (SPEC-020 section 9).

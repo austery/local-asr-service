@@ -50,7 +50,7 @@ def test_permuted_labels_and_each_turn_once_over_two_cuts(gap: float) -> None:
 
 def test_silent_speaker_gets_a_fresh_label_and_only_returned_labels_are_reported() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 45, "S2", "turn" * 100), _segment(100, 220, "S09")]),
+        Part(0, 220, [_segment(0, 45, "S2", "turn " * 100), _segment(100, 220, "S09")]),
         Part(40, 400, [
             _segment(41, 41.5, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
             _segment(320, 391, "S08"),
@@ -88,7 +88,7 @@ def test_crosstalk_alone_cannot_make_a_link() -> None:
 
 def test_unlinked_labels_follow_first_returned_appearance() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 50, "S01", "turn" * 100)]),
+        Part(0, 220, [_segment(0, 50, "S01", "turn " * 100)]),
         Part(40, 400, [
             _segment(45, 45.5, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
         ]),
@@ -163,7 +163,7 @@ def test_a_sentence_that_the_parts_date_differently_is_kept_once(swapped: bool) 
 def test_speech_that_the_parts_divide_at_different_points_is_never_lost(first_piece: int, second_piece: int) -> None:
     def turns(piece: int) -> list[MossSegment]:
         edges = [1140, *range(1140 + piece, 1320, 20), 1320]
-        return [_segment(a, b, "S01", f"{a}") for a, b in zip(edges, edges[1:], strict=False)]
+        return [_segment(a, b, "S01", " ".join(f"w{second}" for second in range(a, b))) for a, b in zip(edges, edges[1:], strict=False)]
 
     joined = join([
         Part(0, 1320, [_segment(0, 1140, "S01"), *turns(first_piece)]),
@@ -307,11 +307,52 @@ def test_a_pause_does_not_end_a_missing_stretch(gap: float) -> None:
 
 
 @pytest.mark.parametrize(("kept_text", "back"), [
-    ("abcd EFGH", []), ("abcd, efgh!", []), ("abcd xxxx", []), ("abc xxxxx", ["Abcd efgh"]), ("...", ["Abcd efgh"]),
+    ("one two THREE four", False), ("one, two; three - four!", False), ("one two x y", False),
+    ("one x y z", True), ("...", True),
 ])
-def test_a_segment_comes_back_when_more_than_half_of_its_letters_are_missing(kept_text: str, back: list[str]) -> None:
+def test_a_segment_comes_back_when_more_than_half_of_its_words_are_missing(kept_text: str, back: bool) -> None:
+    text = "One two three four"
     later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", kept_text)]
-    assert _restored([_segment(1250, 1260, "S01", "Abcd efgh")], _around((1250, 1260)), later) == back
+    assert _restored([_segment(1250, 1260, "S01", text)], _around((1250, 1260)), later) == ([text] if back else [])
+
+
+@pytest.mark.parametrize("words", [[f"w{n}" for n in range(40)], [chr(0x4E00 + n) for n in range(40)]])
+@pytest.mark.parametrize(("missing", "back"), [(10, False), (11, True)])
+def test_a_segment_comes_back_when_more_than_ten_words_are_missing(words: list[str], missing: int, back: bool) -> None:
+    """The second half of a turn can vanish under another voice, so its time is covered."""
+    space = " " if len(words[0]) > 1 else ""
+    text, kept = space.join(words), space.join(words[missing:])
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", kept)]
+    assert _restored([_segment(1250, 1260, "S01", text)], _around((1250, 1260)), later) == ([text] if back else [])
+
+
+def test_letters_of_unrelated_words_do_not_match() -> None:
+    """17 of the 29 letters match in order, and no word does."""
+    lost = _segment(1251, 1255, "S02", "I cannot hear a thing you are saying")
+    common = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "And then we will get started on our next presentation")]
+    assert _restored([lost], common) == [lost["text"]]
+
+
+def test_a_clause_just_before_a_segment_counts() -> None:
+    """The other part has the same words 1.2 s earlier and in two pieces. Nothing is missing."""
+    common = _around((1240, 1262))
+    first = [_segment(1250 + 2.5 * n, 1252.5 + 2.5 * n, "S01", f"one{n} two{n} three{n} four{n}") for n in range(4)]
+    second = [
+        piece for n in range(4) for piece in (
+            _segment(1248.8 + 2.5 * n, 1249.95 + 2.5 * n, "S01", f"one{n} two{n} three{n}"),
+            _segment(1249.95 + 2.5 * n, 1251.3 + 2.5 * n, "S01", f"four{n}"),
+        )
+    ]
+    assert _restored(first, common, [*common, *second]) == []
+
+
+@pytest.mark.parametrize(("early", "back"), [(1.4, False), (1.6, True)])
+def test_the_text_window_is_one_and_a_half_seconds(early: float, back: bool) -> None:
+    """Another voice covers the time, so only the text decides."""
+    common = _around()
+    said = _segment(1250, 1251, "S02", "yes")
+    other = _segment(1250 - early - 0.05, 1250 - early + 0.05, "S02", "yes")
+    assert _restored([said], common, sorted([*common, other], key=lambda seg: seg["start"])) == (["yes"] if back else [])
 
 
 @pytest.mark.parametrize("overlap", [0.0, 0.01, 0.5])
@@ -325,7 +366,7 @@ def test_a_neighbour_that_says_the_same_words_does_not_hide_a_lost_answer(overla
     assert _restored([question, answer, meanwhile], _around((1250, 1262)), later) == [answer["text"]]
 
 
-@pytest.mark.parametrize(("shift", "back"), [(1.2, []), (3.6, ["alpha bravo charlie delta"])])
+@pytest.mark.parametrize(("shift", "back"), [(1.2, []), (5.5, ["alpha bravo charlie delta"])])
 def test_the_same_words_a_little_later_are_not_missing(shift: float, back: list[str]) -> None:
     later = [*_around(), _segment(1250 + shift, 1253 + shift - 0.01, "S02", "alpha bravo charlie delta")]
     assert _restored([_segment(1250, 1253.5, "S02", "alpha bravo charlie delta")], _around(), later) == back
@@ -357,13 +398,14 @@ def test_text_is_compared_with_the_other_part_at_the_same_time_only() -> None:
 
 def test_one_changed_word_is_not_noticed() -> None:
     """A known limit, stated in SPEC-020: the kept side wins without a sign."""
+    # The same holds for a second voice that uses mostly the words of the first.
     later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "do sign")]
     assert _restored([_segment(1250, 1260, "S01", "do not sign")], _around((1250, 1260)), later) == []
 
 
 def test_a_runaway_segment_is_repeated_instead_of_compared_for_hours() -> None:
-    text = "a" * 9000
-    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "a" * 8999)]
+    text = "a " * 9000
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "a " * 8999)]
     started = time.monotonic()
     assert _restored([_segment(1250, 1260, "S01", text)], _around((1250, 1260)), later) == [text]
     assert time.monotonic() - started < 5

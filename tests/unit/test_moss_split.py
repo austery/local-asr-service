@@ -275,6 +275,19 @@ def test_mandarin_parts_use_the_mandarin_tail_limit_and_cut_the_tail_with_its_co
     assert clip[2:] == (1120.0, 1320.0)
 
 
+def test_a_rejected_part_never_logs_unexpected_token_metadata(
+    split: SplitRuntime, caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    broken = [_result((0.0, 10.0, "S01", "x")) for _ in range(2)]
+    for result in broken:
+        result.generation_tokens = _PRIVATE
+    split.runs = iter(broken)
+    with pytest.raises(TranscriptionOutputError):
+        split.transcribe()
+    assert "tokens=unknown" in caplog.text and _PRIVATE not in caplog.text
+
+
 def test_an_absurdly_long_speaker_number_gets_the_moved_retry(split: SplitRuntime) -> None:
     label = "S" + "1" * 4301
     split.runs = iter([
