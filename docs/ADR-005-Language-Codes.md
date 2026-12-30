@@ -35,7 +35,8 @@ said who owns them. As a result Qwen accepted `Japanese` but rejected `ja`, whil
    `chinese`, into a code. No model has its own list of spellings. A region tag that is not in the
    table is rejected, never cut off, so that `zh-yue` cannot become Mandarin.
 3. **Each model has one table** of the codes it accepts and what it needs for each: a name for
-   Qwen, the code itself for Cohere, a prompt and limits for MOSS.
+   Qwen, the code itself for Cohere, the limits for MOSS. The MOSS prompts are in a second table
+   beside the engine code.
 4. **An unsupported language gets HTTP 400** before a model starts or a job is queued.
 
 Qwen also keeps accepting its own language names, so that existing requests still work.
