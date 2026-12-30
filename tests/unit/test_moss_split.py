@@ -1,0 +1,363 @@
+"""Exercise split MOSS through the engine with synthetic model results."""
+
+import math
+import subprocess
+import wave
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from src.adapters import audio_chunking
+from src.adapters.audio_chunking import DecodedAudioTail, cut_pcm_wav, decode_audio_pcm
+from src.core import mlx_engine, model_registry
+from src.core.base_engine import TranscriptionOutputError
+from src.core.mlx_engine import MlxAudioEngine
+from src.core.model_registry import MOSS_MODEL_ID, moss_policy
+from tests.unit.test_moss_mandarin import FakeMlx, _result
+
+_PRIVATE = "synthetic transcript must stay out of logs"
+_PARTS = [(0, 1320), (1140, 2460), (2280, 3600)]
+
+
+def _turns(start: float, *turns: tuple[float, float, str], text: str = _PRIVATE, tokens: int = 20) -> SimpleNamespace:
+    return _result(*[(a - start, b - start, label, text) for a, b, label in turns], tokens=tokens)
+
+
+def _marked_runs() -> list[SimpleNamespace]:
+    return [
+        _turns(0, (0, 1230, "S01"), (1230, 1320, "S02")),
+        _turns(1140, (1140, 2460, "S03")),
+        _turns(2280, (2280, 3600, "S04")),
+    ]
+
+
+@dataclass
+class SplitRuntime:
+    engine: MlxAudioEngine
+    audio: Path
+    mlx: FakeMlx
+    decode: MagicMock
+    cut: MagicMock
+    generate: MagicMock
+    duration: float = 3600.0
+    shortfall: float = 0.0
+    decode_wall: float = 0.0
+    clock: float = 0.0
+    runs: Iterator[SimpleNamespace | Exception] | None = None
+    bounds: list[tuple[float, float]] = field(default_factory=list)
+    caps: list[int] = field(default_factory=list)
+
+    def decode_pcm(self, audio: str, dest: str, duration: float) -> float:
+        assert Path(audio) == self.audio
+        assert duration == self.duration
+        Path(dest).write_bytes(b"decoded audio")
+        self.clock += self.decode_wall
+        return duration - self.shortfall
+
+    def cut_pcm(self, source: str, dest: str, start: float, end: float) -> float:
+        assert Path(source).is_file()
+        if Path(dest).name == "part.wav":
+            assert not list(self.audio.parent.rglob("part.wav"))
+            self.bounds.append((start, end))
+        Path(dest).write_bytes(b"part audio")
+        return round(end - start, 5)
+
+    def infer(self, *, audio: str, output_path: str, max_tokens: int, **options: object) -> SimpleNamespace:
+        assert self.mlx.limit == 1 << 30
+        assert Path(audio).is_file()
+        assert options["temperature"] == 0.0 and options["prefill_step_size"] == 4096
+        assert options["format"] == "json" and options["verbose"] is False
+        Path(output_path).with_suffix(".json").write_text(_PRIVATE)
+        self.caps.append(max_tokens)
+        self.clock += 10.0
+        if self.runs is not None:
+            result = next(self.runs)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        start, end = self.bounds[-1]
+        return _turns(start, (start, end, "S01"))
+
+    def transcribe(self, language: str = "zh", **options: object) -> dict[str, object]:
+        result = self.engine.transcribe_file(str(self.audio), language, output_format="json", **options)
+        assert isinstance(result, dict)
+        return result
+
+
+@pytest.fixture
+def split(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SplitRuntime]:
+    audio = tmp_path / "upload.wav"
+    audio.touch()
+    mlx = FakeMlx()
+    with patch.object(mlx_engine, "AudioChunkingService"):
+        engine = MlxAudioEngine(MOSS_MODEL_ID)
+    engine.model = object()
+    runtime = SplitRuntime(engine, audio, mlx, MagicMock(), MagicMock(), MagicMock())
+    engine.chunking_service.get_audio_duration.side_effect = lambda _: runtime.duration
+    runtime.decode.side_effect = runtime.decode_pcm
+    runtime.cut.side_effect = runtime.cut_pcm
+    runtime.generate.side_effect = runtime.infer
+    monkeypatch.setattr(mlx_engine, "mx", mlx)
+    monkeypatch.setattr(mlx_engine, "decode_audio_pcm", runtime.decode)
+    monkeypatch.setattr(mlx_engine, "cut_pcm_wav", runtime.cut)
+    monkeypatch.setattr(mlx_engine, "generate_transcription", runtime.generate)
+    monkeypatch.setattr(mlx_engine, "time", SimpleNamespace(monotonic=lambda: runtime.clock))
+    yield runtime
+    assert list(tmp_path.iterdir()) == [audio]
+    assert mlx.limit == FakeMlx().limit
+    if mlx.calls:
+        assert mlx.calls == [f"limit={1 << 30}", "clear", f"limit={FakeMlx().limit}"]
+
+
+@pytest.mark.parametrize(("duration", "shortfall"), [(3100.001, 0.0), (3600.0, 2.0), (18000.0, 0.0)])
+def test_split_uses_one_decode_and_the_sample_duration(split: SplitRuntime, duration: float, shortfall: float) -> None:
+    split.duration, split.shortfall = duration, shortfall
+    result = split.transcribe()
+    assert result["duration"] == duration - shortfall
+    assert result["segments"][-1]["end"] == round(duration - shortfall, 3)
+    assert result["unlinked_speakers"] == []
+    split.decode.assert_called_once()
+    assert len(split.bounds) >= 2
+    assert len(split.bounds) == split.generate.call_count
+    assert split.caps == [32768] * len(split.bounds)
+    assert split.generate.call_args.kwargs["prompt"] == mlx_engine._MOSS_MANDARIN_PROMPT
+
+
+def test_split_never_asks_upstream_to_print_the_transcript(split: SplitRuntime) -> None:
+    """`infer` asserts verbose=False on every call. One pass still passes the option through."""
+    split.transcribe(verbose=True)
+    assert split.generate.call_count == 3
+
+
+@pytest.mark.parametrize("failure", ["short", "ffmpeg"])
+def test_decode_failure_returns_uncovered_tail_before_inference(split: SplitRuntime, failure: str) -> None:
+    if failure == "short":
+        split.shortfall = 2.001
+    else:
+        def fail(*args: object) -> float:
+            split.decode_pcm(*args)
+            raise subprocess.CalledProcessError(1, "ffmpeg", stderr=_PRIVATE)
+        split.decode.side_effect = fail
+    with pytest.raises(TranscriptionOutputError, match="0–3600.000 s.*tail") as exc:
+        split.transcribe()
+    assert _PRIVATE not in str(exc.value)
+    split.decode.assert_called_once()
+    split.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_validation_retry_moves_the_correct_bound(split: SplitRuntime, index: int) -> None:
+    attempts = [_turns(start, (start, end, "S01")) for start, end in _PARTS]
+    start, end = _PARTS[index]
+    moved = (start, end - 17) if index == 0 else (start - 17, end)
+    attempts[index:index + 1] = [_result(tokens=32768), _turns(moved[0], (*moved, "S01"))]
+    split.runs = iter(attempts)
+    assert split.transcribe()["duration"] == 3600.0
+    assert split.bounds == [*_PARTS[:index + 1], moved, *_PARTS[index + 1:]]
+
+
+@pytest.mark.parametrize("runtime_error", [False, True])
+def test_middle_part_failure_stops_and_cleans_up(
+    split: SplitRuntime, caplog: pytest.LogCaptureFixture, runtime_error: bool,
+) -> None:
+    caplog.set_level("INFO")
+    error = RuntimeError(_PRIVATE) if runtime_error else _result(tokens=32768)
+    split.runs = iter([_marked_runs()[0], error, _result(tokens=32768)])
+    if runtime_error:
+        with pytest.raises(RuntimeError, match="MOSS part 2 failed"):
+            split.transcribe()
+        assert split.bounds == _PARTS[:2]
+    else:
+        with pytest.raises(TranscriptionOutputError, match=r"part 2 \(1123.000–2460.000 s\).*token budget"):
+            split.transcribe()
+        assert split.bounds == [*_PARTS[:2], (1123, 2460)]
+    assert _PRIVATE not in caplog.text
+    assert "try=1" in caplog.text and "wall=" in caplog.text and "rejected" in caplog.text
+
+
+def _corrected(*, text: str = "repeat result", tokens: int = 20, end: float = 2460) -> SimpleNamespace:
+    return _turns(1123, (1123, 1230, "S01"), (1230, end, "S02"), text=text, tokens=tokens)
+
+
+@pytest.mark.parametrize(("outcome", "log_word"), [
+    ("kept", "kept"), ("still marked", "dropped"), ("new mark", "dropped"),
+    ("validation", "failed"), ("exception", "failed"), ("cap", "failed"), ("cut", "failed"),
+])
+def test_optional_repeat_never_replaces_a_result_with_an_invalid_one(
+    split: SplitRuntime, caplog: pytest.LogCaptureFixture, outcome: str, log_word: str,
+) -> None:
+    caplog.set_level("INFO")
+    turn = "repeat result"
+    attempts = {
+        "kept": _corrected(),
+        "still marked": _turns(1123, (1123, 2460, "S01"), text=turn),
+        "new mark": _turns(
+            1123, (1123, 1230, "S01"), (1230, 2370, "S02"), (2370, 2460, "S01"), text=turn,
+        ),
+        "validation": _result(tokens=20),
+        "exception": RuntimeError(_PRIVATE),
+        "cap": _corrected(tokens=30),
+    }
+
+    def cut(*args: object) -> float:
+        if outcome == "cut" and args[2] == 1123:
+            raise OSError(_PRIVATE)
+        return split.cut_pcm(*args)
+
+    split.cut.side_effect = cut
+    initial = _marked_runs()
+    initial[1].generation_tokens = 21
+    if outcome == "cap":
+        attempts[outcome].generation_tokens = 31
+    split.runs = iter([*initial, attempts.get(outcome, _corrected())])
+    result = split.transcribe()
+    assert (turn in result["text"]) == (outcome == "kept")
+    assert split.bounds == (_PARTS if outcome == "cut" else [*_PARTS, (1123, 2460)])
+    assert split.caps == ([32768] * 3 if outcome == "cut" else [32768] * 3 + [31])
+    assert f"MOSS repeat part 2 {log_word}" in caplog.text
+    assert "MOSS part 2 1140.000–2460.000 s try=1 tokens=21 wall=10.000 s accepted" in caplog.text
+    assert "MOSS join 1 cut=" in caplog.text and "linked=" in caplog.text and "marks=" in caplog.text
+    assert _PRIVATE not in caplog.text and turn not in caplog.text
+
+
+@pytest.mark.parametrize(("elapsed_decode", "repeat"), [(3480, True), (3480.001, False)])
+def test_repeat_reserves_three_times_wall_time_plus_sixty_seconds(
+    split: SplitRuntime, caplog: pytest.LogCaptureFixture, elapsed_decode: float, repeat: bool,
+) -> None:
+    caplog.set_level("INFO")
+    split.decode_wall = elapsed_decode
+    split.runs = iter([*_marked_runs(), _corrected()])
+    result = split.transcribe()
+    assert ("repeat result" in result["text"]) == repeat
+    assert ("MOSS repeat part 2 skipped: time left=89.999 s needed=90.000 s" in caplog.text) != repeat
+    assert split.generate.call_count == (4 if repeat else 3)
+
+
+def test_repeat_never_exceeds_the_normal_token_budget(split: SplitRuntime) -> None:
+    attempts = _marked_runs()
+    attempts[1].generation_tokens = 30000
+    split.runs = iter([*attempts, _corrected()])
+    assert "repeat result" in split.transcribe()["text"]
+    assert split.caps == [32768] * 4
+
+
+@pytest.mark.parametrize("last_sample", [1337.0, 1310.0])
+def test_repeat_can_check_audio_but_never_confirms(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, last_sample: float,
+) -> None:
+    split.runs = iter([*_marked_runs(), _corrected(end=2420)])
+    # Clip covers the 180 s of context plus the 40 s tail.
+    read_tail = MagicMock(return_value=DecodedAudioTail(220.0, last_sample - 1117.0))
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", read_tail)
+    result = split.transcribe()
+    assert split.generate.call_count == 4
+    assert ("repeat result" in result["text"]) == (last_sample == 1310)
+    read_tail.assert_called_once()
+
+
+def test_a_part_already_retried_is_never_repeated(split: SplitRuntime, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO")
+    first, _, last = _marked_runs()
+    split.runs = iter([
+        first, _result(tokens=32768), _turns(1123, (1123, 2460, "S03")), last,
+    ])
+    result = split.transcribe()
+    assert result["unlinked_speakers"]
+    assert split.bounds == [*_PARTS[:2], (1123, 2460), _PARTS[-1]]
+    assert "MOSS repeat part 2 skipped: already retried" in caplog.text
+
+
+@pytest.mark.parametrize(("last_sample", "confirm"), [(200.0, False), (220.0, True)])
+def test_english_split_uses_english_tail_and_confirmation_rules(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, last_sample: float, confirm: bool,
+) -> None:
+    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
+    first = _turns(0, (0, 1320, "S01"))
+    middle = _turns(1140, (1140, 2420, "S03"))
+    last = _turns(2280, (2280, 3600, "S04"))
+    confirmation = [_result((0.0, 180.0, "S03", "confirm"))] if confirm else []
+    split.runs = iter([first, middle, *confirmation, last])
+    read_tail = MagicMock(return_value=DecodedAudioTail(220.0, last_sample))
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", read_tail)
+    assert split.transcribe("en")["language"] == "en"
+    assert split.generate.call_count == (4 if confirm else 3)
+    assert split.generate.call_args.kwargs["prompt"] == mlx_engine._MOSS_ENGLISH_PROMPT
+    read_tail.assert_called_once()
+
+
+def test_english_split_keeps_a_following_part_when_decode_crosses_the_threshold(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
+    split.duration = 1800.001
+    split.shortfall = 2.0
+    assert split.transcribe("en")["duration"] == pytest.approx(1798.001)
+    assert len(split.bounds) == 2
+
+
+def test_pcm_decode_and_sample_cut_use_bounded_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def run(command: list[str], **kwargs: object) -> None:
+        calls.append((command, kwargs))
+        with wave.open(command[-1], "wb") as output:
+            output.setparams((1, 2, 16000, 0, "NONE", ""))
+            output.writeframes(b"".join(sample.to_bytes(2, "little") for sample in range(12)))
+
+    monkeypatch.setattr(audio_chunking, "_run_media_tool", run)
+    decoded, part = (str(tmp_path / name) for name in ["decoded.wav", "part.wav"])
+    assert decode_audio_pcm("source.m4a", decoded, 3600.0) == 12 / 16000
+    duration = cut_pcm_wav(decoded, part, 3 / 16000, 10 / 16000)
+    assert math.isclose(duration, 7 / 16000)
+    with wave.open(part, "rb") as output:
+        assert output.getparams()[:4] == (1, 2, 16000, 7)
+        assert list(output.readframes(10)[::2]) == list(range(3, 10))
+    [(command, options)] = calls
+    assert command == [
+        "ffmpeg", "-v", "error", "-xerror", "-i", "source.m4a",
+        "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", decoded,
+    ]
+    assert options["timeout"] == 960.0
+
+
+@pytest.mark.parametrize("fault", ["empty", "rate", "channels", "width", "truncated"])
+def test_decode_rejects_unusable_pcm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    dest = tmp_path / "decoded.wav"
+
+    def run(command: list[str], **kwargs: object) -> None:
+        channels = 2 if fault == "channels" else 1
+        width = 1 if fault == "width" else 2
+        rate = 44100 if fault == "rate" else 16000
+        with wave.open(command[-1], "wb") as output:
+            output.setparams((channels, width, rate, 0, "NONE", ""))
+            if fault != "empty":
+                output.writeframes(b"\0" * channels * width * 10)
+        if fault == "truncated":
+            dest.write_bytes(dest.read_bytes()[:-2])
+
+    monkeypatch.setattr(audio_chunking, "_run_media_tool", run)
+    with pytest.raises(RuntimeError, match="Audio decoding produced"):
+        decode_audio_pcm("source.m4a", str(dest), 3600.0)
+
+
+def test_a_part_cut_from_a_truncated_wav_is_an_error(tmp_path: Path) -> None:
+    source = tmp_path / "decoded.wav"
+    with wave.open(str(source), "wb") as output:
+        output.setparams((1, 2, 16000, 0, "NONE", ""))
+        output.writeframes(bytes(2 * 20))
+    source.write_bytes(source.read_bytes()[:-10])
+    with pytest.raises(RuntimeError, match="truncated WAV"):
+        cut_pcm_wav(str(source), str(tmp_path / "part.wav"), 0.0, 20 / 16000)
+
+
+def test_split_time_check_uses_the_alarm_duration_from_admission(split: SplitRuntime) -> None:
+    split.decode_wall = 3450
+    split.runs = iter([*_marked_runs(), _corrected()])
+    # The admission probe is the alarm's input. A later probe may report a different length.
+    result = split.transcribe(duration_seconds=3560.0)
+    assert "repeat result" not in result["text"]
+    assert split.generate.call_count == 3

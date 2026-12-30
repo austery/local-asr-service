@@ -1,0 +1,169 @@
+"""Model-free overlap rules and joins with planted speaker faults."""
+
+import re
+
+import pytest
+
+from src.adapters.moss_join import Part, cut_time, globalize, join, match, plan
+from src.adapters.moss_output import MossSegment
+
+
+def _segment(start: float, end: float, label: str, text: str = "turn") -> MossSegment:
+    return MossSegment(start=start, end=end, speaker=label, text=text)
+
+
+@pytest.mark.parametrize("duration", [1799.999, 1800.0, 1800.001, 3100.001, 17327.0, 18000.0])
+def test_plan_covers_the_recording_with_equal_parts(duration: float) -> None:
+    parts = plan(duration)
+    assert parts[0][0] == 0 and parts[-1][1] == duration
+    lengths = [end - start for start, end in parts]
+    assert max(lengths) <= 1800.01
+    assert max(lengths) - min(lengths) <= 0.010001
+    assert all(end - start == pytest.approx(180.0) for (_, end), (start, _) in zip(parts, parts[1:], strict=False))
+    assert (len(parts) == 1) == (duration <= 1800.0)
+
+
+@pytest.mark.parametrize("gap", [0.5, -1.0])
+def test_permuted_labels_and_each_turn_once_over_two_cuts(gap: float) -> None:
+    timeline = [
+        _segment(start, start + 5.0 - gap, f"S{index % 3 + 1:02}", f"turn {index}")
+        for index, start in enumerate(range(0, 1500, 5))
+    ]
+    parts = []
+    for index, (start, end) in enumerate([(0, 720), (540, 1260), (1080, 1501)]):
+        local = [
+            _segment(
+                seg["start"] - start, seg["end"] - start,
+                f"S{(int(seg['speaker'][1:]) - 1 + index) % 3 + 1:02}", seg["text"],
+            )
+            for seg in timeline if start <= seg["start"] and seg["end"] <= end
+        ]
+        parts.append(Part(start, end, globalize(list(reversed(local)), start)))
+    joined = join(parts)
+    assert joined.segments == timeline
+    assert joined.unlinked_speakers == []
+    assert joined.marked_parts == set()
+    assert [report.method for report in joined.reports] == ["pause" if gap > 0 else "no pause"] * 2
+    assert all(len(report.links) == 3 for report in joined.reports)
+
+
+def test_silent_speaker_gets_a_fresh_label_and_only_returned_labels_are_reported() -> None:
+    joined = join([
+        Part(0, 220, [_segment(0, 30, "S2"), _segment(100, 220, "S09")]),
+        Part(40, 400, [
+            _segment(41, 42, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
+            _segment(320, 391, "S08"),
+        ]),
+        Part(220, 550, [
+            _segment(240, 310, "S11"), _segment(320, 391, "S14"), _segment(400, 550, "S12"),
+        ]),
+    ])
+    assert joined.reports[0].new_labels == ["S10", "S11", "S12"]
+    assert joined.reports[1].new_labels == ["S13"]
+    assert joined.unlinked_speakers == ["S11", "S12", "S13"]
+    assert [seg["speaker"] for seg in joined.segments] == ["S02", "S09", "S11", "S12", "S13"]
+    assert all(re.fullmatch(r"S[0-9]{2,}", seg["speaker"]) for seg in joined.segments)
+
+
+def test_alternate_spellings_in_first_part_keep_distinct_numbers() -> None:
+    joined = join([Part(0, 20, [_segment(0, 10, "S001"), _segment(10, 20, "S1")])])
+    assert [seg["speaker"] for seg in joined.segments] == ["S001", "S02"]
+
+
+def test_crosstalk_does_not_link_a_label() -> None:
+    first = [_segment(0, 60, "S01")]
+    second = [_segment(0, 60, "S02"), _segment(10, 40, "S03")]
+    assert match(first, second, 0, 180) == ({"S02": "S01"}, [], [])
+
+
+def test_crosstalk_alone_cannot_make_a_link() -> None:
+    first = [_segment(0, 60, "S01")]
+    second = [
+        _segment(0, 60, "S02"), _segment(0, 20, "S03"),
+        _segment(20, 40, "S04"), _segment(40, 60, "S05"),
+    ]
+    assert match(first, second, 0, 180) == ({}, [], [])
+
+
+def test_unlinked_labels_follow_first_returned_appearance() -> None:
+    joined = join([
+        Part(0, 220, [_segment(0, 30, "S01")]),
+        Part(40, 400, [
+            _segment(45, 50, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
+        ]),
+    ])
+    assert joined.reports[0].new_labels == ["S02", "S03"]
+    assert joined.unlinked_speakers == ["S03", "S02"]
+
+
+@pytest.mark.parametrize("shared", [2.999, 3.0])
+def test_link_minimum_shared_seconds(shared: float) -> None:
+    links, _, _ = match([_segment(0, 4, "S01")], [_segment(0, shared, "S02")], 0, 180)
+    assert links == ({"S02": "S01"} if shared == 3 else {})
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize("rival", [3.001, 3.0])
+def test_link_requires_twice_the_rival_on_each_side(swapped: bool, rival: float) -> None:
+    merged = [_segment(0, 10, "S01")]
+    separate = [_segment(0, 6, "S02"), _segment(6, 6 + rival, "S03")]
+    before, after = (separate, merged) if swapped else (merged, separate)
+    links, _, _ = match(before, after, 0, 180)
+    expected = {"S01": "S02"} if swapped else {"S02": "S01"}
+    assert links == (expected if rival == 3 else {})
+
+
+@pytest.mark.parametrize("extra", [0.001, 0.0])
+def test_link_requires_half_of_the_smaller_labels_time(extra: float) -> None:
+    before = [_segment(0, 6 + extra, "S01")]
+    after = [_segment(3 + extra, 10, "S02")]
+    links, _, _ = match(before, after, 0, 180)
+    assert links == ({"S02": "S01"} if extra == 0 else {})
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize(("larger", "smaller", "marked"), [
+    (3.0, 2.999, False), (3.0, 3.0, True), (3.001, 3.001, True),
+    (5.999, 3.0, True), (6.0, 3.0, False), (6.001, 3.0, False),
+])
+def test_shared_label_mark_uses_the_two_largest_shares_in_both_directions(
+    swapped: bool, larger: float, smaller: float, marked: bool,
+) -> None:
+    merged = [_segment(0, 20, "S01")]
+    separate = [
+        _segment(0, 1, "S02"),
+        _segment(2, 2 + larger, "S03"),
+        _segment(10, 10 + smaller, "S04"),
+    ]
+    first, second = (separate, merged) if swapped else (merged, separate)
+    links, first_marks, second_marks = match(first, second, 0, 180)
+    if marked:
+        assert links == {}
+    expected = ([], ["S01"]) if swapped else (["S01"], [])
+    assert (first_marks, second_marks) == (expected if marked else ([], []))
+
+
+def test_pause_must_be_common_long_enough_and_inside_the_cut_window() -> None:
+    common = [_segment(0, 15, "S01"), _segment(25, 62, "S01"), _segment(63, 180, "S01")]
+    after = [*common, _segment(62.35, 63, "S02")]
+    before = [*common, _segment(62, 62.05, "S02")]
+    assert cut_time(before, after, 0, 180) == (62.2, "pause")
+
+    after[-1] = _segment(62.349, 63, "S02")
+    cut, method = cut_time(before, after, 0, 180)
+    assert 30 <= cut <= 150
+    assert method == "no pause"
+
+
+def test_no_pause_cut_keeps_a_crossing_turn_on_its_midpoint_side() -> None:
+    joined = join([
+        Part(0, 220, [_segment(69, 220, "S01", "earlier version")]),
+        Part(40, 260, [_segment(69, 220, "S02", "later version")]),
+    ])
+    assert joined.reports[0].cut == 130
+    assert joined.reports[0].method == "no pause"
+    assert joined.segments == [_segment(69, 220, "S01", "later version")]
+
+
+def test_globalize_rounds_each_endpoint_to_recording_time() -> None:
+    assert globalize([_segment(0.1234, 0.5678, "S01")], 10) == [_segment(10.123, 10.568, "S01")]

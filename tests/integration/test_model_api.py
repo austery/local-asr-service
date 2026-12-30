@@ -9,6 +9,7 @@ by unit tests.
 import pickle
 import subprocess
 import wave
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from src.api.routes import _ERROR_RESPONSES
+from src.core import mlx_engine, model_registry
 from src.core.base_engine import (
     EngineCapabilities,
     ErrorKind,
@@ -481,9 +483,11 @@ def test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded(model:
     assert transport.config.model_id == MOSS_MODEL_ID
 
 
-@pytest.mark.parametrize(("duration_ms", "status"), [(1_200_000, 200), (3_100_000, 200), (3_100_001, 422)])
+@pytest.mark.parametrize(("duration_ms", "status"), [
+    (1_200_000, 200), (3_100_000, 200), (3_100_001, 200), (18_000_000, 200), (18_000_001, 422),
+])
 def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: int) -> None:
-    """From the upload through the real probe and job to the value the worker arms."""
+    """Carry the probed duration from the upload to the worker alarm."""
     harness = WorkerHarness()
     alarms: list[object] = []
 
@@ -502,18 +506,144 @@ def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: 
 
     harness.configure = configure
     service = harness.service()
-    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+    probe_result = SimpleNamespace(stdout=str(duration_ms / 1000))
+    with (
+        patch("src.adapters.media_probe._run_media_tool", return_value=probe_result) as probe,
+        patch("src.main.TranscriptionService", return_value=service),
+        TestClient(app) as client,
+    ):
         response = client.post(
-            "/v1/audio/transcriptions", files={"file": _moss_audio(duration_ms)},
+            "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
             data={"model": "moss-transcribe-diarize", "language": "zh", "response_format": "verbose_json"},
         )
+    probe.assert_called_once()
     assert response.status_code == status
     if status == 422:
-        assert "3100 seconds" in response.json()["detail"]
+        assert "18000 seconds" in response.json()["detail"]
         assert harness.transports == [] and service.queue_size == 0
         return
     assert response.json()["language"] == "zh"
-    assert alarms == [duration_ms / 1000]
+    assert alarms == [min(5700, duration_ms / 1000)]
+
+
+@pytest.mark.parametrize(("language", "seconds", "fmt", "new_label"), [
+    ("zh", 3600, "json", True),
+    ("zh", 3600, "verbose_json", False),
+    ("zh", 3600, "text", True),
+    ("zh", 3600, "srt", True),
+    ("zh", 3600, "vtt", True),
+    ("en", 18000, "verbose_json", True),
+])
+def test_moss_split_http_result(
+    language: str, seconds: int, fmt: str, new_label: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if language == "en":
+        en = model_registry.moss_policy("en")
+        monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(en, total_seconds=18000))
+    harness = WorkerHarness()
+    alarms: list[object] = []
+    bounds: list[tuple[float, float]] = []
+    jobs: list[WorkerJob] = []
+
+    def decode(audio: str, output: str, duration: float) -> float:
+        Path(output).write_bytes(b"decoded")
+        return duration
+
+    def cut(source: str, output: str, start: float, end: float) -> float:
+        assert Path(source).read_bytes() == b"decoded"
+        Path(output).write_bytes(b"part")
+        bounds.append((start, end))
+        return end - start
+
+    def infer(**options: object) -> SimpleNamespace:
+        start, end = bounds[-1]
+        duration = end - start
+        turns = [(0.0, duration, "S01", "Hello.")]
+        if new_label and end == seconds:
+            turns = [(0.0, duration - 10, "S01", "Hello."), (duration - 10, duration, "S02", "Goodbye.")]
+        return SimpleNamespace(
+            generation_tokens=20,
+            text=" ".join(f"[{a:.6f}][{label}]{text}[{b:.6f}]" for a, b, label, text in turns),
+            segments=[
+                {"start": round(a, 6), "end": round(b, 6), "speaker_id": label, "text": f"[{label}] {text}"}
+                for a, b, label, text in turns
+            ],
+        )
+
+    def configure(transport: FakeTransport) -> None:
+        def send(job: WorkerJob) -> None:
+            jobs.append(job)
+            engine = MlxAudioEngine(MOSS_MODEL_ID)
+            engine.model = object()
+            with (
+                patch("src.workers.model_worker.signal") as signals,
+                patch.object(engine, "transcribe_file", wraps=engine.transcribe_file) as transcribe,
+            ):
+                result = _transcribe_with_deadline(engine, job, MOSS_MODEL_ID)
+            assert transcribe.call_args.kwargs["duration_seconds"] == seconds
+            alarms.append(signals.setitimer.call_args_list[0].args[1])
+            transport.messages.put(("RESULT", job.uid, result))
+
+        transport.on_send = send
+
+    harness.configure = configure
+    with (
+        patch("src.core.mlx_engine.generate_transcription", side_effect=infer) as generate,
+        patch("src.core.mlx_engine.decode_audio_pcm", side_effect=decode) as decode_call,
+        patch("src.core.mlx_engine.cut_pcm_wav", side_effect=cut),
+        patch("src.core.mlx_engine.mx") as mlx,
+        patch("src.main.TranscriptionService", return_value=harness.service()),
+        TestClient(app) as client,
+    ):
+        # Use a tiny request and stub the two probes at their normal call sites.
+        with (
+            patch("src.services.execution.probe_audio_duration", return_value=float(seconds)),
+            patch("src.adapters.audio_chunking.probe_audio_duration", return_value=float(seconds)),
+        ):
+            response = client.post(
+                "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
+                data={"model": "moss-transcribe-diarize", "language": language, "response_format": fmt},
+            )
+    assert response.status_code == 200, response.text
+    assert alarms == [min(seconds, 5700)]
+    assert jobs[0].params["duration_seconds"] == seconds
+    assert bounds[0][0] == 0 and bounds[-1][1] == seconds and len(bounds) > 1
+    assert not Path(jobs[0].temp_file_path).parent.exists()
+    decode_call.assert_called_once()
+    assert generate.call_count == len(bounds)
+    mlx.set_cache_limit.assert_any_call(1 << 30)
+    assert generate.call_args.kwargs["prompt"] == mlx_engine._MOSS_PROMPTS[language]
+    if fmt in ("srt", "vtt"):
+        assert "unlinked_speakers" not in response.text
+        assert "[S02]: Goodbye." in response.text
+        assert response.text.startswith("WEBVTT" if fmt == "vtt" else "1\n")
+    elif fmt == "text":
+        assert "unlinked_speakers" not in response.json()
+        assert "[S02]: Goodbye." in response.json()["text"]
+    else:
+        result = response.json()
+        assert result["unlinked_speakers"] == (["S02"] if new_label else [])
+        assert result["duration"] == seconds
+        assert result["language"] == language
+        assert result["segments"][-1]["speaker"] == ("S02" if new_label else "S01")
+
+
+@pytest.mark.parametrize("value", [None, "S02", {"S02"}, ["S02", 3]])
+def test_worker_unlinked_speakers_must_be_a_list_of_strings(value: object) -> None:
+    with pytest.raises(TypeError, match="unlinked_speakers"):
+        TranscriptionService._coerce_transcription_result({"unlinked_speakers": value})
+
+
+def test_non_moss_response_omits_unlinked_speakers() -> None:
+    spec = real_lookup("paraformer")
+    fake = _make_mock_service(spec.capabilities, {"text": "Hi.", "unlinked_speakers": ["S02"]}, spec)
+    with patch("src.main.TranscriptionService", return_value=fake), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
+            data={"model": "paraformer", "response_format": "json"},
+        )
+    assert response.status_code == 200
+    assert "unlinked_speakers" not in response.json()
 
 
 @pytest.mark.parametrize("language", ["en", "en-US", "en_US", "eng", "English"])

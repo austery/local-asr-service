@@ -28,6 +28,7 @@ class TranscriptionResultDict(TypedDict, total=False):
     segments: list[dict[str, object]] | None
     duration: float
     language: str
+    unlinked_speakers: list[str]
 
 
 TranscriptionResult = str | TranscriptionResultDict

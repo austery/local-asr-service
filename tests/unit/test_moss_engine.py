@@ -224,7 +224,7 @@ from queue import Queue
 from unittest.mock import Mock, patch
 from src.workers import model_worker
 
-model_worker.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
+model_worker.model_registry.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
 jobs = Queue()
 jobs.put(model_worker.WorkerJob("job", "recording.wav", {"language": "en"}))
 jobs.put(None)
@@ -241,7 +241,7 @@ def test_completed_moss_call_cancels_the_alarm() -> None:
     script = """
 import time
 from src.workers import model_worker
-model_worker.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
+model_worker.model_registry.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
 with model_worker._inference_deadline(model_worker.MOSS_MODEL_ID):
     pass
 time.sleep(0.1)

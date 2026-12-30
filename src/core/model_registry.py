@@ -14,6 +14,7 @@ from src.core.base_engine import (
     EngineCapabilities,
     TranscriptionDurationError,
     TranscriptionInputError,
+    is_builtin_number,
 )
 
 EngineType = Literal["funasr", "mlx"]
@@ -22,7 +23,9 @@ QWEN3_ASR_MODEL_REVISION = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
 MOSS_MODEL_ALIAS = "moss-transcribe-diarize"
 MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Transcribe-Diarize"
 MOSS_MODEL_REVISION = "704aa4a9c304e8520be88901e0d1960158ef5b15"
-MOSS_MAX_DURATION_SECONDS = 1800.0
+MOSS_INFERENCE_TIMEOUT_SECONDS = 900.0
+_MOSS_MAX_TIMEOUT_SECONDS = 5700.0
+MOSS_SPLIT_CACHE_LIMIT_BYTES = 1 << 30
 COHERE_2B_MODEL_ALIAS = "cohere-transcribe-2b"
 COHERE_2B_MODEL_ID = "CohereLabs/cohere-transcribe-2.0"
 COHERE_2B_MODEL_REVISION = "48365bd792a8542f8a833ee468c261106a9dc80d"
@@ -69,21 +72,19 @@ class RetiredModelError(ValueError):
 
 @dataclass(frozen=True)
 class MossPolicy:
-    """Limits for one MOSS language. Each value was measured on that language."""
+    """Recording limits and output rules for one MOSS language."""
 
     output: MossOutputRules
-    max_duration_seconds: float
-    duration_text: str
-    # None keeps the worker's fixed alarm. Otherwise the alarm grows with the audio.
-    deadline_per_audio_second: float | None = None
+    one_pass_seconds: float
+    total_seconds: float
     cache_limit_bytes: int | None = None
 
 
-MOSS_ENGLISH = MossPolicy(ENGLISH_OUTPUT, MOSS_MAX_DURATION_SECONDS, "30 minutes")
-# SPEC-019 records the evidence for each Mandarin value.
+MOSS_ENGLISH = MossPolicy(ENGLISH_OUTPUT, one_pass_seconds=1800.0, total_seconds=1800.0)
+# SPEC-019 measured one pass. SPEC-020 sets the total.
 MOSS_MANDARIN = MossPolicy(
-    MANDARIN_OUTPUT, 3100.0, "about 51 minutes",
-    deadline_per_audio_second=1.0, cache_limit_bytes=1 << 30,
+    MANDARIN_OUTPUT, one_pass_seconds=3100.0, total_seconds=18000.0,
+    cache_limit_bytes=MOSS_SPLIT_CACHE_LIMIT_BYTES,
 )
 _MOSS_LANGUAGES: dict[str, MossPolicy] = {"en": MOSS_ENGLISH, "zh": MOSS_MANDARIN}
 
@@ -121,7 +122,7 @@ _REGISTRY: dict[str, ModelSpec] = {
             alias=MOSS_MODEL_ALIAS,
             model_id=MOSS_MODEL_ID,
             engine_type="mlx",
-            description="Opt-in multi-speaker transcription via mlx-audio. Requires language=en with at most 30 minutes, or language=zh with at most 3100 seconds. Speaker labels are local to the recording.",
+            description=f"Opt-in multi-speaker transcription via mlx-audio. Requires language=en or language=zh. Recording limits in seconds: en={MOSS_ENGLISH.total_seconds:g}, zh={MOSS_MANDARIN.total_seconds:g}. Speaker labels are local to the recording.",
             capabilities=EngineCapabilities(timestamp=True, diarization=True),
         ),
         ModelSpec(
@@ -258,11 +259,22 @@ def moss_policy(language: object) -> MossPolicy:
 
 
 def validate_moss_duration(duration: float, policy: MossPolicy) -> None:
-    if not math.isfinite(duration) or not 0 < duration <= policy.max_duration_seconds:
+    if not math.isfinite(duration) or not 0 < duration <= policy.total_seconds:
         raise TranscriptionDurationError(
             f"MOSS accepts recordings longer than 0 and at most "
-            f"{policy.max_duration_seconds:g} seconds ({policy.duration_text})."
+            f"{policy.total_seconds:g} seconds."
         )
+
+
+def moss_timeout(policy: MossPolicy, duration: object) -> float:
+    """Keep the fixed English one-pass alarm. Scale all other MOSS jobs by audio length."""
+    if is_builtin_number(duration) and math.isfinite(duration) and duration > 0:
+        if policy.output.language == "en" and duration <= policy.one_pass_seconds:
+            return MOSS_INFERENCE_TIMEOUT_SECONDS
+        return min(_MOSS_MAX_TIMEOUT_SECONDS, max(MOSS_INFERENCE_TIMEOUT_SECONDS, duration))
+    if policy.output.language == "en":
+        return MOSS_INFERENCE_TIMEOUT_SECONDS
+    raise ValueError("MOSS job has no valid duration_seconds for its deadline.")
 
 
 def lookup(model: str) -> ModelSpec:

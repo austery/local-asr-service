@@ -99,6 +99,7 @@ make it structure.
   `src/core/mlx_engine.py` (`qwen3-asr` txt rendering, subtitle cues, chunk merge,
   speaker attributes; `qwen3-asr` is a stored PureSubs alias),
   `src/adapters/moss_output.py` (recording-local speaker labels, subtitle cues),
+  `src/adapters/moss_join.py` (split-recording timeline and speaker labels),
   `src/adapters/cohere_output.py` (word cues), and `src/adapters/text.py`
   (transcript joining for the shared MLX engine).
 - `src/core/model_registry.py`: aliases, model IDs, and checkpoint revisions.
@@ -192,8 +193,9 @@ FunASR and MLX share one resident subprocess and its serial queue.
 `_spawn_lock`, with no general resident-job deadline. A stuck or
 memory-exhausting job can affect other aliases that share the worker, including
 the PureSubs default `paraformer`. This leaves containment unproven for shared
-worker engines. MOSS has an inference alarm: 900 seconds for English, and the
-audio length with a 900-second minimum for Mandarin. If it fires, the worker
+worker engines. MOSS has a 900 s alarm for one-pass English. The alarm uses
+the audio length for Mandarin and split English, between 900 s and 5,700 s.
+If it fires, the worker
 exits. The timed-out request returns 504 and queued requests return 503. The parent imports
 `src/adapters/media_probe.py` to check the MOSS upload duration before startup
 or enqueue.
@@ -202,10 +204,14 @@ PureSubs does not store `moss-transcribe-diarize` today. Its planned routing
 sends this alias for channels with two or more speakers: English, and Mandarin
 after the live acceptance in [SPEC-019](../SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
 The restored alias uses the same model ID and speaker field. The gateway limits
-each request to 30 minutes for English and 3,100 seconds for Mandarin. A client that sends longer audio must split it
-before upload or select another model. The
-[PureSubs handoff](../plans/2026-09-07-puresubs-moss-integration.md) records the
-proposed duration-aware integration.
+each request to 1,800 s for English and 18,000 s for Mandarin. Mandarin above
+3,100 s stays one job while the gateway splits the audio and joins the result.
+The optional JSON field `unlinked_speakers` is a Structure change. It lets
+PureSubs identify speaker labels that could not be linked across parts.
+After acceptance and deployment, PureSubs can send the original Mandarin
+upload and use its existing Paraformer fallback. English keeps the client
+split until its own acceptance passes and the longer limit goes live. See
+[SPEC-020](../SPEC-020-MOSS-Long-Recordings.md).
 
 The Apple Speech HTTP entry is retired. The standalone Swift CLI and
 experiment records remain. See the [historical Apple Speech containment draft](controlled-branch-apple-speech.md).
@@ -219,7 +225,7 @@ PureSubs can still send the stored
 | Radius | In this repository |
 | --- | --- |
 | **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Jobs run through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`). **The FunASR engine** `src/core/funasr_engine.py`: the production default. |
-| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR and MOSS jobs both run on the shared resident worker. Qwen3-ASR has no per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike. When it fires, the worker exits and only jobs already queued on the MOSS worker fail with 503. The shared MLX engine imports `src/adapters/moss_output.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
+| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR and MOSS jobs both run on the shared resident worker. Qwen3-ASR has no per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike. When it fires, the worker exits and only jobs already queued on the MOSS worker fail with 503. The shared MLX engine imports `src/adapters/moss_output.py` and `src/adapters/moss_join.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` joins transcript text on that worker and is a Structure path |
 | **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures, helpers, configuration and baselines unchanged (see the offline test-only lane in `AGENTS.md`). `.env.example`, which no code reads. `docs/_archive/` and the `docs/plans/` files that no other document cites as a contract, design, scope, roadmap, decision or acceptance record (check with `rg <file name>` before relying on this). Documentation that states no rule: typo or link fixes in `README.md`, and `MODELS.md` prose that names no alias (`tests/unit/test_architecture_fitness.py` reads `MODELS.md`) |

@@ -367,6 +367,12 @@ async def test_moss_deadline_returns_504_and_queued_jobs_return_503() -> None:
                 second = await transport.next_job()
                 uploads = [Path(job.temp_file_path) for job in (first, second)]
                 assert all(path.is_file() for path in uploads)
+                # A SIGALRM can leave the split workspace behind without running worker finally blocks.
+                scratch = uploads[0].parent / "moss_output_interrupted"
+                part = scratch / "part_interrupted"
+                part.mkdir(parents=True)
+                for output in (scratch / "decoded.wav", part / "part.wav", part / "transcript.json"):
+                    output.write_bytes(b"interrupted")
                 assert service.queue_size == 2
 
                 with patch.object(transport, "receive", side_effect=WorkerAlarmError("SIGALRM")):

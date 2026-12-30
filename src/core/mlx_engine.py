@@ -29,10 +29,20 @@ except ImportError:
     generate_transcription = None  # type: ignore
     load_model = None  # type: ignore
 
-from src.adapters.audio_chunking import AudioChunk, AudioChunkingService, decode_audio_tail
+from src.adapters.audio_chunking import (
+    AudioChunk,
+    AudioChunkingService,
+    DecodedAudioTail,
+    cut_pcm_wav,
+    decode_audio_pcm,
+    decode_audio_tail,
+    read_pcm_tail,
+)
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
+from src.adapters.moss_join import Joined, Part, Span, globalize, join, plan
 from src.adapters.moss_output import (
-    MANDARIN_OUTPUT,
+    MossOutputRules,
+    MossTranscript,
     UncoveredMossTail,
     format_moss_output,
     log_moss_run,
@@ -50,11 +60,13 @@ from src.core.base_engine import (
 from src.core.model_registry import (
     COHERE_2B_MODEL_ID,
     MOSS_MODEL_ID,
+    MOSS_SPLIT_CACHE_LIMIT_BYTES,
     QWEN3_ASR_MODEL_ID,
     alias_for,
     is_qwen3_asr_model,
     model_revision_for,
     moss_policy,
+    moss_timeout,
     normalize_cohere_language,
     normalize_qwen3_language,
     validate_moss_duration,
@@ -63,6 +75,19 @@ from src.core.model_registry import (
 logger = logging.getLogger(__name__)
 
 _MOSS_MAX_TOKENS = 32768
+# A 17 s move changes MOSS's 30 s read windows. It repaired one saved shared label.
+_MOSS_RETRY_SHIFT_SECONDS = 17.0
+# Reserve time for a slower repeat, the earlier worker alarm, and the final join.
+_MOSS_REPEAT_TIME_FACTOR = 3
+_MOSS_REPEAT_MARGIN_SECONDS = 60
+_MOSS_REPEAT_TOKEN_FACTOR = 1.5
+_MOSS_DECODE_ERRORS = (OSError, RuntimeError, EOFError, wave.Error, subprocess.CalledProcessError)
+
+type MossGenerate = Callable[[str, Path, int], object]
+
+
+class _MossPartRejected(TranscriptionOutputError):
+    """The validator rejected a part, so a moved retry is allowed."""
 _MOSS_TAIL_CONTEXT_SECONDS = 180.0
 # Containers can round and pad slightly. Finished private recordings differed by well under 0.1 s.
 _MOSS_DECODED_END_TOLERANCE_SECONDS = 2.0
@@ -110,56 +135,223 @@ def _mlx_cache_limit(limit: int | None) -> Iterator[None]:
             mx.set_cache_limit(previous)
 
 
-def _confirm_moss_tail(
+def _read_moss_tail(
+    audio: str, clip: str, start: float, duration: float, *, decoded: bool,
+) -> DecodedAudioTail:
+    if decoded:
+        cut_pcm_wav(audio, clip, start, duration)
+        return read_pcm_tail(clip)
+    return decode_audio_tail(audio, clip, start, duration)
+
+
+def _confirm_moss_tail(  # noqa: PLR0913
     file_path: str, output_dir: Path, duration: float, tail: UncoveredMossTail,
-    generate: Callable[[str, Path], object],
+    generate: MossGenerate | None, rules: MossOutputRules, *, decoded: bool = False,
 ) -> None:
     covered_end = tail.transcript.covered_end
     clip_start = max(0.0, covered_end - _MOSS_TAIL_CONTEXT_SECONDS)
     clip_path = str(output_dir / "tail.wav")
     uncovered = duration - covered_end
+    rejection = _MossPartRejected(str(tail)) if decoded else TranscriptionOutputError(str(tail))
     try:
-        clip = decode_audio_tail(file_path, clip_path, clip_start, duration)
-    except (OSError, RuntimeError, EOFError, wave.Error, subprocess.CalledProcessError) as exc:
+        clip = _read_moss_tail(file_path, clip_path, clip_start, duration, decoded=decoded)
+    except _MOSS_DECODE_ERRORS as exc:
         # The end stays unproven, so the answer is the same 422 as for any other uncovered tail.
         logger.warning(
             "MOSS tail decode failed (%s): covered_end=%.6f duration=%.6f", type(exc).__name__, covered_end, duration
         )
-        raise TranscriptionOutputError(str(tail)) from exc
+        raise rejection from exc
     decoded_end = clip_start + clip.duration
-    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS + MANDARIN_OUTPUT.float_slack:
+    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS + rules.float_slack:
         logger.info("MOSS tail rejected by short decode: decoded_end=%.6f duration=%.6f", decoded_end, duration)
-        raise TranscriptionOutputError(str(tail)) from tail
+        raise rejection from tail
     audible_tail = max(0.0, clip.last_audible_sample_time - (covered_end - clip_start))
-    if audible_tail <= MANDARIN_OUTPUT.max_tail_seconds + MANDARIN_OUTPUT.float_slack:
+    if audible_tail <= rules.max_tail_seconds + rules.float_slack:
         logger.info("MOSS tail accepted by audio level: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
         return
+    if generate is None:
+        raise rejection from tail
     if audible_tail > _MOSS_MAX_CONFIRM_TAIL_SECONDS:
         logger.info("MOSS tail rejected by length: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
-        raise TranscriptionOutputError(str(tail)) from tail
+        raise rejection from tail
     if clip_start < _MOSS_MIN_CONFIRM_START_SECONDS:
         logger.info("MOSS tail rejected without a distinct start: covered_end=%.6f", covered_end)
-        raise TranscriptionOutputError(str(tail)) from tail
+        raise rejection from tail
     try:
-        result = generate(clip_path, output_dir / "tail_transcript")
+        result = generate(clip_path, output_dir / "tail_transcript", _MOSS_MAX_TOKENS)
     except Exception:
         logger.info("MOSS tail confirmation failed: clip_start=%.6f duration=%.6f", clip_start, clip.duration)
         raise
     log_moss_run(result, clip.duration, _MOSS_MAX_TOKENS)
     try:
         confirmation = normalize_moss_output(
-            result, clip.duration, _MOSS_MAX_TOKENS, MANDARIN_OUTPUT, check_tail=False,
+            result, clip.duration, _MOSS_MAX_TOKENS, rules, check_tail=False,
         )
     except ValueError:
         logger.info("MOSS tail confirmation was invalid: clip_start=%.6f duration=%.6f", clip_start, clip.duration)
-        raise TranscriptionOutputError(str(tail)) from tail
+        raise rejection from tail
     confirmed_end = clip_start + confirmation.covered_end
     # Compare on the clip timeline to avoid rounding from adding and subtracting clip_start.
     difference = abs(confirmation.covered_end - _MOSS_TAIL_CONTEXT_SECONDS)
     if difference > _MOSS_CONFIRM_END_TOLERANCE_SECONDS:
         logger.info("MOSS tail rejected by confirmation: covered_end=%.6f confirmed_end=%.6f", covered_end, confirmed_end)
-        raise TranscriptionOutputError(str(tail)) from tail
+        raise rejection from tail
     logger.info("MOSS tail accepted by confirmation: covered_end=%.6f confirmed_end=%.6f", covered_end, confirmed_end)
+
+
+class _MossPartRun(NamedTuple):
+    part: Part
+    tokens: int
+    wall_seconds: float
+
+
+def _retry_bounds(index: int, bounds: Span) -> Span:
+    start, end = bounds
+    if index == 0:
+        return start, end - _MOSS_RETRY_SHIFT_SECONDS
+    return start - _MOSS_RETRY_SHIFT_SECONDS, end
+
+
+def _join_moss_runs(runs: list[_MossPartRun]) -> Joined:
+    joined = join([run.part for run in runs])
+    for index, report in enumerate(joined.reports, start=1):
+        logger.info(
+            "MOSS join %d cut=%.3f (%s) linked=%s unlinked=%s marks=%s/%s",
+            index, report.cut, report.method, report.links, report.new_labels,
+            report.earlier_marks, report.later_marks,
+        )
+    return joined
+
+
+class _MossSplitJob:
+    def __init__(self, pcm: Path, rules: MossOutputRules, generate: MossGenerate, deadline: float):
+        self.pcm = pcm
+        self.rules = rules
+        self.generate = generate
+        self.deadline = deadline
+
+    def _validate(
+        self, result: object, audio: Path, duration: float, cap: int, *, repeat: bool,
+    ) -> MossTranscript:
+        try:
+            return normalize_moss_output(result, duration, cap, self.rules)
+        except UncoveredMossTail as exc:
+            _confirm_moss_tail(
+                str(audio), audio.parent, duration, exc,
+                None if repeat else self.generate, self.rules, decoded=True,
+            )
+            return exc.transcript
+        except ValueError as exc:
+            raise _MossPartRejected(str(exc)) from exc
+
+    def _run(
+        self, index: int, bounds: Span, attempt: int, *, repeat_cap: int | None = None,
+    ) -> _MossPartRun:
+        started = time.monotonic()
+        start, end = bounds
+        cap = _MOSS_MAX_TOKENS if repeat_cap is None else repeat_cap
+        tokens: object = None
+        status = "accepted"
+        try:
+            with tempfile.TemporaryDirectory(prefix="part_", dir=self.pcm.parent) as scratch:
+                audio = Path(scratch) / "part.wav"
+                duration = cut_pcm_wav(str(self.pcm), str(audio), start, end)
+                result = self.generate(str(audio), audio.parent / "transcript", cap)
+                tokens = getattr(result, "generation_tokens", None)
+                transcript = self._validate(result, audio, duration, cap, repeat=repeat_cap is not None)
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, _MossPartRejected) and repeat_cap is None else type(exc).__name__
+            status = f"rejected ({reason})"
+            raise
+        finally:
+            wall = time.monotonic() - started
+            logger.info(
+                "MOSS part %d %.3f–%.3f s try=%d tokens=%s wall=%.3f s %s",
+                index + 1, start, end, attempt, tokens if type(tokens) is int else "unknown", wall, status,
+            )
+        assert isinstance(tokens, int)  # The validator checked the token count.
+        return _MossPartRun(Part(start, end, globalize(transcript.payload["segments"], start)), tokens, wall)
+
+    def transcribe(self, duration: float) -> Joined:
+        runs: list[_MossPartRun] = []
+        retried: set[int] = set()
+        # A small decode shortfall can cross the English one-pass boundary.
+        # Keep two parts so a shortened first retry still has a following part.
+        for index, bounds in enumerate(plan(duration, at_least_two=True)):
+            try:
+                try:
+                    run = self._run(index, bounds, 1)
+                except _MossPartRejected:
+                    retried.add(index)
+                    bounds = _retry_bounds(index, bounds)
+                    run = self._run(index, bounds, 2)
+            except _MossPartRejected as exc:
+                start, end = bounds
+                raise TranscriptionOutputError(f"MOSS part {index + 1} ({start:.3f}–{end:.3f} s): {exc}") from None
+            except Exception as exc:
+                raise RuntimeError(f"MOSS part {index + 1} failed ({type(exc).__name__}).") from None
+            runs.append(run)
+
+        joined = _join_moss_runs(runs)
+        for index, run in enumerate(runs):
+            if index in joined.marked_parts:
+                joined = self._repeat(runs, index, run, joined, retried)
+        return joined
+
+    def _repeat(
+        self, runs: list[_MossPartRun], index: int, run: _MossPartRun, joined: Joined, retried: set[int],
+    ) -> Joined:
+        if index in retried:
+            logger.info("MOSS repeat part %d skipped: already retried", index + 1)
+            return joined
+        started = time.monotonic()
+        needed = _MOSS_REPEAT_TIME_FACTOR * run.wall_seconds + _MOSS_REPEAT_MARGIN_SECONDS
+        if self.deadline - started < needed:
+            logger.info(
+                "MOSS repeat part %d skipped: time left=%.3f s needed=%.3f s", index + 1, self.deadline - started, needed
+            )
+            return joined
+
+        cap = min(_MOSS_MAX_TOKENS, int(_MOSS_REPEAT_TOKEN_FACTOR * run.tokens))
+        try:
+            bounds = _retry_bounds(index, (run.part.start, run.part.end))
+            replacement = self._run(index, bounds, 2, repeat_cap=cap)
+            candidate = _join_moss_runs([*runs[:index], replacement, *runs[index + 1:]])
+            marks = candidate.marked_parts
+        except Exception as exc:
+            logger.info(
+                "MOSS repeat part %d failed (%s) wall=%.3f s", index + 1, type(exc).__name__, time.monotonic() - started,
+            )
+            return joined
+        if index in marks or marks - joined.marked_parts:
+            logger.info("MOSS repeat part %d dropped", index + 1)
+            return joined
+        runs[index] = replacement
+        logger.info("MOSS repeat part %d kept", index + 1)
+        return candidate
+
+
+def _transcribe_moss_split(  # noqa: PLR0913
+    file_path: str, directory: Path, duration: float, rules: MossOutputRules,
+    generate: MossGenerate, deadline: float,
+) -> dict[str, object]:
+    pcm = directory / "decoded.wav"
+    try:
+        decoded_duration = decode_audio_pcm(file_path, str(pcm), duration)
+    except _MOSS_DECODE_ERRORS as exc:
+        logger.info("MOSS recording decode failed (%s): duration=%.6f", type(exc).__name__, duration)
+        raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an unreadable tail.") from None
+    if duration > decoded_duration + _MOSS_DECODED_END_TOLERANCE_SECONDS:
+        logger.info("MOSS recording decode was short: decoded_end=%.6f duration=%.6f", decoded_duration, duration)
+        raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an uncovered tail after decoding.")
+    joined = _MossSplitJob(pcm, rules, generate, deadline).transcribe(decoded_duration)
+    return {
+        "text": " ".join(segment["text"] for segment in joined.segments),
+        "segments": joined.segments,
+        "duration": decoded_duration,
+        "language": rules.language,
+        "unlinked_speakers": joined.unlinked_speakers,
+    }
 
 
 # Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
@@ -447,53 +639,59 @@ class MlxAudioEngine:
     def _transcribe_moss(
         self, file_path: str, language: str, options: dict[str, object]
     ) -> str | dict[str, object]:
+        started = time.monotonic()
         output_format = _mlx_output_format(options)
         policy = moss_policy(language)
         duration = self.chunking_service.get_audio_duration(file_path)
         validate_moss_duration(duration, policy)
-        # Let upstream handle the original file as one recording-wide speaker namespace.
+        split = duration > policy.one_pass_seconds
         # Place artifacts under the request-owned directory so parent cleanup
         # also removes them after an OS deadline terminates this worker.
         with (
-            _mlx_cache_limit(policy.cache_limit_bytes),
+            _mlx_cache_limit(MOSS_SPLIT_CACHE_LIMIT_BYTES if split else policy.cache_limit_bytes),
             tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir,
         ):
-            def generate(audio: str, output_path: Path) -> object:
+            def generate(audio: str, output_path: Path, cap: int) -> object:
                 return generate_transcription(
                     model=self.model,
                     audio=audio,
                     output_path=str(output_path),
                     format="json",
-                    verbose=bool(options.get("verbose", False)),
+                    verbose=not split and bool(options.get("verbose", False)),
                     prompt=_MOSS_PROMPTS[policy.output.language],
-                    max_tokens=_MOSS_MAX_TOKENS,
+                    max_tokens=cap,
                     temperature=0.0,
                     prefill_step_size=4096,
                 )
 
             directory = Path(output_dir)
-            result = generate(file_path, directory / "transcript")
-            log_moss_run(result, duration, _MOSS_MAX_TOKENS)
-            try:
-                transcript = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS, policy.output)
-            except UncoveredMossTail as exc:
-                if policy.output.language != "zh":
-                    raise TranscriptionOutputError(str(exc)) from exc
-                _confirm_moss_tail(file_path, directory, duration, exc, generate)
-                transcript = exc.transcript
-            except ValueError as exc:
-                if policy.output.language == "zh":
-                    logger.info("MOSS output rejected before the tail check: duration=%.6f", duration)
-                raise TranscriptionOutputError(str(exc)) from exc
+            if split:
+                deadline = started + moss_timeout(policy, options.get("duration_seconds", duration))
+                payload = _transcribe_moss_split(file_path, directory, duration, policy.output, generate, deadline)
             else:
-                if policy.output.language == "zh":
-                    logger.info(
-                        "MOSS tail accepted by coverage: covered_end=%.6f duration=%.6f",
-                        transcript.covered_end, duration,
-                    )
+                result = generate(file_path, directory / "transcript", _MOSS_MAX_TOKENS)
+                log_moss_run(result, duration, _MOSS_MAX_TOKENS)
+                try:
+                    transcript = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS, policy.output)
+                except UncoveredMossTail as exc:
+                    if policy.output.language != "zh":
+                        raise TranscriptionOutputError(str(exc)) from exc
+                    _confirm_moss_tail(file_path, directory, duration, exc, generate, policy.output)
+                    transcript = exc.transcript
+                except ValueError as exc:
+                    if policy.output.language == "zh":
+                        logger.info("MOSS output rejected before the tail check: duration=%.6f", duration)
+                    raise TranscriptionOutputError(str(exc)) from exc
+                else:
+                    if policy.output.language == "zh":
+                        logger.info(
+                            "MOSS tail accepted by coverage: covered_end=%.6f duration=%.6f",
+                            transcript.covered_end, duration,
+                        )
+                payload = dict(transcript.payload)
         if output_format == "json":
-            return transcript.payload
-        return format_moss_output(transcript.payload, output_format, bool(options.get("with_timestamp", False)))
+            return payload
+        return format_moss_output(payload, output_format, bool(options.get("with_timestamp", False)))
 
     def _merge_json_results(self, results: list[object], chunks: list[AudioChunk]) -> dict[str, object]:
         """

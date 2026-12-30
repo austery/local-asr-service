@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Mandarin approved 2026-12-30. English waits for the owner after its first test. Not implemented
+status: Implemented for both languages, not merged, real acceptance pending. English stays at 1,800 s until its acceptance passes
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
@@ -14,12 +14,13 @@ relatedSpecs:
 
 ## 1. Goal
 
-A caller sends one Mandarin or English recording of up to 5 hours to `moss-transcribe-diarize` and gets
-one transcript with one timeline and one set of labels. **The caller never splits, in either language.**
+A caller sends one recording to `moss-transcribe-diarize` and gets one timeline and one set of speaker
+labels. The Mandarin limit is five hours. The code splits both languages by the same rules, but English
+keeps its 30-minute limit until it passes its own acceptance (section 7).
 
 Unchanged: recordings that fit one pass (3,100 s for `zh`, 1,800 s for `en`) and their output, every other
 model, the alias, the weights and the dependencies. The one-pass limits differ because each was
-measured. They are internal: a caller sees only the 5 hours.
+measured. The one-pass limit determines when the gateway splits the recording.
 
 ## 2. Evidence
 
@@ -72,24 +73,39 @@ A **shared label** holds two people: the second has at least 30 s and 10% of its
 One request stays one job in the existing worker. The queue, the service and the worker messages do
 not learn about parts.
 
-1. **Admission.** The limit is 18,000 s for `zh` and `en`. Above it the request fails with 422
-   before the worker starts, as today.
-2. **Decode once.** Above the one-pass limit of its language the engine decodes the upload with the existing ffmpeg helper to
-   16 kHz mono PCM in the request's temporary directory. Five hours need about 580 MB on disk.
+1. **Admission.** Each language has a one-pass limit and a total limit. The totals are 18,000 s
+   for `zh` and 1,800 s for `en`. Above the total, the request fails with 422 before startup or enqueue.
+   English can be enabled by changing only its total.
+2. **Decode once.** Above the one-pass limit, bounded ffmpeg with `-xerror` decodes the upload to
+   16 kHz mono signed 16-bit PCM in the request directory. A decode failure or a shortfall over 2 s
+   returns 422. Planning and JSON duration use the decoded sample count. The deadline still uses the
+   duration from admission. Five hours of decoded audio need about 580 MB on disk.
 3. **Plan.** Equal parts of at most 1,800 s with 180 s of overlap. Equal parts avoid a very short last one.
-4. **Transcribe** each part in order with its language's present prompt, options and validator, and
-   the 1 GiB cache limit. The corrected tail rule, first shipped for `zh`, then applies to `en` too, because
-   English podcasts also end in music. English keeps its 30 s before the rule asks. This SPEC depends on that fix.
+   Use at least two parts on the split path. A short decode can cross the English one-pass limit.
+   The next part must still cover the end if the first part is shortened on retry.
+4. **Transcribe** each part in order with its language's prompt, options and full validator, and
+   the 1 GiB MLX cache limit. Cut one part at a time by sample and delete it after the attempt.
+   Apply the corrected tail check to every part. The threshold stays 15 s for Mandarin and 30 s for
+   English. Check tails against the PCM, including when a cut splits a sentence. Split runs keep
+   upstream verbose output off because it prints transcript text.
 5. **Retry** a rejected part once with its start 17 s earlier. The first part moves its end instead.
-   17 s is not a multiple of the 30 s windows in which MOSS reads audio. A second rejection fails the request.
+   17 s changes the 30 s windows in which MOSS reads audio. An inner retry can add 17 s to the part.
+   A second rejection fails the request. A runtime error fails it immediately.
 6. **Link** two labels when they share at least 3 s in which nobody else speaks, at least twice as
    much as any rival on either side, and at least half of the smaller label's own time. Otherwise the
    label gets the next free number.
-   **Mark a suspect part.** When a label shares at least 3 s with each of two labels across the overlap, and the larger
-   share is less than twice the smaller, the part that holds the single label may have given two people one label.
-   Repeat that part once with its start moved as in step 5, link all parts again, and keep the new version only if
-   the mark is gone. A part is repeated at most once for any reason. This repeat is optional: it is skipped when it may not
-   fit before the deadline, and if it fails, the first version stays. It finds about half of such faults.
+   **Mark a suspect part.** When the two largest shares for a label are each at least 3 s and the
+   larger is less than twice the smaller, mark the part with the single label. Check both directions.
+   Consider marked parts in order after accepting all parts. Skip parts already retried. Skip a
+   repeat when the time left is below three times the first attempt's wall time plus 60 s. Measure
+   elapsed time from engine entry. The margin covers the earlier start of the worker alarm and
+   leaves time to join. Cap output at 1.5 times the first token count, rounded down and bounded
+   by the normal cap. Hitting that cap fails the repeat. The audio level can clear a long tail.
+   A repeat never runs tail confirmation. Link all parts with the replacement and keep it only
+   if its mark clears and no part is newly marked. Any exception leaves the accepted version in place.
+   The time check uses the observed first attempt. A native hang can still hit the job alarm.
+   Very long or dense recordings will often have no time left for a repeat. The log then says so with times only.
+   The mark finds about half of such faults (section 2).
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
    Without a pause, cut where the least speech is split. A segment belongs to the side that holds its midpoint.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
@@ -104,10 +120,14 @@ with its tests, so that the repository has one matcher.
 
 ## 4. Contract
 
-- **Labels** stay `S01`, `S02`, and so on. The first part keeps its own.
+- **Labels** use `S` plus at least two digits. The first part keeps its numbers.
+  Pad short labels and allocate a fresh number for a duplicate spelling of a number.
+  New labels after the first part always get a fresh number.
 - **New optional JSON field `unlinked_speakers`**, for example `["S05"]`: labels that first appear after
   the first part and could not be linked to an earlier one. The person may be new or may already have
-  another label. The field is absent for one-pass results and other models. Text and subtitles do not carry it.
+  another label. Every split result has the field, even if empty. It lists only labels in the
+  returned segments, in order of appearance. The field is absent for one-pass results and other
+  models. Text and subtitles do not carry it.
 - **Format.** The caller sends the downloaded file as it is: WebM/Opus, M4A or MP3, any sample rate, mono or stereo.
   It does not compress it again. The gateway does any conversion. MOSS and Qwen decode to 16 kHz mono themselves.
   Paraformer reads WebM and M4A through ffmpeg as 16 kHz mono, but loads an MP3 at its own rate and channels: about
@@ -124,7 +144,8 @@ with its tests, so that the repository has one matcher.
 ## 5. Time
 
 - **Deadline.** For `zh`, and for `en` above 1,800 s, the alarm is one second per second of audio, at least 900 s,
-  capped at 5,700 s (95 min). It covers the worker's processing, not upload, queue or model loading. PureSubs stops
+  capped at 5,700 s (95 min). English within one pass keeps a fixed 900 s.
+  The alarm starts after model loading and queue wait, just before engine entry. PureSubs stops
   an attempt after 105 minutes, but that includes the download, up to 30 minutes of waiting for an idle gateway,
   upload and model loading. So it can stop first. PureSubs handles that on its side.
 - **Why 5 hours.** It covers the owner's longest recording, 17,327 s. Parts took 9.5 to 17.6 minutes per audio
@@ -140,7 +161,7 @@ with its tests, so that the repository has one matcher.
 
 Brief for its own project, after deployment:
 
-- Send the whole file up to 18,000 s in both languages. Remove the 29-minute split for English once English is live.
+- Send the whole Mandarin file up to 18,000 s. Keep the 29-minute English split until long English recordings are live.
 - Mandarin above the limit, or after a 422 or 504: resubmit the whole file to `paraformer` when no other local job is pending.
 - English in the same cases: `qwen3-asr`, which gives text without speakers. Paraformer had about 28% WER on English.
 - Send the original download without converting it. A 413 is an error, for every model.
@@ -159,6 +180,12 @@ Brief for its own project, after deployment:
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
+The model-free tests detected 58 targeted faults injected in the test processes. These covered
+admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
+repeat safeguards, and the optional JSON field. A second set of 31 faults, written by the reviewer, was caught too.
+The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
+timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
+
 **English experiment, before English is enabled, about 25 minutes of Mac time**
 
 With the existing harness and unchanged link rules, on public recordings that have a saved result:
@@ -168,9 +195,21 @@ With the existing harness and unchanged link rules, on public recordings that ha
 - Hoover interview, 57 min, host and three guests, human captions: every part finishes, WER at most 2.0 points above
   the saved 9.7%, and the voice comparison finds no two people under one label.
 
-**Result: failed**, see section 2. Until the owner decides, English keeps 1,800 s and callers keep their English split.
+**Result: failed**, see section 2. The owner decided on 2026-12-30: build both languages together, and enable English
+only if it passes a second acceptance with the mark and the repeat active, on a public English recording over 52 minutes
+with three or more people that was not used before. If it passes, the English total rises to 18,000 s and goes live with
+Mandarin. If it fails, only Mandarin goes live, English keeps 1,800 s and callers keep their English split.
+
+Rules for that acceptance, fixed before any run. Recording: AMI EN2009d, about 85 minutes, four people, or EN2005a if it is unusable.
+
+- Every part is accepted with at most one retry.
+- No shared label by the definition in section 2 and no wrong link, both against the human reference.
+- cpWER and WER are reported without a limit, because no comparable result exists.
+- Lost labels, marks, repeats, time and peak memory are reported. The Hoover interview also runs over HTTP.
 
 **Real recordings over HTTP on an isolated instance, about 2.5 hours, best at night**
+
+Acceptance is pending.
 
 1. V5 in one pass equals its saved output.
 2. B and C finish with the saved experiment's text and labels, or each difference is explained.
@@ -190,4 +229,6 @@ Stored transcripts keep their labels.
 Approved on 2026-12-30: the boundary change in ADR-006, the 5-hour limit, the field `unlinked_speakers`, and removing
 the unused matcher. The same day the owner asked for one rule in both languages, with file size as the only other limit.
 
-Open: whether English is enabled, merging, deployment, and the `.env` upload limit, each on its own.
+Also approved that day: English is built now and enabled only after the acceptance in section 7.
+
+Open: merging, deployment, and the `.env` upload limit, each on its own.

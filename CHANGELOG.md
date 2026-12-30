@@ -4,6 +4,11 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Split Mandarin MOSS recordings above 3,100 seconds and accept up to 18,000
+  seconds. Join the parts on one timeline with recording-wide speaker labels.
+  Split JSON results include `unlinked_speakers`. English stays at 1,800
+  seconds. See [SPEC-020](docs/SPEC-020-MOSS-Long-Recordings.md).
+
 - Retire Deepgram. Both `deepgram-nova-3-diarize` and `nova-3` return HTTP 400
   before submission and fail at startup. The `DEEPGRAM_*` settings were removed
   and are ignored if still set. Use a local alias or call Deepgram directly.
@@ -39,7 +44,7 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Return `Retry-After: 5` with HTTP 503 when the transcription queue is full.
 
-- Accept `language=zh` on `moss-transcribe-diarize` for one recording of at most
+- Accept `language=zh` on `moss-transcribe-diarize` for one pass of at most
   3,100 seconds, with its own prompt, deadline, output checks and a 1 GiB MLX cache
   limit. English results are unchanged. A long recording can fail with HTTP 422
   and must then go to `paraformer`. See

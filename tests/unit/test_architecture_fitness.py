@@ -249,6 +249,7 @@ def test_engine_adapters_and_diarization_are_gated() -> None:
         "pipeline_chunking.py",
         "segment_alignment.py",
         "text.py",
+        "moss_join.py",  # ADR-006 overlap matching and cuts.
         "moss_output.py",  # ADR-002 bounded MOSS output validation.
         "cohere_output.py",  # SPEC-017 word timestamp validation and cue rendering.
     }

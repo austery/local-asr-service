@@ -53,18 +53,63 @@ def decode_audio_tail(
     audio_path: str, output_path: str, start: float, recording_duration: float,
 ) -> DecodedAudioTail:
     """Decode to EOF and find the last audible sample, relative to the clip."""
+    _decode_pcm_wav(audio_path, output_path, recording_duration, start=start)
+    return read_pcm_tail(output_path)
+
+
+def _decode_pcm_wav(
+    audio_path: str, output_path: str, duration: float, *, start: float | None = None,
+) -> None:
+    seek = [] if start is None else ["-ss", f"{start:.6f}"]
     _run_media_tool(
         [
-            "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, "-ss", f"{start:.6f}",
+            "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, *seek,
             "-map", "0:a:0", "-ac", "1", "-ar", str(_TAIL_SAMPLE_RATE), "-c:a", "pcm_s16le",
             "-y", output_path,
         ],
-        step="Audio tail decoding",
+        step="Audio decoding" if start is None else "Audio tail decoding",
         # The accurate output seek decodes from the start of the recording.
-        timeout=_ffmpeg_timeout(recording_duration),
+        timeout=_ffmpeg_timeout(duration),
         audio_path=audio_path,
         output_path=output_path,
     )
+
+
+def decode_audio_pcm(audio_path: str, output_path: str, duration: float) -> float:
+    """Decode once to PCM and return the decoded sample duration."""
+    _decode_pcm_wav(audio_path, output_path, duration)
+    with wave.open(output_path, "rb") as decoded:
+        frames = decoded.getnframes()
+        if (decoded.getframerate(), decoded.getnchannels(), decoded.getsampwidth()) != (_TAIL_SAMPLE_RATE, 1, 2):
+            raise RuntimeError("Audio decoding produced an invalid PCM WAV.")
+        if not frames:
+            raise RuntimeError("Audio decoding produced no samples.")
+        decoded.setpos(frames - 1)
+        if len(decoded.readframes(1)) != 2:
+            raise RuntimeError("Audio decoding produced a truncated WAV.")
+    return frames / _TAIL_SAMPLE_RATE
+
+
+def cut_pcm_wav(source: str, target: str, start: float, end: float) -> float:
+    """Copy a sample range from the decoded WAV and return its actual duration."""
+    with wave.open(source, "rb") as decoded, wave.open(target, "wb") as part:
+        first = round(start * _TAIL_SAMPLE_RATE)
+        last = min(decoded.getnframes(), round(end * _TAIL_SAMPLE_RATE))
+        decoded.setpos(first)
+        part.setparams((1, 2, _TAIL_SAMPLE_RATE, last - first, "NONE", ""))
+        remaining = last - first
+        while remaining:
+            count = min(remaining, _TAIL_SAMPLE_RATE)
+            pcm = decoded.readframes(count)
+            if len(pcm) != 2 * count:
+                raise RuntimeError("Audio cut reached a truncated WAV.")
+            part.writeframesraw(pcm)
+            remaining -= count
+    return (last - first) / _TAIL_SAMPLE_RATE
+
+
+def read_pcm_tail(output_path: str) -> DecodedAudioTail:
+    """Find the last audible sample in a decoded 16 kHz mono s16le WAV."""
     with wave.open(output_path, "rb") as clip:
         frames = clip.getnframes()
         if not frames:
