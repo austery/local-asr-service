@@ -53,7 +53,7 @@ def registry_models() -> list[Dependency]:
         elif spec.engine_type == "mlx":
             models.append(Dependency(spec.model_id, "Hugging Face", spec.alias, "mlx-audio"))
         else:
-            assert spec.engine_type == "deepgram"
+            raise AssertionError(f"Unknown engine type: {spec.engine_type}")
     return sorted(models)
 
 

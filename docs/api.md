@@ -15,9 +15,9 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 
 - `/health` returns `status`, startup `engine_type` and startup `model`.
   It can report `healthy` before the first load or after the worker exits.
-- `/v1/models` returns `models` and `current`. Check each entry's `alias`,
-  `execution_location`, `requestable` and `unavailable_reason`. The registry
-  includes a disabled cloud entry.
+- `/v1/models` returns `models` and `current`. Each entry includes its `alias`
+  and lists `execution_location` as `local`, `requestable` and `configured` as
+  `true`, and `provider` and `unavailable_reason` as `null`.
 - `/v1/models/current` reports `model_alias`, `model_id`, `engine_type`,
   `capabilities`, `queue_size` and `max_queue_size`. A selected model may
   need to reload. A queue length of zero does not rule out active inference.
@@ -30,7 +30,7 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 | --- | --- |
 | `file` | Required nonempty media. Use WAV, MP3, M4A/MP4, FLAC, Ogg or WebM with an audio MIME type. For `application/octet-stream` the extension is checked. |
 | `model` | Use an alias from [the registry](../MODELS.md) or its registered ID. Unregistered paths are disabled by default except the configured startup model. |
-| `language` | A code such as `en`, `zh` or `ja`. Default `auto`. An empty value counts as omitted. Qwen3-ASR accepts 31 codes and Cohere 14, both also `auto`. MOSS requires `en` or `zh`. Deepgram requires exactly `en` or `zh`. Paraformer ignores this field. The other models return 400 for an unsupported language. See [Language values](../MODELS.md#language-values). |
+| `language` | A code such as `en`, `zh` or `ja`. Default `auto`. An empty value counts as omitted. Qwen3-ASR accepts 31 codes and Cohere 14, both also `auto`. MOSS requires `en` or `zh`. Paraformer ignores this field. The other models return 400 for an unsupported language. See [Language values](../MODELS.md#language-values). |
 | `response_format` | Default `json`. Accepts `json`, `verbose_json`, `text`, `txt`, `srt` and `vtt`, in lower case. Any other value returns 400 for every model. An empty value counts as omitted. Overrides the older `output_format` field, which accepts the same values. |
 | `with_timestamp` | Default `false`. Request time prefixes in formatted text where supported. |
 
@@ -75,7 +75,11 @@ curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 timestamps. A nonempty SRT document ends with one newline. The command prints
 subtitles to stdout.
 MOSS can fail on a long recording with HTTP 422, or with HTTP 504 at its
-deadline. It returns no partial transcript. For Mandarin, send the file to
+deadline. It returns no partial transcript. For Mandarin, an uncovered tail
+over 15 s can pass if at most 15 s is audible or if one run on a shorter clip
+confirms the end within 2 s. The check keeps the first transcript. Otherwise,
+or when the tail cannot be decoded, the request returns HTTP 422. A model error during
+that run returns HTTP 500, as in the first run. Then send the file to
 `paraformer` once no other local job is in flight. See
 [the MOSS limits](../MODELS.md#bounded-moss-opt-in).
 If Qwen returns speech text without any valid cue times for a chunk, the

@@ -16,7 +16,7 @@ from src.core.base_engine import (
     TranscriptionInputError,
 )
 
-EngineType = Literal["funasr", "mlx", "deepgram"]
+EngineType = Literal["funasr", "mlx"]
 QWEN3_ASR_MODEL_ID = "mlx-community/Qwen3-ASR-1.7B-8bit"
 QWEN3_ASR_MODEL_REVISION = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
 MOSS_MODEL_ALIAS = "moss-transcribe-diarize"
@@ -58,6 +58,8 @@ _RETIRED_MODELS = frozenset({
     "apple-speech:speechTranscriber",
     "sensevoice-small",
     "iic/SenseVoiceSmall",
+    "deepgram-nova-3-diarize",
+    "nova-3",
 })
 
 
@@ -101,13 +103,6 @@ class ModelSpec:
 _REGISTRY: dict[str, ModelSpec] = {
     spec.alias: spec
     for spec in [
-        ModelSpec(
-            alias="deepgram-nova-3-diarize",
-            model_id="nova-3",
-            engine_type="deepgram",
-            description="Opt-in Deepgram batch Nova-3 with fixed diarizer v1. Explicit en/zh only; live acceptance pending. Never changes the local current model.",
-            capabilities=EngineCapabilities(timestamp=True, diarization=True),
-        ),
         ModelSpec(
             alias="paraformer",
             model_id="iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",

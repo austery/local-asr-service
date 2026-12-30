@@ -64,8 +64,6 @@ On 2026-12-27 a cloud session with the default network list reached only
   from the publishers of the models above, including Qwen, whose model the
   `mlx-community` repository converts. Confirm that the listed runtime
   supports a new model before proposing it.
-- **Deepgram Nova-3:** a hosted service that is off by default. It has no
-  weights to track.
 
 ## Decide whether an update matters
 

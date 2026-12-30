@@ -20,31 +20,13 @@ def schema() -> dict[str, object]:
     return mapping(app.openapi())
 
 
-def test_deepgram_operation_instructions(schema: dict[str, object]) -> None:
+def test_transcription_operation_instructions(schema: dict[str, object]) -> None:
     paths = mapping(schema["paths"])
     operation = mapping(mapping(paths["/v1/audio/transcriptions"])["post"])
     description = operation["description"]
     assert isinstance(description, str)
-    for instruction in (
-        "model=deepgram-nova-3-diarize", "language=en", "language=zh",
-        "response_format=verbose_json", "DEEPGRAM_ENABLED=true", "DEEPGRAM_API_KEY",
-        "HOST=127.0.0.1", "authenticated proxy", "Never enter the key",
-        "merged code and current docs", "server restart", "browser refresh",
-        "Keep startup `MODEL_ID` local", "GET /v1/models", "configured",
-        "requestable", "unavailable_reason", "503", "without a paid upload", "400",
-        "200 MiB", "lower configured", "wav/mp3/m4a/mp4/flac/ogg/webm",
-        "no audio-minute cap", "Processing timeouts are not recording-duration limits",
-        "single-channel provider response", "MODELS.md", "No automatic retry, fallback",
-        "not a resident model switch", "upload audio externally", "spend credits",
-    ):
+    for instruction in ("language=en", "language=zh", "verbose_json", "GET /v1/models", "400"):
         assert instruction in description
-    steps = (
-        "4. In Swagger", "**Try it out**", "5. Click **Choose file**",
-        "6. Set **model**", "7. Set **language**", "8. Set **response_format**",
-        "9. Click **Execute**",
-    )
-    positions = [description.index(step) for step in steps]
-    assert positions == sorted(positions)
 
 
 def test_form_instructions_and_existing_defaults(schema: dict[str, object]) -> None:
@@ -67,18 +49,15 @@ def test_form_instructions_and_existing_defaults(schema: dict[str, object]) -> N
         assert mapping(properties[name]).get("default") == default
     assert "default" not in mapping(properties["file"])
     for name, instructions in (
-        ("file", ("200 MiB", "lower configured", "wav/mp3/m4a/mp4/flac/ogg/webm",
-                  "externally", "costs credits", "no audio-minute cap")),
-        ("model", ("deepgram-nova-3-diarize", "DEEPGRAM_ENABLED=true",
-                   "DEEPGRAM_API_KEY", "never enter the key", "503", "resident local model")),
+        ("file", ("nonempty", "200 MiB", "MAX_UPLOAD_SIZE_MB", "wav/mp3/m4a/mp4/flac/ogg/webm")),
+        ("model", ("current local model",)),
         ("language", ("'en' or 'zh'", "default 'auto'", "invalid", "400")),
-        ("response_format", ("Deepgram", "verbose_json")),
+        ("response_format", ("verbose_json",)),
     ):
         description = mapping(properties[name])["description"]
         assert isinstance(description, str)
         for instruction in instructions:
             assert instruction in description
-    assert "DEEPGRAM_API_KEY" not in properties
 
 
 def test_startup_model_instructions(schema: dict[str, object]) -> None:

@@ -26,7 +26,6 @@ for each. Models that validate the value reject region tags beyond `en-US` and
 - `qwen3-asr` accepts `ar cs da de el en es fa fi fil fr hi hu id it ja ko mk ms nl pl pt ro ru sv th tl tr vi yue zh`, their English names in any letter case, or `auto` (the default).
 - `cohere-transcribe-2b` accepts `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`.
 - `moss-transcribe-diarize` requires `en` for English or `zh` for Mandarin, with the corresponding recording limit.
-- `deepgram-nova-3-diarize` accepts only the exact values `en` and `zh`.
 
 ## Checkpoint revisions
 
@@ -40,58 +39,6 @@ The [model registry](src/core/model_registry.py) pins these Hugging Face commits
 SEACO Paraformer, FSMN VAD, CT-Punc, and CAM++ still use the
 ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
 the same complete file manifest for any of these models.
-
-## Deepgram batch diarized transcription (disabled pending acceptance)
-
-`deepgram-nova-3-diarize` is a per-request cloud alias for Nova-3 with
-`diarize_model=v1` and `utterances=true`. It never replaces the local current
-model and cannot be startup `MODEL_ID`. Existing local/default/passthrough calls
-stay local without keys. Limited coordinator probes on 2026-10-29 found two
-speaker labels with v1 and only one with v2 on the same owner-confirmed two-voice
-60-second fixture. This replaces the original v2 proposal for this slice only;
-it does not establish general v1 superiority. The short English v1 gateway test
-passed. The original long-recording 502 was fixed, and replay of the captured
-response passed. Fresh live testing, broader quality acceptance, and activation
-remain pending; see the dated evidence in the acceptance plan. This remains a
-default-off backup option, with activation on hold.
-
-After representative real-media acceptance, the operator may set
-`DEEPGRAM_ENABLED=true` and `DEEPGRAM_API_KEY` server-side. Both are required;
-key presence only means configured, not live-verified. Discovery lists the alias
-with `execution_location=cloud`, provider, configured status and a bounded
-unavailable reason. It remains `requestable=false` while disabled.
-
-Explicit `language=en` or `language=zh` is required. Nova-3 documents those
-individual languages in its [language matrix](https://developers.deepgram.com/docs/models-languages-overview).
-This slice rejects `auto`, `multi`, locale variants and other languages; no
-Chinese-English code-switching quality claim is made.
-
-Practical limits (official sources checked by the coordinator on 2026-10-31):
-
-| Scope | Limit and consequence |
-|-------|-----------------------|
-| Gateway upload | Nonempty WAV/MP3/M4A/MP4/FLAC/OGG/WebM only. Size is at most `min(200 MiB, MAX_UPLOAD_SIZE_MB setting)`. The provider's 2 GB limit does not raise this ceiling. |
-| Provider file and processing limits | [Pre-recorded audio](https://developers.deepgram.com/docs/pre-recorded-audio) allows files up to 2 GB. Nova/Base/Enhanced requests that take over 10 minutes to **process** return 504. This is processing time, not recording duration. The page states no fixed maximum recording duration. |
-| Formats and channels | [Supported audio formats](https://developers.deepgram.com/docs/supported-audio-formats) lists common formats and advises validation with the actual source. The output validator accepts a single-channel provider response; the gateway does not downmix audio or preserve separate stereo channels. |
-| Recording duration | The gateway has no duration cap, automatic splitting, or cross-part speaker reconciliation. Actual duration depends on bitrate and encoding; accepted file size does not guarantee completion or quality. |
-| Total deadline | `DEEPGRAM_TOTAL_TIMEOUT_SEC` defaults to 1800 seconds and is clamped to 1–1800 seconds. It includes queue waiting and execution; it is not an audio-length limit. |
-| HTTP adapter | Connect/write/read/pool limits are 10/60/660/10 seconds. These phase or inactivity limits, and the 16 MiB response ceiling, may end a request before the total deadline. |
-| Concurrency and recovery | One cloud request runs at once. Waiting and active requests share the gateway queue bound. No automatic retry or fallback. |
-
-JSON contains validated speaker/start/end/text segments; text retains speaker
-labels and optional timestamps; SRT retains overlap and speaker labels. Word
-labels/timings are validated internally. Speakers are anonymous and recording
-local. Silence may return no segments; missing labels or malformed output return
-502 rather than invented labels.
-
-Disabled/missing configuration and admission/rate limiting return 503; bad
-language/format input returns 400, oversize 413, provider authentication/service
-or output failure 502, and deadline 504. No paid submission retries, fallback,
-redirects, or environment proxies are used. Ambiguous failures mean result unknown:
-check provider usage/request IDs before any manual resend. Disconnect/shutdown
-closes local work before deleting uploads; remote execution/billing may continue.
-See [ADR-002](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md) and the
-[acceptance plan](docs/plans/2026-10-29-cloud-diarized-transcription.md).
 
 ## Bounded MOSS (Opt-in)
 
@@ -109,7 +56,7 @@ Startup configuration rejects both MOSS identifiers.
 | OS alarm in the worker | 900 s | Audio length, at least 900 s |
 | MLX cache limit during the job | None | 1 GiB |
 | A start earlier than a previous one | Rejected | Sorted up to 0.5 s, else rejected |
-| Uncovered tail | Rejected over 30 s | Rejected over 15 s |
+| Uncovered tail | Rejected over 30 s | Over 15 s triggers decoded duration and audio level checks, then one confirmation run if needed |
 
 - Send one continuous-speech recording. A longer one returns HTTP 422. If the
   duration probe fails, the request returns HTTP 400. Both checks run before
@@ -129,9 +76,18 @@ Startup configuration rejects both MOSS identifiers.
   flight. Selecting it switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Text, SRT and WebVTT also carry the speaker labels. Detectable incomplete output,
-  invalid timestamps or speaker data, an exhausted token budget, and a
-  long uncovered tail return HTTP 422. Speech missed in the middle or in a
-  shorter tail is not detected. Silence at the start or in
+  invalid timestamps or speaker data, and an exhausted token budget return HTTP 422.
+- For Mandarin, a file tail over 15 s triggers a decode. A decode failure or a
+  decoded end more than 2 s short of the probed duration returns HTTP 422.
+  After this check, the tail passes if the last audible sample is at most 15 s
+  after the covered end.
+  Otherwise, MOSS checks the last 180 s before the covered end and the remaining
+  audio once. The first end must be at 210 s or later and the audible tail at most 600 s.
+  A valid second end within 2 s returns the original transcript. An invalid
+  or different end, or a tail outside those limits, returns HTTP 422.
+  The same deadline covers both runs.
+  The check can miss speech in the middle, in a short tail, or after a stop
+  repeated by both runs. Silence at the start or in
   the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule
   rejected 10 of 12 real benchmark outputs whose gaps were silence).
 
@@ -159,6 +115,9 @@ is loaded and uses the configured startup model after that worker exits.
   [SPEC-017 evidence and gateway acceptance plan](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md).
 
 ## Retired Profiles
+
+The Deepgram alias `deepgram-nova-3-diarize` and model ID `nova-3` return HTTP
+400. The gateway makes no cloud transcription calls.
 
 `qwen3-sortformer` is no longer registered or requestable. It is omitted from
 `GET /v1/models`, and POST requests using this alias return 400. Standalone

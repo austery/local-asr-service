@@ -10,6 +10,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from src.core.base_engine import render_srt, render_webvtt
 
@@ -37,6 +38,21 @@ class MossOutputRules:
 ENGLISH_OUTPUT = MossOutputRules("en", 30.0, 0.0)
 # The largest in 16 Mandarin runs was 9.2 s, and the largest step back 0.14 s (SPEC-019).
 MANDARIN_OUTPUT = MossOutputRules("zh", 15.0, 0.5, float_slack=1e-6)
+
+
+class MossTranscript(NamedTuple):
+    payload: dict[str, object]
+    covered_end: float
+
+
+class UncoveredMossTail(ValueError):
+    """An otherwise valid transcript leaves a long tail."""
+
+    def __init__(self, transcript: MossTranscript, limit: float) -> None:
+        super().__init__(
+            f"MOSS output leaves an uncovered tail over {limit:g} seconds; it may have stopped early."
+        )
+        self.transcript = transcript
 
 
 @dataclass(frozen=True)
@@ -98,22 +114,14 @@ def _order_segments(segments: list[_Segment], step_back: float) -> list[_Segment
     return sorted(segments, key=lambda segment: segment.start)
 
 
-def _validate_coverage(segments: list[_Segment], duration: float, rules: MossOutputRules) -> None:
+def _coverage(segments: list[_Segment]) -> tuple[float, list[float]]:
     covered_until = 0.0
     long_gaps: list[float] = []
     for segment in segments:
         if segment.start - covered_until > _LOGGED_GAP_SECONDS:
             long_gaps.append(segment.start - covered_until)
         covered_until = max(covered_until, segment.end)
-    if duration - covered_until > rules.max_tail_seconds + rules.float_slack:
-        raise ValueError(
-            f"MOSS output leaves an uncovered tail over {rules.max_tail_seconds:g} seconds; it may have stopped early."
-        )
-    if long_gaps:
-        logger.info(
-            "MOSS output has %d uncovered interior spans over %.0f s (longest %.1f s).",
-            len(long_gaps), _LOGGED_GAP_SECONDS, max(long_gaps),
-        )
+    return covered_until, long_gaps
 
 
 def log_moss_run(result: object, duration: float, max_tokens: int) -> None:
@@ -133,9 +141,10 @@ def log_moss_run(result: object, duration: float, max_tokens: int) -> None:
 
 
 def normalize_moss_output(
-    result: object, duration: float, max_tokens: int, rules: MossOutputRules = ENGLISH_OUTPUT
-) -> dict[str, object]:
-    """Reject detectable truncation and return the gateway's JSON shape."""
+    result: object, duration: float, max_tokens: int, rules: MossOutputRules = ENGLISH_OUTPUT,
+    *, check_tail: bool = True,
+) -> MossTranscript:
+    """Validate output and return its JSON payload and covered end."""
     tokens = getattr(result, "generation_tokens", None)
     if isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 < tokens < max_tokens:
         raise ValueError("MOSS output token budget was exhausted or token metadata is invalid.")
@@ -146,13 +155,21 @@ def normalize_moss_output(
     _validate_raw_text(getattr(result, "text", None), segments, duration)
     # Compare with the raw text in its own order first. Sorting earlier would break that match.
     segments = _order_segments(segments, rules.start_step_back_seconds + rules.float_slack)
-    _validate_coverage(segments, duration, rules)
-    return {
+    covered_end, long_gaps = _coverage(segments)
+    transcript = MossTranscript({
         "text": " ".join(segment.text for segment in segments),
         "segments": [segment.to_dict() for segment in segments],
         "duration": duration,
         "language": rules.language,
-    }
+    }, covered_end)
+    if check_tail and duration - covered_end > rules.max_tail_seconds + rules.float_slack:
+        raise UncoveredMossTail(transcript, rules.max_tail_seconds)
+    if long_gaps:
+        logger.info(
+            "MOSS output has %d uncovered interior spans over %.0f s (longest %.1f s).",
+            len(long_gaps), _LOGGED_GAP_SECONDS, max(long_gaps),
+        )
+    return transcript
 
 
 def format_moss_output(result: dict[str, object], output_format: str, with_timestamp: bool) -> str:

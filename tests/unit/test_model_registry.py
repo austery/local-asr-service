@@ -82,10 +82,6 @@ class TestCapabilities:
 
     @pytest.mark.parametrize(("alias", "model_id", "expected"), [
         (
-            "deepgram-nova-3-diarize", "nova-3",
-            EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=False),
-        ),
-        (
             "paraformer", "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
             EngineCapabilities(timestamp=True, diarization=True, emotion_tags=False, language_detect=True),
         ),
@@ -140,6 +136,8 @@ class TestCapabilities:
         "sensevoice-small",
         "apple-speech",
         "apple-speech:speechTranscriber",
+        "deepgram-nova-3-diarize",
+        "nova-3",
         "not-a-real-model",
         "",
     ])
@@ -202,9 +200,10 @@ class TestRuntimeContracts:
         with pytest.raises(ValueError, match="Unknown model"):
             lookup("apple-dictation")
 
-    def test_retired_sensevoice_id_cannot_resolve_as_custom_funasr_model(self) -> None:
-        with pytest.raises(RetiredModelError, match="Model 'iic/SenseVoiceSmall' was retired"):
-            lookup("iic/SenseVoiceSmall")
+    @pytest.mark.parametrize("model", ["iic/SenseVoiceSmall", "deepgram-nova-3-diarize", "nova-3"])
+    def test_retired_model_cannot_resolve_as_custom_model(self, model: str) -> None:
+        with pytest.raises(RetiredModelError, match=f"Model '{model}' was retired"):
+            lookup(model)
 
 
 class TestPassthrough:
@@ -234,6 +233,9 @@ class TestListAll:
         assert "qwen3-asr" in aliases
         assert "sensevoice-small" not in aliases
         assert all(model.model_id != "iic/SenseVoiceSmall" for model in models)
+        retired = {"deepgram-nova-3-diarize", "nova-3"}
+        assert retired.isdisjoint(aliases)
+        assert retired.isdisjoint(model.model_id for model in models)
 
     def test_should_return_models_sorted_by_alias(self) -> None:
         models = list_all()
