@@ -38,7 +38,8 @@ _TEXT_WINDOW_SECONDS = 1.5
 # Bounds the text comparison. Real segments stay far below it. Only a runaway segment can pass it.
 _MAX_TEXT_PAIRS = 50_000_000
 # A Chinese character counts as a word. Single letters would match between unrelated English sentences.
-_WORD = re.compile(r"[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+")
+_CHINESE = "\u3007\u3400-\u9fff\U00020000-\U0003ffff"
+_WORD = re.compile(rf"[{_CHINESE}]|[^\W_{_CHINESE}]+")
 
 type Span = tuple[float, float]
 type Speech = dict[str, list[Span]]
@@ -236,20 +237,45 @@ def _words(segment: MossSegment, lo: float = -math.inf, hi: float = math.inf) ->
     return words[math.floor(first + _SLACK):math.ceil(last - _SLACK)]
 
 
-def _lacks_text(segment: MossSegment, others: list[MossSegment]) -> bool:
+def _found(words: list[str], other_words: list[str]) -> int:
+    """Return how many words are in the other words, in order."""
+    if words == other_words:
+        return len(words)
+    if len(words) * len(other_words) > _MAX_TEXT_PAIRS:
+        return 0
+    return sum(block.size for block in SequenceMatcher(None, words, other_words, autojunk=False).get_matching_blocks())
+
+
+def _belongs_to_another(other: MossSegment, segment: MossSegment, own: list[MossSegment]) -> bool:
+    """Whether a neighbour of `segment` has all the words of a kept segment, and `segment` does not.
+
+    Then the kept segment is the other part's version of that neighbour and says nothing about `segment`.
+    """
+    words = _words(other)
+    return _found(words, _words(segment)) < len(words) and any(
+        _found(words, _words(neighbour)) == len(words) for neighbour in own if neighbour is not segment
+    )
+
+
+def _lacks_text(segment: MossSegment, own: list[MossSegment], others: list[MossSegment]) -> bool:
     """Whether the other part's kept text lacks too many words of a segment at that time.
 
-    Time alone cannot see a second voice under another, or different words. A neighbour counts only near
-    the segment. All of its text could hide a lost sentence that says something similar.
+    Time alone cannot see a second voice under another, or different words. Similar words nearby must
+    not hide a lost sentence, so a neighbour counts only near the segment, and not at all when it is
+    the other version of another sentence.
     """
     words = _words(segment)
     lo, hi = segment["start"] - _TEXT_WINDOW_SECONDS, segment["end"] + _TEXT_WINDOW_SECONDS
-    near = [other for other in others if other["start"] < hi and other["end"] > lo]
-    other_words = [word for other in sorted(near, key=lambda seg: seg["start"]) for word in _words(other, lo, hi)]
-    if len(words) * len(other_words) > _MAX_TEXT_PAIRS:
-        return words != other_words
-    blocks = SequenceMatcher(None, words, other_words, autojunk=False).get_matching_blocks()
-    missing = len(words) - sum(block.size for block in blocks)
+
+    def near(part: list[MossSegment]) -> list[MossSegment]:
+        return sorted((seg for seg in part if seg["start"] < hi and seg["end"] > lo), key=lambda seg: seg["start"])
+
+    own_near = near(own)
+    other_words = [
+        word for other in near(others) if not _belongs_to_another(other, segment, own_near)
+        for word in _words(other, lo, hi)
+    ]
+    missing = len(words) - _found(words, other_words)
     return missing > _MAX_MISSING_WORDS or missing > _MAX_MISSING_SHARE * len(words)
 
 
@@ -287,7 +313,7 @@ def _restore(parts: list[list[MossSegment]], cuts: list[float]) -> tuple[list[Mo
                 seconds > _MAX_LOST_SECONDS + _SLACK and _shared([(segment["start"], segment["end"])], [stretch]) > _SLACK
                 for stretch, seconds in _lost_stretches(speech, cover)
             )
-        if needed or _lacks_text(segment, kept[other]):
+        if needed or _lacks_text(segment, parts[index], kept[other]):
             kept[index].append(segment)
             restored[min(index, other)].append(segment)
             segments.append(segment)

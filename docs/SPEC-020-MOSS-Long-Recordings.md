@@ -107,10 +107,10 @@ not learn about parts.
    - more than half of its time has no kept speech;
    - it reaches into a stretch where more than 2 s of speech is lost. Pauses do not end a stretch, kept speech does;
    - more than half of its words, or more than 10, are not in the text that the other part keeps at that time, give or take
-     1.5 s. A Chinese character counts as a word.
+     1.5 s. A Chinese character counts as a word. A kept segment that is only the other version of a neighbour does not count.
 
    The segment with the most uncovered seconds comes first, then the one that repeats the least. Measured on the 22 saved
-   joins, 65 segments and 35.1 s come back, about 1.6 s per join, the longest 1.7 s. Everything else stays the same there.
+   joins, 72 segments and 39.5 s come back, about 1.8 s per join, the longest 1.7 s. Everything else stays the same there.
    **What this promises.** Speech in the overlap that the kept side lacks in time, in most of its words, or in more than
    10 words is brought back. What can still happen near a join:
    - Up to 10 words of a segment are lost while someone else speaks, or up to 2 s of speech in one stretch.
@@ -193,7 +193,7 @@ Brief for its own project, after deployment:
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
-A set of 83 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
+A set of 87 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
 missed voice, a third voice under the others and divided turns. It counts characters and tenths of a second on its own, not with
 the join code. The cuts, links, labels and all other segments equal the experiment on the 22 saved joins (private check).
 Those joins were also used to choose the rule, so they do not prove it. The acceptance recordings EN2009d and the Mandarin one were not.
@@ -265,4 +265,4 @@ Claude then answered the same neutral question separately and agreed on the over
 
 Two restore rules were compared on the 22 joins and on planted losses. This one recovered 120 of 132 removed segments and 20 of 22
 second voices, the other 97 and 21, the code before 105 and 0. Its review then added words instead
-of letters, the 1.5 s window and the limit of 10 words: 123 and 21.
+of letters, the 1.5 s window, the limit of 10 words and the rule for neighbours: 124 and 22.

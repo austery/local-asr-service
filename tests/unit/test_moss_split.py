@@ -316,6 +316,21 @@ def test_english_split_uses_english_tail_and_confirmation_rules(
     read_tail.assert_called_once()
 
 
+def test_an_english_confirmation_with_a_time_step_back_is_rejected(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mandarin rules would accept a step back of 0.1 s, and the moved retry would not run."""
+    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
+    split.runs = iter([
+        _turns(0, (0, 1320, "S01")), _turns(1140, (1140, 2420, "S01")),
+        _result((179.0, 179.5, "S01", "a"), (178.9, 180.0, "S01", "b")),
+        _turns(1123, (1123, 2460, "S01")), _turns(2280, (2280, 3600, "S01")),
+    ])
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", MagicMock(return_value=DecodedAudioTail(220.0, 220.0)))
+    split.transcribe("en")
+    assert split.bounds == [*_PARTS[:2], (1123, 2460), _PARTS[-1]]
+
+
 def test_english_split_keeps_a_following_part_when_decode_crosses_the_threshold(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

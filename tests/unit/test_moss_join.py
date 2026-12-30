@@ -355,13 +355,17 @@ def test_the_text_window_is_one_and_a_half_seconds(early: float, back: bool) -> 
     assert _restored([said], common, sorted([*common, other], key=lambda seg: seg["start"])) == (["yes"] if back else [])
 
 
+@pytest.mark.parametrize("heard", ["", "so "])
 @pytest.mark.parametrize("overlap", [0.0, 0.01, 0.5])
-def test_a_neighbour_that_says_the_same_words_does_not_hide_a_lost_answer(overlap: float) -> None:
-    """The cases from the review of the simplified code: 10 ms of overlap hid a whole answer."""
+def test_a_neighbour_that_says_the_same_words_does_not_hide_a_lost_answer(overlap: float, heard: str) -> None:
+    """The cases from the review of the simplified code: 10 ms of overlap hid a whole answer.
+
+    With an extra word the neighbour is not just a version of the question, so only the window helps.
+    """
     answer = _segment(1256, 1262, "S02", "we should wait for the lawyer and never pay in advance")
     question = _segment(1250, 1256, "S01", "should we wait for the lawyer and pay in advance or not")
     meanwhile = _segment(1256, 1262, "S01", "I am going downstairs")
-    later_question = _segment(1250, 1256 + overlap, "S01", question["text"])
+    later_question = _segment(1250, 1256 + overlap, "S01", heard + question["text"])
     later = [*_around((1250, 1262)), later_question, meanwhile]
     assert _restored([question, answer, meanwhile], _around((1250, 1262)), later) == [answer["text"]]
 
@@ -378,6 +382,25 @@ def test_a_reply_does_not_split_the_gap_of_a_longer_sentence() -> None:
     later = [*_around((1250, 1260)), _segment(1250, 1253, "S01", "please come at nine"), _segment(1257, 1260, "S01", "thank you")]
     back = _restored([sentence, _segment(1254, 1256, "S02", "all right")], _around((1250, 1260)), later)
     assert back == [sentence["text"], "all right"]
+
+
+def test_a_sentence_that_repeats_the_end_of_the_one_before_comes_back() -> None:
+    """The case from review 3 of the simplified code: the sentence before supplied half of the missing words."""
+    question = _segment(1250, 1252.5, "S01", "say it again, the rent for next month")
+    lost = _segment(1252.5, 1255, "S01", "the rent for next month, never send it twice")
+    meanwhile = _segment(1252.5, 1255, "S02", "I just called him")
+    common = [*_around((1250, 1255)), question, meanwhile]
+    assert _restored([lost], common) == [lost["text"]]
+    # The same words in one piece are not missing.
+    whole = _segment(1250, 1255, "S01", f"{question['text']} {lost['text']}")
+    assert _restored([question, lost], _around((1250, 1255)), [*_around((1250, 1255)), whole]) == []
+
+
+def test_every_chinese_character_counts() -> None:
+    """The zero in a year is outside the main block, and a run of them must not count as one word."""
+    text = "二〇〇一年到二〇〇三年的档案目前都还不能对外开放"
+    later = [*_around((1250, 1256)), _segment(1250, 1253, "S02", "请大家保持安静好吗"), _segment(1253, 1256, "S01", text[11:])]
+    assert _restored([_segment(1250, 1256, "S01", text)], _around((1250, 1256)), later) == [text]
 
 
 def test_digits_are_text() -> None:

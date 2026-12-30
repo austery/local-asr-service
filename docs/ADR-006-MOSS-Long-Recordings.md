@@ -78,7 +78,7 @@ repair of speaker labels. Each needs its own decision.
   recorded evidence, not settings.
 - Splitting costs some accuracy: 1.79 points of cpCER on two hard meetings, 22.13% against 20.34%
   in one pass. Paraformer has about 87% on the same two.
-- Near a join, part of a turn can appear twice, about 1.6 s per join on the saved recordings.
+- Near a join, part of a turn can appear twice, about 1.8 s per join on the saved recordings.
 - A person who says almost nothing in an overlap can get a second label.
 - MOSS can give two people one label inside a part. This stays undetected, as in one pass today. A second run of
   suspect parts was built and removed: it repaired one known case and caused many faults (SPEC-020 section 9).
