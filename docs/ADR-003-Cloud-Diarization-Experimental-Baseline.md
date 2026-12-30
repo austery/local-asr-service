@@ -17,7 +17,7 @@ tags:
 # ADR-003: Closed-Source Cloud Diarization as Experimental Baseline
 
 **Date**: 2026-11-11
-**Status**: Withdrawn (owner approval pending)
+**Status**: Withdrawn (approved by the owner on 2026-12-30)
 **Deciders**: User (AI-Assisted)
 
 Withdrawn because a paid cloud API need not pass through a local gateway.
