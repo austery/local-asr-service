@@ -539,7 +539,7 @@ def test_moss_split_http_result(
     bounds: list[tuple[float, float]] = []
     jobs: list[WorkerJob] = []
 
-    def decode(audio: str, output: str, duration: float) -> float:
+    def decode(audio: str, output: str, duration: float, limit: float) -> float:
         Path(output).write_bytes(b"decoded")
         return duration
 

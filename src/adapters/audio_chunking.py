@@ -25,6 +25,7 @@ from src.adapters.media_probe import (
     AudioToolTimeoutError,
     _ffmpeg_timeout,
     _run_media_tool,
+    media_tool_ends_with_process,
     probe_audio_duration,
 )
 from src.adapters.pipeline_chunking import ChunkWindow
@@ -58,14 +59,15 @@ def decode_audio_tail(
 
 
 def _decode_pcm_wav(
-    audio_path: str, output_path: str, duration: float, *, start: float | None = None,
+    audio_path: str, output_path: str, duration: float, *, start: float | None = None, limit: float | None = None,
 ) -> None:
     seek = [] if start is None else ["-ss", f"{start:.6f}"]
+    stop = [] if limit is None else ["-t", f"{limit:.6f}"]
     _run_media_tool(
         [
             "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, *seek,
             "-map", "0:a:0", "-ac", "1", "-ar", str(_TAIL_SAMPLE_RATE), "-c:a", "pcm_s16le",
-            "-y", output_path,
+            *stop, "-y", output_path,
         ],
         step="Audio decoding" if start is None else "Audio tail decoding",
         # The accurate output seek decodes from the start of the recording.
@@ -75,9 +77,10 @@ def _decode_pcm_wav(
     )
 
 
-def decode_audio_pcm(audio_path: str, output_path: str, duration: float) -> float:
-    """Decode once to PCM and return the decoded sample duration."""
-    _decode_pcm_wav(audio_path, output_path, duration)
+def decode_audio_pcm(audio_path: str, output_path: str, duration: float, limit: float) -> float:
+    """Decode once to PCM, at most `limit` seconds, and return the decoded sample duration."""
+    with media_tool_ends_with_process():
+        _decode_pcm_wav(audio_path, output_path, duration, limit=limit)
     with wave.open(output_path, "rb") as decoded:
         frames = decoded.getnframes()
         if (decoded.getframerate(), decoded.getnchannels(), decoded.getsampwidth()) != (_TAIL_SAMPLE_RATE, 1, 2):

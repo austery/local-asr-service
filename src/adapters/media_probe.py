@@ -1,7 +1,11 @@
 """Bounded ffmpeg and ffprobe calls shared by admission and audio chunking."""
 
 import math
+import signal
 import subprocess
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 _PROBE_TIMEOUT_SECONDS = 30.0
@@ -22,6 +26,27 @@ def _ffmpeg_timeout(duration_seconds: float) -> float:
     if not math.isfinite(duration_seconds) or duration_seconds < 0:
         raise ValueError("Audio duration must be finite and non-negative.")
     return _FFMPEG_BASE_TIMEOUT_SECONDS + _FFMPEG_TIMEOUT_PER_AUDIO_SECOND * duration_seconds
+
+
+@contextmanager
+def media_tool_ends_with_process() -> Iterator[None]:
+    """Make SIGTERM stop a running media tool too.
+
+    The default action ends only this process. The tool would then keep writing for minutes.
+    SystemExit makes subprocess.run kill and reap the tool first.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield  # Python handles signals only in the main thread. The worker decodes there.
+        return
+
+    def stop(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 # Keep the subprocess options and timeout cleanup in one place.

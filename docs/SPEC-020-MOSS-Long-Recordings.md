@@ -78,7 +78,9 @@ not learn about parts.
    English can be enabled by changing only its total.
 2. **Decode once.** Above the one-pass limit, bounded ffmpeg with `-xerror` decodes the upload to
    16 kHz mono signed 16-bit PCM in the request directory. A decode failure or a shortfall over 2 s
-   returns 422, and so does decoded audio more than 2 s over the total limit. Planning and JSON duration use the decoded sample count. The deadline still uses the
+   returns 422, and so does decoded audio more than 2 s over the total limit. The decode stops 3 s past that
+   limit, so a header that claims too little cannot fill the disk. If the worker is ended during the decode, for example
+   by a model switch, it stops ffmpeg first. Planning and JSON duration use the decoded sample count. The deadline still uses the
    duration from admission. Five hours of decoded audio need about 580 MB on disk.
 3. **Plan.** Equal parts of at most 1,800 s with 180 s of overlap. Equal parts avoid a very short last one.
    Use at least two parts on the split path. A short decode can cross the English one-pass limit.
@@ -102,18 +104,20 @@ not learn about parts.
    leaves time to join. Cap output at 1.5 times the first token count, rounded down and bounded
    by the normal cap. Hitting that cap fails the repeat. The audio level can clear a long tail.
    A repeat never runs tail confirmation. Link all parts with the replacement and keep it only
-   if its mark clears and no part is newly marked. Any exception leaves the accepted version in place.
+   if its mark clears, no part is newly marked, and it leaves no stretch of more than 2 s empty where the first
+   result has speech. Any exception leaves the accepted version in place.
    The time check uses the observed first attempt. A native hang can still hit the job alarm.
    Very long or dense recordings will often have no time left for a repeat. The log then says so with times only.
    The mark finds about half of such faults (section 2).
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
    Without a pause, cut where the least speech is split. The ends of that window count too, so that one turn that
    fills the overlap is not cut at its middle, where both versions could be dropped. A segment belongs to the side
-   that holds its midpoint. When every cut splits speech, the two parts can divide it at different points. A dropped
-   segment at the cut comes back if more than 1 s of it has no kept speech, so part of a turn can then appear twice.
-   Repeating is better than losing words without a trace. A reply of a second or two can still be lost: in 1,182
-   synthetic overlaps made for this case, 34 s in total and at most 2.4 s in one. The log gives the split seconds.
-   None of the 22 saved joins split a turn.
+   that holds its midpoint. When every cut splits speech, the two parts can divide it at different points. One part can
+   also miss a sentence that the other has. So a dropped segment anywhere in the overlap comes back if more than 2 s of
+   it without a break has no kept speech, the shortest first. Part of a turn can then appear twice, which is better than losing words
+   without a trace. The 22 saved joins set the limit: two good runs of the same audio differ by at most 1.23 s without a
+   break, so nothing comes back there. A reply of up to about 2 s can still be lost: in 1,182 synthetic overlaps
+   without a pause, 34 s in total and at most 2.4 s in one. The log gives the split seconds.
    Times are matched in milliseconds. All 54,530 timestamps of 72 saved MOSS outputs have two decimals.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
 
@@ -189,7 +193,7 @@ Brief for its own project, after deployment:
 
 The model-free tests detected 58 targeted faults injected in the test processes. These covered
 admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 44 faults, written by the reviewer, was caught too.
+repeat safeguards, and the optional JSON field. A second set of 61 faults, written by the reviewer, was caught too.
 The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
 timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
 

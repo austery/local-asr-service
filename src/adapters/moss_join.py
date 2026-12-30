@@ -25,8 +25,9 @@ _CUT_EDGE_SECONDS = 30.0
 # Binary rounding of summed spans must not move a value that is exactly on a limit.
 _SLACK = 1e-6
 _MIN_SEGMENT_SECONDS = 0.001
-# When a cut splits speech, this much of a dropped segment may stay without any kept speech.
-_MAX_LOST_SECONDS = 1.0
+# Speech this long may vanish from a join or a repeat. Two good runs of the same audio differ by
+# pauses and turn ends: at most 1.23 s without a break in the 22 saved overlaps.
+_MAX_LOST_SECONDS = 2.0
 
 type Span = tuple[float, float]
 type Speech = dict[str, list[Span]]
@@ -73,6 +74,9 @@ def plan(duration: float, *, at_least_two: bool = False) -> list[Span]:
     count = max(2, math.ceil((duration - OVERLAP_SECONDS) / (PART_SECONDS - OVERLAP_SECONDS)))
     step = (duration - OVERLAP_SECONDS) / count
     starts = [round(i * step, 2) for i in range(count)]
+    if duration - starts[-1] > PART_SECONDS:
+        # Rounding down made the last part too long. Rounding up keeps every part within the limit.
+        starts = [math.ceil(round(i * step * 100, 6)) / 100 for i in range(count)]
     return [*zip(starts, [round(start + OVERLAP_SECONDS, 2) for start in starts[1:]] + [duration], strict=True)]
 
 
@@ -202,21 +206,42 @@ def _middle(segment: MossSegment) -> float:
     return (segment["start"] + segment["end"]) / 2
 
 
-def _restore_lost(before: list[MossSegment], after: list[MossSegment], report: JoinReport) -> list[MossSegment]:
+def _longest_gap(spans: list[Span], cover: list[Span]) -> float:
+    longest = 0.0
+    for start, end in spans:
+        for left, right in cover:
+            if right > start and left < end:
+                longest = max(longest, left - start)
+                start = max(start, right)
+        longest = max(longest, end - start)
+    return longest
+
+
+def _speech(segments: list[MossSegment]) -> list[Span]:
+    return _union([(segment["start"], segment["end"]) for segment in segments])
+
+
+def loses_speech(before: list[MossSegment], after: list[MossSegment]) -> bool:
+    """Whether a stretch of speech in `before` has nothing at the same time in `after`.
+
+    Compare by time. A total would hide lost sentences behind new speech elsewhere.
+    """
+    return _longest_gap(_speech(before), _speech(after)) > _MAX_LOST_SECONDS + _SLACK
+
+
+def _restore_lost(before: list[MossSegment], after: list[MossSegment], cut: float) -> list[MossSegment]:
     """Return dropped segments whose speech no kept segment covers.
 
-    The parts can divide one stretch of speech at different points. The midpoint rule may then drop
-    a stretch from both. Repeating part of a turn is better than losing words without a trace.
+    One part can miss a sentence, or the parts can divide one stretch at different points. The
+    midpoint rule may then drop it from both. Repeating a turn is better than losing words without
+    a trace. This holds wherever the sentence lies in the overlap, not only at the cut.
     """
-    kept = [seg for seg in before if _middle(seg) < report.cut] + [seg for seg in after if _middle(seg) >= report.cut]
-    dropped = [seg for seg in before if _middle(seg) >= report.cut] + [seg for seg in after if _middle(seg) < report.cut]
+    kept = [seg for seg in before if _middle(seg) < cut] + [seg for seg in after if _middle(seg) >= cut]
+    dropped = [seg for seg in before if _middle(seg) >= cut] + [seg for seg in after if _middle(seg) < cut]
     restored: list[MossSegment] = []
-    for segment in sorted(dropped, key=lambda seg: seg["start"]):
-        if not segment["start"] < report.cut < segment["end"]:
-            continue
-        spans = _union([(seg["start"], seg["end"]) for seg in [*kept, *restored]])
-        own = (segment["start"], segment["end"])
-        if own[1] - own[0] - _shared([own], spans) > _MAX_LOST_SECONDS:
+    # Shortest first: a long turn could cover the missing sentence and repeat far more speech.
+    for segment in sorted(dropped, key=lambda seg: seg["end"] - seg["start"]):
+        if loses_speech([segment], [*kept, *restored]):
             restored.append(segment)
     return restored
 
@@ -281,10 +306,8 @@ def join(parts: list[Part]) -> Joined:
         segment for index, part in enumerate(mapped) for segment in part
         if bounds[index] <= _middle(segment) < bounds[index + 1]
     ]
-    # A cut in a pause crosses no segment, so there is nothing to restore. Do not ask split_seconds:
-    # it is rounded for the log, and a cut 2 ms into a turn can still drop all of it.
     for report, before, after in zip(reports, mapped, mapped[1:], strict=False):
-        segments += _restore_lost(before, after, report)
+        segments += _restore_lost(before, after, report.cut)
     segments.sort(key=lambda segment: segment["start"])
     unlinked = list(dict.fromkeys(
         segment["speaker"] for segment in segments if segment["speaker"] in new_labels

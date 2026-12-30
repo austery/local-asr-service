@@ -39,7 +39,7 @@ from src.adapters.audio_chunking import (
     read_pcm_tail,
 )
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
-from src.adapters.moss_join import Joined, Part, Span, globalize, join, plan
+from src.adapters.moss_join import Joined, Part, Span, globalize, join, loses_speech, plan
 from src.adapters.moss_output import (
     MossOutputRules,
     MossTranscript,
@@ -94,6 +94,7 @@ _MOSS_TAIL_CONTEXT_SECONDS = 180.0
 _MOSS_DECODED_END_TOLERANCE_SECONDS = 2.0
 # Keeps a shortfall of exactly that size from failing through binary rounding, in every language.
 _MOSS_TIME_SLACK_SECONDS = 1e-6
+_MOSS_MAX_LABEL_LENGTH = 10
 # MOSS encodes audio in 30 s windows. The second run must drop at least one of them: on (almost)
 # the same input this deterministic model repeats an early stop and would confirm itself.
 _MOSS_MIN_CONFIRM_START_SECONDS = 30.0
@@ -237,15 +238,19 @@ class _MossSplitJob:
         self, result: object, audio: Path, duration: float, cap: int, *, repeat: bool,
     ) -> MossTranscript:
         try:
-            return normalize_moss_output(result, duration, cap, self.rules)
+            transcript = normalize_moss_output(result, duration, cap, self.rules)
         except UncoveredMossTail as exc:
             _confirm_moss_tail(
                 str(audio), audio.parent, duration, exc,
                 None if repeat else self.generate, self.rules, decoded=True,
             )
-            return exc.transcript
+            transcript = exc.transcript
         except ValueError as exc:
             raise _MossPartRejected(str(exc)) from exc
+        if any(len(segment["speaker"]) > _MOSS_MAX_LABEL_LENGTH for segment in transcript.payload["segments"]):
+            # The join allocates numbers, and Python refuses to convert very long ones.
+            raise _MossPartRejected("MOSS produced an invalid speaker label.")
+        return transcript
 
     def _run(
         self, index: int, bounds: Span, attempt: int, *, repeat_cap: int | None = None,
@@ -329,6 +334,9 @@ class _MossSplitJob:
         if index in marks or marks - joined.marked_parts:
             logger.info("MOSS repeat part %d dropped", index + 1)
             return joined
+        if loses_speech(joined.segments, candidate.segments):
+            logger.info("MOSS repeat part %d dropped: it misses speech that the first result has", index + 1)
+            return joined
         runs[index] = replacement
         logger.info("MOSS repeat part %d kept", index + 1)
         return candidate
@@ -339,8 +347,11 @@ def _transcribe_moss_split(  # noqa: PLR0913
     generate: MossGenerate, deadline: float,
 ) -> dict[str, object]:
     pcm = directory / "decoded.wav"
+    # A header can claim less than the file holds. Stop just past the limit, so that such a file
+    # is still refused below but cannot fill the disk.
+    decode_limit = policy.total_seconds + _MOSS_DECODED_END_TOLERANCE_SECONDS + 1.0
     try:
-        decoded_duration = decode_audio_pcm(file_path, str(pcm), duration)
+        decoded_duration = decode_audio_pcm(file_path, str(pcm), duration, decode_limit)
     except _MOSS_DECODE_ERRORS as exc:
         logger.info("MOSS recording decode failed (%s): duration=%.6f", type(exc).__name__, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an unreadable tail.") from None
@@ -348,7 +359,6 @@ def _transcribe_moss_split(  # noqa: PLR0913
         logger.info("MOSS recording decode was short: decoded_end=%.6f duration=%.6f", decoded_duration, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an uncovered tail after decoding.")
     if decoded_duration - _MOSS_DECODED_END_TOLERANCE_SECONDS > policy.total_seconds:
-        # A header can claim less than the file holds. The limit bounds the real work and disk space.
         validate_moss_duration(decoded_duration, policy)
     joined = _MossSplitJob(pcm, policy.output, generate, deadline).transcribe(decoded_duration)
     return {

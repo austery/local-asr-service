@@ -4,7 +4,8 @@ import re
 
 import pytest
 
-from src.adapters.moss_join import Part, cut_time, globalize, join, match, plan
+from src.adapters import moss_join
+from src.adapters.moss_join import Part, cut_time, globalize, join, loses_speech, match, plan
 from src.adapters.moss_output import MossSegment
 
 
@@ -12,12 +13,12 @@ def _segment(start: float, end: float, label: str, text: str = "turn") -> MossSe
     return MossSegment(start=start, end=end, speaker=label, text=text)
 
 
-@pytest.mark.parametrize("duration", [1799.999, 1800.0, 1800.001, 3100.001, 17327.0, 18000.0])
+@pytest.mark.parametrize("duration", [1799.999, 1800.0, 1800.001, 3100.001, 5039.992, 17327.0, 18000.0])
 def test_plan_covers_the_recording_with_equal_parts(duration: float) -> None:
     parts = plan(duration)
     assert parts[0][0] == 0 and parts[-1][1] == duration
     lengths = [end - start for start, end in parts]
-    assert max(lengths) <= 1800.01
+    assert max(lengths) <= 1800 + 1e-9
     assert max(lengths) - min(lengths) <= 0.010001
     assert all(end - start == pytest.approx(180.0) for (_, end), (start, _) in zip(parts, parts[1:], strict=False))
     assert (len(parts) == 1) == (duration <= 1800.0)
@@ -89,7 +90,7 @@ def test_unlinked_labels_follow_first_returned_appearance() -> None:
     joined = join([
         Part(0, 220, [_segment(0, 30, "S01")]),
         Part(40, 400, [
-            _segment(45, 50, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
+            _segment(45, 47, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
         ]),
     ])
     assert joined.reports[0].new_labels == ["S02", "S03"]
@@ -205,7 +206,70 @@ def test_a_turn_that_only_one_part_has_survives_a_cut_just_inside_it() -> None:
     assert [seg["text"] for seg in joined.segments].count("only here") == 1
 
 
-@pytest.mark.parametrize("duration", [3600.0, 5402.26, 7766.19, 17327.01])
+_NEAR_THE_CUT = [-0.01, 0.0, 0.01]
+
+
+@pytest.mark.parametrize("in_both", [False, True])
+@pytest.mark.parametrize("missing_from", ["later", "earlier"])
+@pytest.mark.parametrize(("edge", "offset"), [
+    *[("start", offset) for offset in _NEAR_THE_CUT], *[("end", offset) for offset in _NEAR_THE_CUT],
+    ("start", 30.0), ("end", -30.0),
+])
+def test_a_sentence_near_the_cut_is_returned_exactly_once(
+    monkeypatch: pytest.MonkeyPatch, edge: str, offset: float, missing_from: str, in_both: bool,
+) -> None:
+    """Hold the cut at 1230, because it would follow the sentence. The sentence starts or ends around it."""
+    monkeypatch.setattr(moss_join, "cut_time", lambda *_: (1230.0, "pause", 0.0))
+    start = round(1230 + offset - (10 if edge == "end" else 0), 2)
+    sentence = _segment(start, start + 10, "S02", "only here")
+    around = [_segment(1140, start, "S01"), _segment(start + 10, 1320, "S01")]
+    has, lacks = [*around, sentence], [*around, *([sentence] if in_both else [])]
+    earlier, later = (has, lacks) if missing_from == "later" else (lacks, has)
+    joined = join([
+        Part(0, 1320, [_segment(0, 1140, "S01"), *earlier]),
+        Part(1140, 2460, [*later, _segment(1320, 2460, "S01")]),
+    ])
+    assert [seg["text"] for seg in joined.segments].count("only here") == 1
+    assert joined.segments == sorted(joined.segments, key=lambda seg: seg["start"])
+    ticks = [sum(seg["start"] <= tick + 0.5 < seg["end"] for seg in joined.segments) for tick in range(2460)]
+    assert set(ticks) == {1}
+
+
+@pytest.mark.parametrize("missing_from", ["later", "earlier"])
+def test_a_sentence_far_from_a_cut_in_a_pause_is_kept_when_one_part_misses_it(missing_from: str) -> None:
+    start = 1260 if missing_from == "later" else 1190
+    has = [_segment(1140, 1229.8, "S01"), _segment(start, start + 8, "S02", "only here"), _segment(1230.2, 1320, "S01")]
+    lacks = [
+        _segment(a, b, "S01") for a, b in [(1140, 1190), (1198, 1229.8), (1230.2, 1260), (1268, 1320)]
+    ]
+    earlier, later = (has, lacks) if missing_from == "later" else (lacks, has)
+    joined = join([Part(0, 1320, earlier), Part(1140, 2460, later)])
+    assert (joined.reports[0].cut, joined.reports[0].method) == (1230.0, "pause")
+    assert [seg["text"] for seg in joined.segments].count("only here") == 1
+
+
+def test_a_turn_that_starts_at_a_cut_the_later_part_talks_over_is_kept() -> None:
+    """The case from review round 4: the cut is exactly the start of a turn that the later part lacks."""
+    joined = join([
+        Part(0, 1650, [_segment(0, 1560, "S01"), _segment(1560, 1570, "S02", "only here"), _segment(1569, 1650, "S01")]),
+        Part(1470, 3120, [_segment(1470, 1560.2, "S01"), _segment(1570, 3120, "S01")]),
+    ])
+    assert joined.reports[0].cut == 1560
+    assert "only here" in [seg["text"] for seg in joined.segments]
+
+
+@pytest.mark.parametrize(("gap", "lost"), [(2.0, False), (2.001, True)])
+def test_speech_is_lost_when_one_stretch_is_uncovered(gap: float, lost: bool) -> None:
+    before = [_segment(15000, 15100, "S01")]
+    after = [_segment(15000, 15040, "S02"), _segment(15040 + gap, 15100, "S02")]
+    assert loses_speech(before, after) == lost
+    assert not loses_speech(after, before)
+    # Many short pauses are not a lost sentence, and speech elsewhere does not make up for one.
+    assert not loses_speech(before, [_segment(15000 + i, 15000.5 + i, "S01") for i in range(100)])
+    assert loses_speech(before, [*after[:1], _segment(15060, 15300, "S01")])
+
+
+@pytest.mark.parametrize("duration", [3600.0, 5039.992, 5402.26, 7766.19, 17327.01])
 def test_every_overlap_is_exactly_three_minutes(duration: float) -> None:
     parts = plan(duration)
     assert [round(end - start, 6) for (_, end), (start, _) in zip(parts, parts[1:], strict=False)] == [180.0] * (len(parts) - 1)

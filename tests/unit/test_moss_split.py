@@ -1,7 +1,11 @@
 """Exercise split MOSS through the engine with synthetic model results."""
 
 import math
+import os
+import signal
 import subprocess
+import sys
+import time
 import traceback
 import wave
 from collections.abc import Iterator
@@ -52,9 +56,10 @@ class SplitRuntime:
     bounds: list[tuple[float, float]] = field(default_factory=list)
     caps: list[int] = field(default_factory=list)
 
-    def decode_pcm(self, audio: str, dest: str, duration: float) -> float:
+    def decode_pcm(self, audio: str, dest: str, duration: float, limit: float) -> float:
         assert Path(audio) == self.audio
         assert duration == self.duration
+        assert limit == 18003.0
         Path(dest).write_bytes(b"decoded audio")
         self.clock += self.decode_wall
         return duration - self.shortfall
@@ -156,7 +161,7 @@ def test_a_decode_exactly_two_seconds_short_survives_binary_rounding(
 ) -> None:
     monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     split.duration = 4096.006
-    split.decode.side_effect = lambda audio, dest, duration: Path(dest).write_bytes(b"decoded") and 65_504_096 / 16000
+    split.decode.side_effect = lambda audio, dest, *_: Path(dest).write_bytes(b"decoded") and 65_504_096 / 16000
     assert split.transcribe(language)["duration"] == 4094.006
 
 
@@ -239,6 +244,117 @@ def test_middle_part_failure_stops_and_cleans_up(
         assert split.bounds == [*_PARTS[:2], (1123, 2460)]
     assert _PRIVATE not in caplog.text
     assert "try=1" in caplog.text and "wall=" in caplog.text and "rejected" in caplog.text
+
+
+def test_a_repeat_that_drops_a_sentence_is_not_kept(split: SplitRuntime, caplog: pytest.LogCaptureFixture) -> None:
+    """The case from review round 4. New speech elsewhere must not hide the lost sentence."""
+    caplog.set_level("INFO")
+    first, _, last = _marked_runs()
+    middle = _turns(1140, (1140, 1900, "S03"), (1900, 1903, "S03"), (1950, 2460, "S03"))
+    repeat = _turns(
+        1123, (1123, 1230, "S01"), (1230, 1900, "S02"), (1903, 2460, "S02"), text="repeat result",
+    )
+    split.runs = iter([first, middle, last, repeat])
+    result = split.transcribe()
+    assert "repeat result" not in result["text"]
+    assert "MOSS repeat part 2 dropped: it misses speech" in caplog.text
+
+
+def test_a_marked_first_part_is_repeated_with_an_earlier_end(split: SplitRuntime) -> None:
+    split.runs = iter([
+        _turns(0, (0, 1320, "S01")),
+        _turns(1140, (1140, 1230, "S01"), (1230, 2460, "S02")),
+        _turns(2280, (2280, 3600, "S01")),
+        _turns(0, (0, 1230, "S01"), (1230, 1303, "S02"), text="repeat result"),
+    ])
+    result = split.transcribe()
+    assert split.bounds == [*_PARTS, (0, 1303)]
+    assert "repeat result" in result["text"] and result["unlinked_speakers"] == []
+
+
+def test_a_failed_join_of_the_repeat_keeps_the_first_result(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    split.runs = iter([*_marked_runs(), _corrected()])
+    real = mlx_engine.join
+    joins = iter([real, None])
+
+    def join_once(parts: list[mlx_engine.Part]) -> mlx_engine.Joined:
+        if next(joins) is None:
+            raise ValueError(_PRIVATE)
+        return real(parts)
+
+    monkeypatch.setattr(mlx_engine, "join", join_once)
+    result = split.transcribe()
+    assert result["duration"] == 3600.0 and "repeat result" not in result["text"]
+    assert "MOSS repeat part 2 failed (ValueError)" in caplog.text and _PRIVATE not in caplog.text
+
+
+def test_the_repeat_budget_uses_the_wall_time_of_the_marked_part(split: SplitRuntime) -> None:
+    infer, walls = split.infer, iter([0.0, 90.0, 0.0])
+
+    def slow(**options: object) -> SimpleNamespace:
+        split.clock += next(walls)
+        return infer(**options)
+
+    split.generate.side_effect = slow
+    # 3,600 s in all. Part 2 took 100 s, so its repeat needs 360 s, and only 300 s are left.
+    split.decode_wall = 3600.0 - 120.0 - 300.0
+    split.runs = iter(_marked_runs())
+    split.transcribe()
+    assert split.generate.call_count == 3
+
+
+def test_mandarin_parts_use_the_mandarin_tail_limit_and_cut_the_tail_with_its_context(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """20 s of speech after the transcript: English accepts that much, Mandarin has to confirm it."""
+    split.runs = iter([
+        _turns(0, (0, 1320, "S01")), _turns(1140, (1140, 2440, "S01")),
+        _result((0.0, 180.0, "S01", "confirm")), _turns(2280, (2280, 3600, "S01")),
+    ])
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", MagicMock(return_value=DecodedAudioTail(200.0, 200.0)))
+    split.transcribe()
+    assert split.generate.call_count == 4
+    [clip] = [call.args for call in split.cut.call_args_list if Path(call.args[1]).name == "tail.wav"]
+    assert clip[2:] == (1120.0, 1320.0)
+
+
+def test_an_absurdly_long_speaker_number_gets_the_moved_retry(split: SplitRuntime) -> None:
+    label = "S" + "1" * 4301
+    split.runs = iter([
+        _turns(0, (0, 1320, label)), _turns(0, (0, 1303, "S01")),
+        _turns(1140, (1140, 2460, "S01")), _turns(2280, (2280, 3600, "S01")),
+    ])
+    assert split.transcribe()["unlinked_speakers"] == []
+    assert split.bounds[:2] == [(0, 1320), (0, 1303)]
+
+
+def test_ending_the_worker_during_the_decode_also_ends_ffmpeg(tmp_path: Path) -> None:
+    """A model switch ends the worker with SIGTERM. A real child process stands in for ffmpeg."""
+    pid_file, tool = tmp_path / "pid", tmp_path / "ffmpeg"
+    tool.write_text(f'#!/bin/sh\necho $$ > "{pid_file}.new"\nmv "{pid_file}.new" "{pid_file}"\nexec sleep 30\n')
+    tool.chmod(0o755)
+    code = "from src.adapters.audio_chunking import decode_audio_pcm; decode_audio_pcm('in.m4a', 'out.wav', 3600.0, 18003.0)"
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    worker = subprocess.Popen([sys.executable, "-c", code], env=env)
+    pid = 0
+    try:
+        deadline = time.monotonic() + 20
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        pid = int(pid_file.read_text())
+        worker.terminate()
+        assert worker.wait(timeout=5) == 128 + signal.SIGTERM
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+        pid = 0
+    finally:
+        worker.kill()
+        worker.wait()
+        if pid:
+            os.kill(pid, signal.SIGKILL)
 
 
 def _corrected(*, text: str = "repeat result", tokens: int = 20, end: float = 2460) -> SimpleNamespace:
@@ -372,7 +488,7 @@ def test_pcm_decode_and_sample_cut_use_bounded_tools(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(audio_chunking, "_run_media_tool", run)
     decoded, part = (str(tmp_path / name) for name in ["decoded.wav", "part.wav"])
-    assert decode_audio_pcm("source.m4a", decoded, 3600.0) == 12 / 16000
+    assert decode_audio_pcm("source.m4a", decoded, 3600.0, 18003.0) == 12 / 16000
     duration = cut_pcm_wav(decoded, part, 3 / 16000, 10 / 16000)
     assert math.isclose(duration, 7 / 16000)
     with wave.open(part, "rb") as output:
@@ -381,7 +497,7 @@ def test_pcm_decode_and_sample_cut_use_bounded_tools(tmp_path: Path, monkeypatch
     [(command, options)] = calls
     assert command == [
         "ffmpeg", "-v", "error", "-xerror", "-i", "source.m4a",
-        "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", decoded,
+        "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", "18003.000000", "-y", decoded,
     ]
     assert options["timeout"] == 960.0
 
@@ -403,7 +519,7 @@ def test_decode_rejects_unusable_pcm(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(audio_chunking, "_run_media_tool", run)
     with pytest.raises(RuntimeError, match="Audio decoding produced"):
-        decode_audio_pcm("source.m4a", str(dest), 3600.0)
+        decode_audio_pcm("source.m4a", str(dest), 3600.0, 18003.0)
 
 
 def test_a_part_cut_from_a_truncated_wav_is_an_error(tmp_path: Path) -> None:
