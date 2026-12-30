@@ -155,9 +155,6 @@ def _get_or_create_aligner(
 
 
 def _transcribe_with_deadline(engine: ASREngine, job: WorkerJob, model_id: str) -> object:
-    duration = {"duration_seconds": job.params["duration_seconds"]} if (
-        model_id == MOSS_MODEL_ID and "duration_seconds" in job.params
-    ) else {}
     with _inference_deadline(model_id, job.params):
         return engine.transcribe_file(
             job.temp_file_path,
@@ -165,7 +162,6 @@ def _transcribe_with_deadline(engine: ASREngine, job: WorkerJob, model_id: str) 
             output_format=job.params.get("output_format", "txt"),
             with_timestamp=job.params.get("with_timestamp", False),
             use_itn=job.params.get("use_itn", True),
-            **duration,
         )
 
 

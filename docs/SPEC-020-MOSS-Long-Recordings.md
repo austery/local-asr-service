@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Implemented for both languages, not merged, real acceptance pending. English stays at 1,800 s until its acceptance passes
+status: Implemented for both languages, not merged, real acceptance pending. English stays at 1,800 s until its acceptance passes. Simplified on 2026-12-30 after seven review rounds
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
@@ -65,7 +65,7 @@ A **shared label** holds two people: the second has at least 30 s and 10% of its
   separate the voices in the Hoover interview, so that case rests on a second method chosen afterwards.
 - **A moved start repaired it.** Part 3 again, starting 17 s earlier: four labels for four people, all links right. One case
   only, tried after the fault was known.
-- **The mark in section 3, step 6** was fixed before it was counted. In 22 saved joins it marked that part and nothing else.
+- **A mark for a suspect part** (removed again, section 9) was fixed before it was counted. In 22 saved joins it marked that part and nothing else.
   In simulation it gave no false alarm in 1,305 windows and found 493 of 928 planted faults (53%).
 
 ## 3. Design
@@ -79,8 +79,9 @@ not learn about parts.
 2. **Decode once.** Above the one-pass limit, bounded ffmpeg with `-xerror` decodes the upload to
    16 kHz mono signed 16-bit PCM in the request directory. A decode failure or a shortfall over 2 s
    returns 422, and so does decoded audio more than 2 s over the total limit. The decode stops about 3 s past that
-   limit, by time and by file size, so a header that claims too little or slow timestamps cannot fill the disk. If the worker is ended during the decode, for example
-   by a model switch, it stops ffmpeg first. Planning and JSON duration use the decoded sample count. The deadline still uses the
+   limit, counted in samples, so a header that claims too little cannot fill the disk. ffmpeg writes to a pipe and
+   the worker writes the file. When the worker ends for any reason, also by a forced stop or the job alarm, the pipe closes and
+   ffmpeg stops at its next write. Planning and JSON duration use the decoded sample count. The deadline still uses the
    duration from admission. Five hours of decoded audio need about 580 MB on disk.
 3. **Plan.** Equal parts of at most 1,800 s with 180 s of overlap. Equal parts avoid a very short last one.
    Use at least two parts on the split path. A short decode can cross the English one-pass limit.
@@ -96,35 +97,22 @@ not learn about parts.
 6. **Link** two labels when they share at least 3 s in which nobody else speaks, at least twice as
    much as any rival on either side, and at least half of the smaller label's own time. Otherwise the
    label gets the next free number.
-   **Mark a suspect part.** When the two largest shares for a label are each at least 3 s and the
-   larger is less than twice the smaller, mark the part with the single label. Check both directions.
-   Consider marked parts in order after accepting all parts. Skip parts already retried. Skip a
-   repeat when the time left is below three times the first attempt's wall time plus 60 s. Measure
-   elapsed time from engine entry. The margin covers the earlier start of the worker alarm and
-   leaves time to join. Cap output at 1.5 times the first token count, rounded down and bounded
-   by the normal cap. Hitting that cap fails the repeat. The audio level can clear a long tail.
-   A repeat never runs tail confirmation. Link all parts with the replacement and keep it only
-   if its mark clears, no part is newly marked, and the result passes the speech rule in step 7
-   against the first transcripts. Any exception leaves the accepted version in place.
-   The time check uses the observed first attempt. If the repeat runs
-   longer than that, a signal stops it between two tokens 60 s before the deadline, and the finished result is
-   returned. A native call that hangs, or one step longer than those 60 s, can still hit the job alarm.
-   Very long or dense recordings will often have no time left for a repeat. The log then says so with times only.
-   The mark finds about half of such faults (section 2).
+   MOSS can still give two people one label inside a part. The join does not detect or repair that, as in one pass.
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
    Without a pause, cut where the least speech is split. The ends of that window count too, so that one turn that
    fills the overlap is not cut at its middle, where both versions could be dropped. A segment belongs to the side
-   that holds its midpoint. When every cut splits speech, the two parts can divide it at different points. One part can
-   also miss a sentence, or one of two voices, that the other has. The midpoint rule alone would then lose words.
-   **Never lose speech silently.** One rule covers the join and the repeat. Compare the result by time with the first
-   accepted transcripts of all parts. A stretch lasts until kept speech returns, and pauses inside it do not end it. No
-   stretch may lose more than 2 s of speech. A segment that is mostly without kept speech (over half of it and over
-   0.5 s) also counts, and all of these together may not pass 2 s. The join brings dropped segments back until this
-   holds, those that repeat the least first, so part of a turn can appear twice. A repeat that breaks the rule is not
-   used. If the join itself ever breaks it, the request fails with 422 instead of returning a shortened text.
-   The 22 saved joins set the limits: good runs of the same audio differ by at most 1.23 s in one stretch, and no
-   segment there is mostly without kept speech, so nothing comes back. Speech never turns into an empty result. Losses up to these limits remain possible. The
-   rule sees only times: it cannot find words that both parts missed, or a voice under another that speaks at the same time.
+   that holds its midpoint. The midpoint rule alone can lose words: a part can miss a sentence
+   or one of two voices, and the parts can divide speech at different points.
+   **Bring back what is missing.** A dropped segment returns, whole, when one of these holds:
+   - more than half of its time has no kept speech;
+   - it reaches into a stretch where more than 2 s of speech is lost. Pauses do not end a stretch, kept speech does;
+   - more than half of its letters and digits are not in the text that the other part keeps at that time.
+
+   The segments with the most uncovered time come first, so that little is repeated. Measured on the 22 saved joins, 65
+   segments and 37.5 s come back, about 1.7 s per join, the longest 2.8 s. Everything else stays the same there.
+   **What this promises.** Speech in the overlap that the kept side lacks in time, or in most of its words, is brought back.
+   Short replies and single words can still be lost or repeated. "Do not sign" against "do sign" is not noticed, and the kept side
+   wins. Words that no transcript has stay missing. The log gives the restored segments and seconds of every join.
    Times are matched in milliseconds. All 54,530 timestamps of 72 saved MOSS outputs have two decimals.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
 
@@ -192,19 +180,16 @@ Brief for its own project, after deployment:
 - Permuted labels over several joins, a person silent in the overlap, crosstalk, two people merged in one part, a
   link just under and at each limit.
 - Every label matches `S` plus digits, unlinked ones included. An unlinked label never reuses a number.
-- The mark: in both directions, at and just past each limit. Its repeat is kept, dropped, skipped for lack of time, and
-  failed. None of these fails a request that would otherwise pass.
+- Each condition that brings a segment back, at and just past its limit, and the known cases that must not lose words.
+- ffmpeg ends with the worker after SIGTERM, SIGKILL and SIGALRM, and at the time and length limits. A real child process stands in for it.
 - A cut with and without a pause: every turn exactly once.
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
-The model-free tests detected 58 targeted faults injected in the test processes. These covered
-admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 86 faults, written by the reviewer, was caught too. It
-puts back the four faults of review rounds 4 and 5, and the random test alone finds each. That test marks tenths of a second
-independently of the join code, over 240 random recordings with missed stretches, one missed voice, divided turns and up to two repeats.
-The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
-timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
+A set of 70 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
+missed voice, a third voice under the others and divided turns. It counts letters and tenths of a second on its own, not with
+the join code. The cuts, links, labels and all other segments equal the experiment on the 22 saved joins (private check).
+Those joins were also used to choose the rule, so they do not prove it. The acceptance recordings EN2009d and the Mandarin one were not.
 
 **English experiment, before English is enabled, about 25 minutes of Mac time**
 
@@ -215,17 +200,21 @@ With the existing harness and unchanged link rules, on public recordings that ha
 - Hoover interview, 57 min, host and three guests, human captions: every part finishes, WER at most 2.0 points above
   the saved 9.7%, and the voice comparison finds no two people under one label.
 
-**Result: failed**, see section 2. The owner decided on 2026-12-30: build both languages together, and enable English
-only if it passes a second acceptance with the mark and the repeat active, on a public English recording over 52 minutes
-with three or more people that was not used before. If it passes, the English total rises to 18,000 s and goes live with
-Mandarin. If it fails, only Mandarin goes live, English keeps 1,800 s and callers keep their English split.
+**Result: failed**, see section 2, because two people had one label. The owner decided on 2026-12-30 to build both languages
+together. After the second run was removed (section 9), the owner chose the same day to accept both languages together with
+a relaxed English standard: occasionally two people may share one label.
 
-Rules for that acceptance, fixed before any run. Recording: AMI EN2009d, about 85 minutes, four people, or EN2005a if it is unusable.
+**Second English acceptance, rules fixed before any run.** Recordings: AMI ES2004b, the Hoover interview and AMI EN2009d, which was
+not used before (about 85 minutes, four people; EN2005a if it is unusable).
 
 - Every part is accepted with at most one retry.
-- No shared label by the definition in section 2 and no wrong link, both against the human reference.
-- cpWER and WER are reported without a limit, because no comparable result exists.
-- Lost labels, marks, repeats, time and peak memory are reported. The Hoover interview also runs over HTTP.
+- At most one shared label over the three recordings, and none in EN2009d. The Hoover interview is expected to use it.
+- No wrong link.
+- Hoover WER at most 2.0 points above the saved 9.7%. For EN2009d, cpWER and WER are reported without a limit.
+- Reported per join, for both languages: restored segments, repeated seconds, lost stretches. Also lost labels, time and peak memory.
+
+If it passes, the English total rises to 18,000 s, which is one value in the registry. If EN2009d has a shared label, English
+keeps 1,800 s, callers keep their English split, and the owner decides again.
 
 **Real recordings over HTTP on an isolated instance, about 2.5 hours, best at night**
 
@@ -252,3 +241,20 @@ the unused matcher. The same day the owner asked for one rule in both languages,
 Also approved that day: English is built now and enabled only after the acceptance in section 7.
 
 Open: merging, deployment, and the `.env` upload limit, each on its own.
+
+## 9. Why it was simplified
+
+Seven review rounds on 2026-12-30 found speech loss or process faults each time. The rules tested only time, and two parts of the
+design caused most faults: a second run of a suspect part, and signal handlers that stopped ffmpeg and that run. GPT, Gemini and
+Claude then answered the same neutral question separately and agreed on the overlap, the speaker links and the removals.
+
+| Removed or rejected | Why |
+| --- | --- |
+| Second run of a part with a suspect label, and its mark | It repaired one known case. It finds about half of planted faults, often has no time, and caused about 6 of the faults |
+| Signal handlers for ffmpeg and a slow second run | Each fix left another moment uncovered. A pipe needs no handler |
+| Rules with time only | A second voice under another was lost and counted as 0 s |
+| Return every difference between two transcripts | 800 of 1,062 dropped segments differ in some character. The result would be hard to read |
+| Voice embeddings, clustering, a second model | Outside ADR-006. No published method was found that is better for this case |
+
+Two restore rules were compared on the 22 joins and on planted losses. This one recovered 120 of 132 removed segments and 20 of 22
+second voices, the other 97 and 21, the code before 105 and 0.

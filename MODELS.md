@@ -63,7 +63,7 @@ Startup configuration rejects both MOSS identifiers.
   duration probe fails, the request returns HTTP 400. Both checks run before
   worker startup or enqueue. Send the original file. The gateway decodes
   Mandarin recordings above 3,100 s to PCM once, then transcribes overlapping
-  parts with a 1 GiB cache limit and joins them by time.
+  parts with a 1 GiB cache limit and joins them by time and text.
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and the timed-out request returns HTTP 504 without `Retry-After`. Queued
   requests return HTTP 503 with `Retry-After: 5`.
@@ -92,10 +92,10 @@ Startup configuration rejects both MOSS identifiers.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
   The same deadline covers both runs. In split jobs this check applies to each
-  part. A rejected part gets one moved retry. A part with a possible shared label
-  may get one repeat if time allows. The earlier accepted version stays unless
-  the mark clears without a new mark elsewhere. A repeat that
-  loses speech is not used. Near a cut, part of a turn can appear twice, because the join prefers that to losing words.
+  part. A rejected part gets one moved retry. Near a join, part of
+  a turn can appear twice, because the join prefers that to losing words. Short
+  replies and single words there can still be lost. Two people can share one
+  label, as in a recording without a split.
   The check can miss speech in the middle, in a short tail, or after a stop
   repeated by both runs. Silence at the start or in
   the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule

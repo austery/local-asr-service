@@ -1,7 +1,6 @@
 """Bounded ffmpeg and ffprobe calls shared by admission and audio chunking."""
 
 import math
-import signal
 import subprocess
 from pathlib import Path
 
@@ -25,45 +24,6 @@ def _ffmpeg_timeout(duration_seconds: float) -> float:
     return _FFMPEG_BASE_TIMEOUT_SECONDS + _FFMPEG_TIMEOUT_PER_AUDIO_SECOND * duration_seconds
 
 
-def _run_and_end_with_process(
-    command: list[str], *, stdout: int, stderr: int, check: bool, timeout: float,
-) -> subprocess.CompletedProcess[str]:
-    """subprocess.run for the main thread, whose tool also stops when SIGTERM ends this process.
-
-    The default action ends only this process, and the tool would keep writing for minutes. A signal
-    that arrives while the tool starts waits until there is a process to stop. Blocking it would not
-    help, because the system can then deliver it to another thread.
-    """
-    process: subprocess.Popen[str] | None = None
-    ending = False
-
-    def stop(signum: int, _frame: object) -> None:
-        nonlocal ending
-        ending = True
-        if process is not None:
-            raise SystemExit(128 + signum)
-
-    previous = signal.signal(signal.SIGTERM, stop)
-    try:
-        # A tool can quote raw bytes from the file. That must not hide its exit status.
-        process = subprocess.Popen(command, stdout=stdout, stderr=stderr, text=True, errors="replace")
-        if ending:
-            raise SystemExit(128 + signal.SIGTERM)
-        output, error = process.communicate(timeout=timeout)
-    except BaseException:
-        if process is not None:
-            with process:
-                process.kill()
-        raise
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-    if ending:
-        raise SystemExit(128 + signal.SIGTERM)
-    if check and process.returncode:
-        raise subprocess.CalledProcessError(process.returncode, command, output, error)
-    return subprocess.CompletedProcess(command, process.returncode, output, error)
-
-
 # Keep the subprocess options and timeout cleanup in one place.
 def _run_media_tool(  # noqa: PLR0913
     command: list[str],
@@ -75,18 +35,15 @@ def _run_media_tool(  # noqa: PLR0913
     stdout: int = subprocess.DEVNULL,
     stderr: int = subprocess.PIPE,
     check: bool = True,
-    end_with_process: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     output = Path(output_path) if output_path is not None else None
     original = output.stat() if output is not None and output.exists() else None
     try:
-        if end_with_process:
-            return _run_and_end_with_process(command, stdout=stdout, stderr=stderr, check=check, timeout=timeout)
         return subprocess.run(
             command, stdout=stdout, stderr=stderr, check=check, text=True, timeout=timeout
         )
     except subprocess.TimeoutExpired:
-        # Both ways to run a tool kill and reap the child before raising.
+        # subprocess.run kills and reaps the child before raising.
         if output is not None and output.exists():
             current = output.stat()
             if original is None or current != original or current.st_mtime_ns != original.st_mtime_ns:

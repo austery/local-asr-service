@@ -569,12 +569,8 @@ def test_moss_split_http_result(
             jobs.append(job)
             engine = MlxAudioEngine(MOSS_MODEL_ID)
             engine.model = object()
-            with (
-                patch("src.workers.model_worker.signal") as signals,
-                patch.object(engine, "transcribe_file", wraps=engine.transcribe_file) as transcribe,
-            ):
+            with patch("src.workers.model_worker.signal") as signals:
                 result = _transcribe_with_deadline(engine, job, MOSS_MODEL_ID)
-            assert transcribe.call_args.kwargs["duration_seconds"] == seconds
             alarms.append(signals.setitimer.call_args_list[0].args[1])
             transport.messages.put(("RESULT", job.uid, result))
 

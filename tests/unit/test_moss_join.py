@@ -1,11 +1,12 @@
 """Model-free overlap rules and joins with planted speaker faults."""
 
 import re
+import time
 
 import pytest
 
 from src.adapters import moss_join
-from src.adapters.moss_join import Part, cut_time, globalize, join, lost_seconds, match, plan
+from src.adapters.moss_join import Part, cut_time, globalize, join, match, plan
 from src.adapters.moss_output import MossSegment
 
 
@@ -43,14 +44,13 @@ def test_permuted_labels_and_each_turn_once_over_two_cuts(gap: float) -> None:
     joined = join(parts)
     assert joined.segments == timeline
     assert joined.unlinked_speakers == []
-    assert joined.marked_parts == set()
     assert [report.method for report in joined.reports] == ["pause" if gap > 0 else "no pause"] * 2
     assert all(len(report.links) == 3 for report in joined.reports)
 
 
 def test_silent_speaker_gets_a_fresh_label_and_only_returned_labels_are_reported() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 30, "S2"), _segment(100, 220, "S09")]),
+        Part(0, 220, [_segment(0, 45, "S2"), _segment(100, 220, "S09")]),
         Part(40, 400, [
             _segment(41, 41.5, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
             _segment(320, 391, "S08"),
@@ -74,7 +74,7 @@ def test_alternate_spellings_in_first_part_keep_distinct_numbers() -> None:
 def test_crosstalk_does_not_link_a_label() -> None:
     first = [_segment(0, 60, "S01")]
     second = [_segment(0, 60, "S02"), _segment(10, 40, "S03")]
-    assert match(first, second, 0, 180) == ({"S02": "S01"}, [], [])
+    assert match(first, second, 0, 180) == {"S02": "S01"}
 
 
 def test_crosstalk_alone_cannot_make_a_link() -> None:
@@ -83,12 +83,12 @@ def test_crosstalk_alone_cannot_make_a_link() -> None:
         _segment(0, 60, "S02"), _segment(0, 20, "S03"),
         _segment(20, 40, "S04"), _segment(40, 60, "S05"),
     ]
-    assert match(first, second, 0, 180) == ({}, [], [])
+    assert match(first, second, 0, 180) == {}
 
 
 def test_unlinked_labels_follow_first_returned_appearance() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 30, "S01")]),
+        Part(0, 220, [_segment(0, 50, "S01")]),
         Part(40, 400, [
             _segment(45, 45.5, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
         ]),
@@ -99,7 +99,7 @@ def test_unlinked_labels_follow_first_returned_appearance() -> None:
 
 @pytest.mark.parametrize("shared", [2.999, 3.0])
 def test_link_minimum_shared_seconds(shared: float) -> None:
-    links, _, _ = match([_segment(0, 4, "S01")], [_segment(0, shared, "S02")], 0, 180)
+    links = match([_segment(0, 4, "S01")], [_segment(0, shared, "S02")], 0, 180)
     assert links == ({"S02": "S01"} if shared == 3 else {})
 
 
@@ -109,7 +109,7 @@ def test_link_requires_twice_the_rival_on_each_side(swapped: bool, rival: float)
     merged = [_segment(0, 10, "S01")]
     separate = [_segment(0, 6, "S02"), _segment(6, 6 + rival, "S03")]
     before, after = (separate, merged) if swapped else (merged, separate)
-    links, _, _ = match(before, after, 0, 180)
+    links = match(before, after, 0, 180)
     expected = {"S01": "S02"} if swapped else {"S02": "S01"}
     assert links == (expected if rival == 3 else {})
 
@@ -118,30 +118,8 @@ def test_link_requires_twice_the_rival_on_each_side(swapped: bool, rival: float)
 def test_link_requires_half_of_the_smaller_labels_time(extra: float) -> None:
     before = [_segment(0, 6 + extra, "S01")]
     after = [_segment(3 + extra, 10, "S02")]
-    links, _, _ = match(before, after, 0, 180)
+    links = match(before, after, 0, 180)
     assert links == ({"S02": "S01"} if extra == 0 else {})
-
-
-@pytest.mark.parametrize("swapped", [False, True])
-@pytest.mark.parametrize(("larger", "smaller", "marked"), [
-    (3.0, 2.999, False), (3.0, 3.0, True), (3.001, 3.001, True),
-    (5.999, 3.0, True), (6.0, 3.0, False), (6.001, 3.0, False),
-])
-def test_shared_label_mark_uses_the_two_largest_shares_in_both_directions(
-    swapped: bool, larger: float, smaller: float, marked: bool,
-) -> None:
-    merged = [_segment(0, 20, "S01")]
-    separate = [
-        _segment(0, 1, "S02"),
-        _segment(2, 2 + larger, "S03"),
-        _segment(10, 10 + smaller, "S04"),
-    ]
-    first, second = (separate, merged) if swapped else (merged, separate)
-    links, first_marks, second_marks = match(first, second, 0, 180)
-    if marked:
-        assert links == {}
-    expected = ([], ["S01"]) if swapped else (["S01"], [])
-    assert (first_marks, second_marks) == (expected if marked else ([], []))
 
 
 def test_pause_must_be_common_long_enough_and_inside_the_cut_window() -> None:
@@ -262,29 +240,103 @@ def _spans(*spans: tuple[float, float], label: str = "S01") -> list[MossSegment]
     return [_segment(start, end, label) for start, end in spans]
 
 
-@pytest.mark.parametrize("pause", [0.0, 0.4, 1.0])
-def test_lost_sentences_add_up_until_kept_speech_returns(pause: float) -> None:
-    short = [_segment(100 + i * (1 + pause), 101 + i * (1 + pause), "S01") for i in range(12)]
-    assert lost_seconds([*_spans((0, 100)), *short], _spans((0, 100), (200, 300))) == pytest.approx(12)
+def _around(*missing: tuple[float, float]) -> list[MossSegment]:
+    """Speech over a 180 s overlap with a pause at 1230, except in the missing spans."""
+    edges = [1140.0, *(edge for span in sorted([*missing, (1229.8, 1230.2)]) for edge in span), 1320.0]
+    return [_segment(a, b, "S01", f"at {a:g}") for a, b in zip(edges[::2], edges[1::2], strict=True) if b > a]
 
 
-def test_a_pause_does_not_end_a_lost_stretch_at_the_edge_of_two_turns() -> None:
-    """1.5 s at the end of one turn and 1.5 s at the start of the next. Most of each turn is kept."""
-    assert lost_seconds(_spans((0, 10), (10.4, 20.4)), _spans((0, 8.5), (11.9, 20.4))) == pytest.approx(3)
+def _restored(only_earlier: list[MossSegment], common: list[MossSegment], later: list[MossSegment] | None = None) -> list[str]:
+    joined = join([
+        Part(0, 1320, [_segment(0, 1140, "S01", "start"), *common, *only_earlier]),
+        Part(1140, 2460, [*(common if later is None else later), _segment(1320, 2460, "S01", "end")]),
+    ])
+    assert joined.reports[0].cut == 1230
+    return [seg["text"] for seg in joined.restored[0]]
 
 
-def test_a_lost_voice_between_kept_replies_is_counted() -> None:
-    kept = [_segment(i * 3, i * 3 + 1.5, "S01") for i in range(10)]
-    lost = [_segment(i * 3 + 1.5, i * 3 + 3, "S02") for i in range(10)]
-    assert lost_seconds([*kept, *lost], kept) == pytest.approx(15)
+@pytest.mark.parametrize("length", [0.4, 10.0])
+def test_a_second_voice_under_another_comes_back(length: float) -> None:
+    """Its time is covered, so only its text shows that it is missing."""
+    assert _restored([_segment(1250, 1250 + length, "S02", "No, wait")], _around()) == ["No, wait"]
 
 
-def test_small_timing_differences_are_not_lost_speech() -> None:
-    first = _spans((15000, 15100))
-    # 100 pauses of 0.5 s inside one turn: no stretch and no segment is lost.
-    assert lost_seconds(first, _spans(*[(15000 + i, 15000.5 + i) for i in range(100)])) == pytest.approx(0.5)
-    assert lost_seconds(first, _spans((15000, 15040), (15060, 15300))) == pytest.approx(20)
-    assert lost_seconds(first, _spans((14000, 16000))) == 0
+def test_short_replies_between_kept_turns_come_back() -> None:
+    gaps = [(1240 + 5 * n, 1240.4 + 5 * n) for n in range(12)]
+    replies = [_segment(a, b, "S02", f"reply {n}") for n, (a, b) in enumerate(gaps)]
+    assert sorted(_restored(replies, _around(*gaps))) == sorted(seg["text"] for seg in replies)
+
+
+def test_a_sentence_at_a_cut_without_a_pause_comes_back_once() -> None:
+    joined = join([
+        Part(0, 1320, [_segment(0, 1140, "S01"), _segment(1140, 1230, "S01", "b"), _segment(1230, 1231, "S01", "c"), _segment(1230.9, 1320, "S01", "d")]),
+        Part(1140, 2460, [_segment(1140, 1229.5, "S01", "b"), _segment(1229.4, 1230.4, "S01", "c"), _segment(1230.3, 2460, "S01", "d")]),
+    ])
+    assert [seg["text"] for seg in joined.segments] == ["turn", "b", "c", "d"]
+
+
+def test_one_sentence_dated_to_both_sides_of_the_cut_comes_back_once() -> None:
+    """The case from review round 7: the midpoint rule drops every segment."""
+    joined = join([
+        Part(0, 1650, [_segment(1558, 1564, "S01", "same words"), _segment(1560, 1650, "S01", "right")]),
+        Part(1470, 3120, [_segment(1470, 1560, "S01", "left"), _segment(1556, 1562, "S01", "same words")]),
+    ])
+    assert [seg["text"] for seg in joined.segments] == ["left", "same words", "right"]
+
+
+@pytest.mark.parametrize(("covered", "back"), [(5.0, []), (4.99, ["one two"])])
+def test_a_segment_comes_back_when_more_than_half_of_its_time_is_missing(covered: float, back: list[str]) -> None:
+    """The kept text has its words, so only time decides. The stretch rule would act above 2 s."""
+    scale = 0.3
+    later = [*_around((1250, 1250 + 10 * scale)), _segment(1250, 1250 + covered * scale, "S01", "one two")]
+    assert _restored([_segment(1250, 1250 + 10 * scale, "S01", "one two")], _around((1250, 1253)), later) == back
+
+
+@pytest.mark.parametrize(("gap", "back"), [(2.0, []), (2.01, ["one two three"])])
+def test_a_segment_comes_back_for_a_missing_stretch_over_two_seconds(gap: float, back: list[str]) -> None:
+    later = [*_around((1250, 1270)), _segment(1250, 1260, "S01", "one two"), _segment(1260 + gap, 1270, "S01", "three")]
+    assert _restored([_segment(1250, 1270, "S01", "one two three")], _around((1250, 1270)), later) == back
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.4])
+def test_a_pause_does_not_end_a_missing_stretch(gap: float) -> None:
+    """Each turn lacks 1.5 s. Together they lack 3 s between two kept words."""
+    turns = [_segment(1250, 1260, "S01", "one"), _segment(1260 + gap, 1270 + gap, "S01", "two")]
+    later = [*_around((1250, 1270 + gap)), _segment(1250, 1258.5, "S01", "one"), _segment(1261.5 + gap, 1270 + gap, "S01", "two")]
+    assert _restored(turns, _around((1250, 1270 + gap)), later) == ["one"]
+
+
+@pytest.mark.parametrize(("kept_text", "back"), [
+    ("abcd EFGH", []), ("abcd, efgh!", []), ("abcd xxxx", []), ("abc xxxxx", ["Abcd efgh"]), ("...", ["Abcd efgh"]),
+])
+def test_a_segment_comes_back_when_more_than_half_of_its_letters_are_missing(kept_text: str, back: list[str]) -> None:
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", kept_text)]
+    assert _restored([_segment(1250, 1260, "S01", "Abcd efgh")], _around((1250, 1260)), later) == back
+
+
+def test_punctuation_is_not_missing_text() -> None:
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "Yes no")]
+    assert _restored([_segment(1250, 1260, "S01", "Yes ... , , , no ?!")], _around((1250, 1260)), later) == []
+
+
+def test_text_is_compared_with_the_other_part_at_the_same_time_only() -> None:
+    reply = _segment(1250, 1251, "S02", "yes")
+    assert _restored([reply, _segment(1270, 1271, "S02", "yes")], [*_around(), _segment(1290, 1291, "S03", "yes")]) == ["yes", "yes"]
+    assert _restored([reply], [*_around(), _segment(1250.5, 1251.5, "S03", "Yes.")]) == []
+
+
+def test_one_changed_word_is_not_noticed() -> None:
+    """A known limit, stated in SPEC-020: the kept side wins without a sign."""
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "do sign")]
+    assert _restored([_segment(1250, 1260, "S01", "do not sign")], _around((1250, 1260)), later) == []
+
+
+def test_a_runaway_segment_is_repeated_instead_of_compared_for_hours() -> None:
+    text = "a" * 9000
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "a" * 8999)]
+    started = time.monotonic()
+    assert _restored([_segment(1250, 1260, "S01", text)], _around((1250, 1260)), later) == [text]
+    assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize("missing_from", ["later", "earlier"])
@@ -315,9 +367,9 @@ def test_only_speech_inside_the_overlap_is_evidence(shift: float) -> None:
     outside = (0, 90) if shift == 0 else (290, 380)
     first, second = _spans((100, 103), outside), _spans((100, 103), outside, label="S02")
     # The same extra time in both labels, but only one part heard it in the overlap window.
-    assert match(first, _spans((100, 103), label="S02"), 100, 280)[0] == {"S02": "S01"}
-    assert match(_spans((100, 103)), second, 100, 280)[0] == {"S02": "S01"}
-    assert match(_spans(outside), _spans(outside, label="S02"), 100, 280)[0] == {}
+    assert match(first, _spans((100, 103), label="S02"), 100, 280) == {"S02": "S01"}
+    assert match(_spans((100, 103)), second, 100, 280) == {"S02": "S01"}
+    assert match(_spans(outside), _spans(outside, label="S02"), 100, 280) == {}
 
 
 def test_the_cut_takes_the_nearest_pause_and_never_leaves_its_window() -> None:
@@ -331,14 +383,6 @@ def test_the_cut_takes_the_nearest_pause_and_never_leaves_its_window() -> None:
         only = around(outside)
         cut, method, _ = cut_time(only, only, 0, 180)
         assert 30 <= cut <= 150 and method == "no pause"
-
-
-def test_the_mark_limit_holds_after_binary_rounding() -> None:
-    """1.01 s and 1.99 s are 3 s together, but their binary sum is a little less."""
-    merged = _spans((0, 40))
-    separate = [*_spans((0, 4), label="S02"), *_spans((18.67, 19.68), (29.82, 31.81), label="S03")]
-    assert (19.68 - 18.67) + (31.81 - 29.82) < 3
-    assert match(merged, separate, 0, 180)[1] == ["S01"]
 
 
 @pytest.mark.parametrize("duration", [3600.0, 5039.992, 5402.26, 7766.19, 17327.01])
@@ -357,12 +401,12 @@ def test_without_a_pause_the_cut_splits_the_least_speech_and_may_use_the_window_
 def test_limits_hold_after_binary_rounding_of_summed_spans(offset: float) -> None:
     first = [_segment(offset + 10, offset + 11.01, "S01"), _segment(offset + 15.13, offset + 17.12, "S01")]
     second = [_segment(offset + 10, offset + 11.01, "S02"), _segment(offset + 15.13, offset + 17.12, "S02")]
-    assert match(first, second, offset, offset + 180)[0] == {"S02": "S01"}
+    assert match(first, second, offset, offset + 180) == {"S02": "S01"}
 
     merged = [_segment(offset, offset + 9.15, "S01")]
     separate = [_segment(offset, offset + 6.10, "S02"), _segment(offset + 6.10, offset + 9.15, "S03")]
-    links, earlier, _ = match(merged, separate, offset, offset + 180)
-    assert links == {"S02": "S01"} and earlier == []
+    links = match(merged, separate, offset, offset + 180)
+    assert links == {"S02": "S01"}
 
 
 def test_labels_that_start_together_are_numbered_in_their_order() -> None:
