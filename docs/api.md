@@ -75,7 +75,11 @@ curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 timestamps. A nonempty SRT document ends with one newline. The command prints
 subtitles to stdout.
 MOSS can fail on a long recording with HTTP 422, or with HTTP 504 at its
-deadline. It returns no partial transcript. For Mandarin, send the file to
+deadline. It returns no partial transcript. For Mandarin, an uncovered tail
+over 15 s can pass if at most 15 s is audible or if one run on a shorter clip
+confirms the end within 2 s. The check keeps the first transcript. Otherwise,
+or when the tail cannot be decoded, the request returns HTTP 422. A model error during
+that run returns HTTP 500, as in the first run. Then send the file to
 `paraformer` once no other local job is in flight. See
 [the MOSS limits](../MODELS.md#bounded-moss-opt-in).
 If Qwen returns speech text without any valid cue times for a chunk, the
