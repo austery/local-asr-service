@@ -14,6 +14,7 @@ import math
 import re
 import subprocess
 import wave
+from array import array
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -37,6 +38,50 @@ from src.config import (
 from src.core.base_engine import TranscriptionInputError
 
 logger = logging.getLogger(__name__)
+
+_TAIL_SAMPLE_RATE = 16_000
+# About -60 dBFS in signed 16-bit PCM. Ignore low-level noise after the last audible sample.
+_AUDIBLE_SAMPLE_LEVEL = 33
+
+
+class DecodedAudioTail(NamedTuple):
+    duration: float
+    last_audible_sample_time: float
+
+
+def decode_audio_tail(
+    audio_path: str, output_path: str, start: float, recording_duration: float,
+) -> DecodedAudioTail:
+    """Decode to EOF and find the last audible sample, relative to the clip."""
+    _run_media_tool(
+        [
+            "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, "-ss", f"{start:.6f}",
+            "-map", "0:a:0", "-ac", "1", "-ar", str(_TAIL_SAMPLE_RATE), "-c:a", "pcm_s16le",
+            "-y", output_path,
+        ],
+        step="Audio tail decoding",
+        # The accurate output seek decodes from the start of the recording.
+        timeout=_ffmpeg_timeout(recording_duration),
+        audio_path=audio_path,
+        output_path=output_path,
+    )
+    with wave.open(output_path, "rb") as clip:
+        frames = clip.getnframes()
+        if not frames:
+            raise RuntimeError("Audio tail decoding produced no samples.")
+        duration = frames / _TAIL_SAMPLE_RATE
+        # Scan backwards in one-second blocks, stopping at the last audible sample.
+        while frames:
+            first = max(0, frames - _TAIL_SAMPLE_RATE)
+            clip.setpos(first)
+            samples = array("h", clip.readframes(frames - first))
+            if len(samples) != frames - first:
+                raise RuntimeError("Audio tail decoding produced a truncated WAV.")
+            for index, sample in enumerate(reversed(samples), start=1):
+                if abs(sample) >= _AUDIBLE_SAMPLE_LEVEL:
+                    return DecodedAudioTail(duration, (frames - index) / _TAIL_SAMPLE_RATE)
+            frames = first
+    return DecodedAudioTail(duration, 0.0)
 
 
 class AudioNormalizationResult(NamedTuple):

@@ -6,10 +6,13 @@ MLX Audio 推理引擎封装类。
 """
 
 import gc
+import logging
 import math
+import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+import wave
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -26,9 +29,15 @@ except ImportError:
     generate_transcription = None  # type: ignore
     load_model = None  # type: ignore
 
-from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
+from src.adapters.audio_chunking import AudioChunk, AudioChunkingService, decode_audio_tail
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
-from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
+from src.adapters.moss_output import (
+    MANDARIN_OUTPUT,
+    UncoveredMossTail,
+    format_moss_output,
+    log_moss_run,
+    normalize_moss_output,
+)
 from src.adapters.text import join_transcript_texts
 from src.core.base_engine import (
     OutputFormat,
@@ -51,7 +60,15 @@ from src.core.model_registry import (
     validate_moss_duration,
 )
 
+logger = logging.getLogger(__name__)
+
 _MOSS_MAX_TOKENS = 32768
+_MOSS_TAIL_CONTEXT_SECONDS = 180.0
+# MOSS encodes audio in 30 s windows. The second run must drop at least one of them: on (almost)
+# the same input this deterministic model repeats an early stop and would confirm itself.
+_MOSS_MIN_CONFIRM_START_SECONDS = 30.0
+_MOSS_MAX_CONFIRM_TAIL_SECONDS = 600.0
+_MOSS_CONFIRM_END_TOLERANCE_SECONDS = 2.0
 # The long-form English benchmark validated this prompt and its timed format.
 _MOSS_ENGLISH_PROMPT = (
     "The spoken language is English. Transcribe the original English speech in English only. "
@@ -89,6 +106,54 @@ def _mlx_cache_limit(limit: int | None) -> Iterator[None]:
             mx.clear_cache()
         finally:
             mx.set_cache_limit(previous)
+
+
+def _confirm_moss_tail(
+    file_path: str, output_dir: Path, duration: float, tail: UncoveredMossTail,
+    generate: Callable[[str, Path], object],
+) -> None:
+    covered_end = tail.transcript.covered_end
+    clip_start = max(0.0, covered_end - _MOSS_TAIL_CONTEXT_SECONDS)
+    clip_path = str(output_dir / "tail.wav")
+    uncovered = duration - covered_end
+    try:
+        clip = decode_audio_tail(file_path, clip_path, clip_start, duration)
+    except (OSError, RuntimeError, EOFError, wave.Error, subprocess.CalledProcessError) as exc:
+        # The end stays unproven, so the answer is the same 422 as for any other uncovered tail.
+        logger.warning(
+            "MOSS tail decode failed (%s): covered_end=%.6f duration=%.6f", type(exc).__name__, covered_end, duration
+        )
+        raise TranscriptionOutputError(str(tail)) from exc
+    audible_tail = max(0.0, clip.last_audible_sample_time - (covered_end - clip_start))
+    if audible_tail <= MANDARIN_OUTPUT.max_tail_seconds + MANDARIN_OUTPUT.float_slack:
+        logger.info("MOSS tail accepted by audio level: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
+        return
+    if duration > covered_end + _MOSS_MAX_CONFIRM_TAIL_SECONDS:
+        logger.info("MOSS tail rejected by length: tail=%.6f", uncovered)
+        raise TranscriptionOutputError(str(tail)) from tail
+    if clip_start < _MOSS_MIN_CONFIRM_START_SECONDS:
+        logger.info("MOSS tail rejected without a distinct start: covered_end=%.6f", covered_end)
+        raise TranscriptionOutputError(str(tail)) from tail
+    try:
+        result = generate(clip_path, output_dir / "tail_transcript")
+    except Exception:
+        logger.info("MOSS tail confirmation failed: clip_start=%.6f duration=%.6f", clip_start, clip.duration)
+        raise
+    log_moss_run(result, clip.duration, _MOSS_MAX_TOKENS)
+    try:
+        confirmation = normalize_moss_output(
+            result, clip.duration, _MOSS_MAX_TOKENS, MANDARIN_OUTPUT, check_tail=False,
+        )
+    except ValueError:
+        logger.info("MOSS tail confirmation was invalid: clip_start=%.6f duration=%.6f", clip_start, clip.duration)
+        raise TranscriptionOutputError(str(tail)) from tail
+    confirmed_end = clip_start + confirmation.covered_end
+    # Compare on the clip timeline to avoid rounding from adding and subtracting clip_start.
+    difference = abs(confirmation.covered_end - _MOSS_TAIL_CONTEXT_SECONDS)
+    if difference > _MOSS_CONFIRM_END_TOLERANCE_SECONDS:
+        logger.info("MOSS tail rejected by confirmation: covered_end=%.6f confirmed_end=%.6f", covered_end, confirmed_end)
+        raise TranscriptionOutputError(str(tail)) from tail
+    logger.info("MOSS tail accepted by confirmation: covered_end=%.6f confirmed_end=%.6f", covered_end, confirmed_end)
 
 
 # Among 11,521 stored transcripts, 9 real loops spanned 6,539–33,610
@@ -380,33 +445,49 @@ class MlxAudioEngine:
         policy = moss_policy(language)
         duration = self.chunking_service.get_audio_duration(file_path)
         validate_moss_duration(duration, policy)
-        # Let upstream decode the original file once. Its audio encoder chunking
-        # preserves one decoder call and one recording-wide speaker namespace.
+        # Let upstream handle the original file as one recording-wide speaker namespace.
         # Place artifacts under the request-owned directory so parent cleanup
         # also removes them after an OS deadline terminates this worker.
         with (
             _mlx_cache_limit(policy.cache_limit_bytes),
             tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir,
         ):
-            result = generate_transcription(
-                model=self.model,
-                audio=file_path,
-                output_path=str(Path(output_dir) / "transcript"),
-                format="json",
-                verbose=bool(options.get("verbose", False)),
-                prompt=_MOSS_PROMPTS[policy.output.language],
-                max_tokens=_MOSS_MAX_TOKENS,
-                temperature=0.0,
-                prefill_step_size=4096,
-            )
+            def generate(audio: str, output_path: Path) -> object:
+                return generate_transcription(
+                    model=self.model,
+                    audio=audio,
+                    output_path=str(output_path),
+                    format="json",
+                    verbose=bool(options.get("verbose", False)),
+                    prompt=_MOSS_PROMPTS[policy.output.language],
+                    max_tokens=_MOSS_MAX_TOKENS,
+                    temperature=0.0,
+                    prefill_step_size=4096,
+                )
+
+            directory = Path(output_dir)
+            result = generate(file_path, directory / "transcript")
             log_moss_run(result, duration, _MOSS_MAX_TOKENS)
             try:
-                normalized = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS, policy.output)
+                transcript = normalize_moss_output(result, duration, _MOSS_MAX_TOKENS, policy.output)
+            except UncoveredMossTail as exc:
+                if policy.output.language != "zh":
+                    raise TranscriptionOutputError(str(exc)) from exc
+                _confirm_moss_tail(file_path, directory, duration, exc, generate)
+                transcript = exc.transcript
             except ValueError as exc:
+                if policy.output.language == "zh":
+                    logger.info("MOSS output rejected before the tail check: duration=%.6f", duration)
                 raise TranscriptionOutputError(str(exc)) from exc
+            else:
+                if policy.output.language == "zh":
+                    logger.info(
+                        "MOSS tail accepted by coverage: covered_end=%.6f duration=%.6f",
+                        transcript.covered_end, duration,
+                    )
         if output_format == "json":
-            return normalized
-        return format_moss_output(normalized, output_format, bool(options.get("with_timestamp", False)))
+            return transcript.payload
+        return format_moss_output(transcript.payload, output_format, bool(options.get("with_timestamp", False)))
 
     def _merge_json_results(self, results: list[object], chunks: list[AudioChunk]) -> dict[str, object]:
         """
