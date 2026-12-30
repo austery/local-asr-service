@@ -525,6 +525,32 @@ def test_both_passes_enforce_all_other_output_rules(
     assert runtime.generate.call_count == pass_number
 
 
+def test_confirmation_allows_the_mandarin_step_back(runtime: Runtime, audible_tail: MagicMock) -> None:
+    runtime.set_duration(260.0)
+    runtime.generate.side_effect = [
+        _result((0.0, 240.0, "S01", "原文。")),
+        _result((160.0, 170.0, "S01", "复核。"), (159.5, 180.0, "S02", "复核。")),
+    ]
+    assert _run(runtime)["text"] == "原文。"
+    assert runtime.generate.call_count == 2
+
+
+@pytest.mark.parametrize("decoded", [b"RIFF broken header", b"", None])
+def test_an_unreadable_clip_rejects_the_tail(runtime: Runtime, tmp_path: Path, decoded: bytes | None) -> None:
+    """A bad header, an empty file and a missing file: wave.Error, EOFError and OSError."""
+    def decode(command: list[str], **_: object) -> None:
+        if decoded is not None:
+            Path(command[-1]).write_bytes(decoded)
+
+    runtime.set_duration(22.0)
+    with patch.object(audio_chunking, "_run_media_tool", side_effect=decode), pytest.raises(
+        TranscriptionOutputError,
+    ) as error:
+        _run(runtime, audio=str(tmp_path / "recording.wav"))
+    assert str(error.value) == TAIL_ERROR
+    runtime.generate.assert_called_once()
+
+
 def test_decode_failure_rejects_the_tail_and_cleans_up(runtime: Runtime, tmp_path: Path) -> None:
     source = tmp_path / "broken.wav"
     source.write_bytes(b"invalid audio")
