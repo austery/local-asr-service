@@ -584,7 +584,7 @@ class TestMlxAudioEngine:
 
         assert engine.transcribe_file(audio, output_format="srt") == (
             "1\n00:00:00,000 --> 00:00:01,125\nfirst\n\n"
-            "2\n00:00:01,250 --> 00:00:02,000\nsecond\n\n"
+            "2\n00:00:01,250 --> 00:00:02,000\nsecond\n"
         )
 
     @pytest.mark.parametrize(
@@ -628,7 +628,7 @@ class TestMlxAudioEngine:
         assert engine.transcribe_file(audio, output_format="srt") == (
             "1\n00:00:00,000 --> 00:00:02,000\nfirst\n\n"
             "2\n00:00:02,500 --> 00:00:03,000\nsecond\n\n"
-            f"3\n{timestamp_line}\nthird\n\n"
+            f"3\n{timestamp_line}\nthird\n"
         )
 
     @pytest.mark.parametrize("include_valid_segment", [True, False])
@@ -671,7 +671,7 @@ class TestMlxAudioEngine:
 
         if include_valid_segment:
             assert engine.transcribe_file(audio, output_format="srt") == (
-                "1\n00:00:06,000 --> 00:00:07,000\nkept\n\n"
+                "1\n00:00:06,000 --> 00:00:07,000\nkept\n"
             )
         else:
             with pytest.raises(TranscriptionOutputError, match="Use response_format=verbose_json or text"):
@@ -704,7 +704,7 @@ class TestMlxAudioEngine:
                 engine.transcribe_file(audio, output_format="srt")
         else:
             assert engine.transcribe_file(audio, output_format="srt") == (
-                "1\n00:00:00,000 --> 00:00:01,000\nfirst\n\n"
+                "1\n00:00:00,000 --> 00:00:01,000\nfirst\n"
             )
 
     @pytest.mark.parametrize(("model_id", "name"), [

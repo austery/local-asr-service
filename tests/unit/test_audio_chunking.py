@@ -322,22 +322,6 @@ class TestSplitPointAlignment:
         assert result == 30.0
 
 
-class TestSRTTimestamp:
-    """测试 SRT 时间格式转换（FunASR 引擎中的辅助方法）"""
-
-    def test_ms_to_srt_time(self):
-        """验证毫秒到 SRT 时间格式的转换"""
-        from src.core.funasr_engine import FunASREngine
-
-        engine = FunASREngine.__new__(FunASREngine)
-
-        assert engine._ms_to_srt_time(0) == "00:00:00,000"
-        assert engine._ms_to_srt_time(5000) == "00:00:05,000"
-        assert engine._ms_to_srt_time(65000) == "00:01:05,000"
-        assert engine._ms_to_srt_time(3661500) == "01:01:01,500"
-        assert engine._ms_to_srt_time(-100) == "00:00:00,000"  # 负值保护
-
-
 class TestSRTFormat:
     """测试 FunASR 引擎的 SRT 格式输出"""
 
@@ -345,14 +329,16 @@ class TestSRTFormat:
         """验证 SRT 格式输出正确"""
         from src.core.funasr_engine import FunASREngine
 
-        engine = FunASREngine.__new__(FunASREngine)
+        engine = FunASREngine(device="cpu")
+        engine.model = MagicMock()
 
         sentence_info = [
             {"text": "Hello World", "start": 5000, "end": 20000, "spk": 0},
             {"text": "How are you", "start": 21000, "end": 35000, "spk": 1},
         ]
 
-        result = engine._format_as_srt(sentence_info)
+        engine.model.generate.return_value = [{"text": "speech", "sentence_info": sentence_info}]
+        result = engine.transcribe_file("test.wav", output_format="srt")
 
         assert "1\n" in result
         assert "00:00:05,000 --> 00:00:20,000" in result

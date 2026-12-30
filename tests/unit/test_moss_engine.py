@@ -200,6 +200,7 @@ def test_overlap_keeps_native_speaker_labels(runtime: _Runtime) -> None:
     [
         ("txt", False, "[S01]: Hello.\n[S02]: Hi."),
         ("text", True, "[00:00] [S01]: Hello.\n[00:01] [S02]: Hi."),
+        ("vtt", False, "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n[S01]: Hello.\n\n2\n00:00:01.000 --> 00:00:02.000\n[S02]: Hi.\n"),
         ("srt", False, "1\n00:00:00,000 --> 00:00:01,000\n[S01]: Hello.\n\n2\n00:00:01,000 --> 00:00:02,000\n[S02]: Hi.\n"),
     ],
 )

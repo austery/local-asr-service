@@ -8,11 +8,24 @@ This file separates merged runtime changes from work that has not yet landed.
   Qwen3-ASR and Whisper paths when `ALLOW_CUSTOM_MODELS=true`. They returned HTTP
   400 before.
 
+- Return WebVTT from `moss-transcribe-diarize` for `response_format=vtt`. It
+  returned HTTP 400 before. MOSS output checks are unchanged.
+
+- Write SRT the same way for every model. A nonempty document ends with exactly one
+  newline: Qwen and Cohere ended with a blank line, and Deepgram ended with none.
+  Blank lines inside a cue are dropped. Paraformer times with a fraction of a
+  millisecond are rounded; they failed with HTTP 500 before. Other cue times, cue
+  numbers and speaker labels are unchanged.
+
+- Return HTTP 422 for Paraformer SRT when speech has no usable sentence times, as
+  WebVTT already did. Before this change it returned plain text, wrote
+  `00:00:00,000` for a missing time, or failed with HTTP 500.
+
 - Reject an unknown `response_format` or `output_format` with HTTP 400 for every
   model. Before this change Paraformer, Qwen and Cohere answered HTTP 200 with the
   transcript text and no segments, so a misspelled `srt` lost its timestamps
   without an error. The accepted values are `json`, `verbose_json`, `text`, `txt`,
-  `srt` and `vtt`, in lower case. MOSS still rejects `vtt`.
+  `srt` and `vtt`, in lower case.
 
 - Return HTTP 504 for the MOSS request stopped by its inference deadline.
   Queued requests return HTTP 503 with `Retry-After: 5`.

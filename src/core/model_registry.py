@@ -265,13 +265,6 @@ def moss_policy(language: object) -> MossPolicy:
     return policy
 
 
-def validate_moss_request(language: object, output_format: object) -> MossPolicy:
-    policy = moss_policy(language)
-    if output_format not in ("json", "txt", "srt"):
-        raise TranscriptionInputError("MOSS supports json, text, and srt output formats.")
-    return policy
-
-
 def validate_moss_duration(duration: float, policy: MossPolicy) -> None:
     if not math.isfinite(duration) or not 0 < duration <= policy.max_duration_seconds:
         raise TranscriptionDurationError(

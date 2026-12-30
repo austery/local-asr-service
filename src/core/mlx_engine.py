@@ -29,12 +29,13 @@ except ImportError:
 from src.adapters.audio_chunking import AudioChunk, AudioChunkingService
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
 from src.adapters.moss_output import format_moss_output, log_moss_run, normalize_moss_output
-from src.adapters.text import join_transcript_texts, seconds_to_srt_time
+from src.adapters.text import join_transcript_texts
 from src.core.base_engine import (
     OutputFormat,
     TranscriptionOutputError,
     is_builtin_number,
     parse_output_format,
+    render_srt,
     render_webvtt,
 )
 from src.core.model_registry import (
@@ -44,10 +45,10 @@ from src.core.model_registry import (
     alias_for,
     is_qwen3_asr_model,
     model_revision_for,
+    moss_policy,
     normalize_cohere_language,
     normalize_qwen3_language,
     validate_moss_duration,
-    validate_moss_request,
 )
 
 _MOSS_MAX_TOKENS = 32768
@@ -195,10 +196,7 @@ def _render_subtitles(
             )
     if output_format == "vtt":
         return render_webvtt(cues)
-    return "".join(
-        f"{index}\n{seconds_to_srt_time(start)} --> {seconds_to_srt_time(end)}\n{text}\n\n"
-        for index, (start, end, text) in enumerate(cues, 1)
-    )
+    return render_srt(cues)
 
 
 class MlxAudioEngine:
@@ -379,7 +377,7 @@ class MlxAudioEngine:
         self, file_path: str, language: str, options: dict[str, object]
     ) -> str | dict[str, object]:
         output_format = _mlx_output_format(options)
-        policy = validate_moss_request(language, output_format)
+        policy = moss_policy(language)
         duration = self.chunking_service.get_audio_duration(file_path)
         validate_moss_duration(duration, policy)
         # Let upstream decode the original file once. Its audio encoder chunking

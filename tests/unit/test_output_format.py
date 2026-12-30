@@ -7,7 +7,8 @@ import pytest
 from src.core.base_engine import TranscriptionInputError, parse_output_format
 from src.core.funasr_engine import FunASREngine
 from src.core.mlx_engine import MlxAudioEngine, _mlx_output_format
-from src.core.model_registry import COHERE_2B_MODEL_ID, MOSS_MODEL_ID, QWEN3_ASR_MODEL_ID
+from src.core.model_registry import COHERE_2B_MODEL_ID, MOSS_MODEL_ID, QWEN3_ASR_MODEL_ID, lookup
+from src.services.execution import ExecutionPlan
 
 _UNKNOWN = ["yaml", "SRT", "srtt"]
 
@@ -59,3 +60,10 @@ def test_mlx_does_not_treat_a_falsy_value_as_omitted(options: dict[str, object])
 ])
 def test_mlx_uses_the_first_format_that_is_set(options: dict[str, object], expected: str) -> None:
     assert _mlx_output_format(options) == expected
+
+
+@pytest.mark.parametrize("output_format", _UNKNOWN)
+def test_moss_admission_rejects_unknown_format(output_format: str) -> None:
+    plan = ExecutionPlan.select(lookup("moss-transcribe-diarize"), "moss-transcribe-diarize")
+    with pytest.raises(TranscriptionInputError, match=f"Unsupported output format '{output_format}'"):
+        plan.validate({"language": "en", "output_format": output_format})
