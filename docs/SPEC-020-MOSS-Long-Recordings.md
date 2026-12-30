@@ -83,10 +83,16 @@ with its tests, so that the repository has one matcher.
 - **New optional JSON field `unlinked_speakers`**, for example `["S05"]`: labels that first appear after
   the first part and could not be linked to an earlier one. The person may be new or may already have
   another label. The field is absent for one-pass results and other models. Text and subtitles do not carry it.
-- **File size.** `MAX_UPLOAD_SIZE_MB` does not change. PureSubs sends MP3 at 64 kbit/s, so 5 hours are about
-  137 MiB. The default of 200 MiB holds that, and the owner's `.env` sets 300. If PureSubs moves to lossless
-  FLAC (at most about 549 MiB for 5 hours), the `.env` value has to rise to 600 first. That needs no code.
-  A larger file gets 413. The caller compresses it and sends it whole; it never splits for size.
+- **Format.** The caller sends the downloaded file as it is: WebM/Opus, M4A or MP3, any sample rate, mono or stereo.
+  It does not compress it again. The gateway does any conversion. MOSS and Qwen decode to 16 kHz mono themselves.
+  Paraformer reads WebM and M4A through ffmpeg as 16 kHz mono, but loads an MP3 at its own rate and channels: about
+  6 GiB for 5 hours of 44.1 kHz stereo. A separate small change gives Paraformer a 16 kHz mono WAV from the existing
+  ffmpeg helper, before callers send long original files to it.
+- **Unknown length.** A WebM without a duration in its header gets 422 on MOSS, as today. Copying it into a new
+  WebM with `ffmpeg -c copy` adds the duration without a loss.
+- **File size.** 5 hours are about 275 MiB at 128 kbit/s and 687 MiB at 320 kbit/s. The code default of 200 MiB stays.
+  The owner's `.env` sets 300 and should be 700 when long recordings go live, by the owner's decision. A larger
+  file gets 413, and the caller reports an error.
 - **Errors** keep today's codes: 413 for size, 422 for the limit and for a rejected part, 504 for the deadline.
   The 422 text names the part's time range, never its content.
 
@@ -112,7 +118,7 @@ Brief for its own project, after deployment:
 - Send the whole file up to 18,000 s in both languages. Remove the 29-minute split for English once English is live.
 - Mandarin above the limit, or after a 422 or 504: resubmit the whole file to `paraformer` when no other local job is pending.
 - English in the same cases: `qwen3-asr`, which gives text without speakers. Paraformer had about 28% WER on English.
-- After a 413: compress as in section 4 and send again. Paraformer has the same size limit.
+- Send the original download without converting it. A 413 is an error, for every model.
 - Treat labels in `unlinked_speakers` with care when it assigns names.
 
 ## 7. Verification
@@ -143,8 +149,8 @@ If either fails, English keeps 1,800 s, Mandarin goes on, and the owner decides 
 3. One recording over 52 minutes with three or more confirmed people: no two people under one label, checked by
    voice comparison and by the owner's judgement if in doubt.
 4. One recording over 4 hours finishes inside the deadline on an idle Mac, with the memory limits below.
-5. The Hoover interview over HTTP equals the experiment. It is also sent once as 64 kbit/s MP3, the format
-   PureSubs uses, and finishes with no two people under one label.
+5. The Hoover interview over HTTP equals the experiment. One short real file each of WebM/Opus, M4A
+   and MP3 also passes on MOSS, Paraformer and Qwen, and one long original download passes on MOSS.
 6. Peak at most 14 GiB, available memory above 6 GiB, every job inside its deadline.
 7. A worker kill during a middle part fails the request, and the next request works.
 
@@ -156,4 +162,4 @@ Stored transcripts keep their labels.
 Approved on 2026-12-30: the boundary change in ADR-006, the 5-hour limit, the field `unlinked_speakers`, and removing
 the unused matcher. The same day the owner asked for one rule in both languages, with file size as the only other limit.
 
-Open: merging and deployment, each on its own.
+Open: merging, deployment, and the `.env` upload limit, each on its own.

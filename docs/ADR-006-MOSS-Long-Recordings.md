@@ -42,8 +42,8 @@ An offline experiment on 2026-12-29 split six recordings, 26 parts in all, and j
 ## Decision
 
 The gateway accepts a Mandarin or English recording of up to 5 hours for `moss-transcribe-diarize`,
-splits it when needed and returns one transcript with one set of labels. The file size limit already
-holds 5 hours in the format PureSubs sends, so size is no second reason to split.
+splits it when needed and returns one transcript with one set of labels. The caller sends the
+original download, and the gateway does any conversion. Size is no second reason to split.
 
 - **Only time decides who is who.** Two parts transcribe the same 3 minutes. Labels are linked when
   they speak alone at the same times, with a minimum and a clear lead over any rival.
