@@ -411,6 +411,13 @@ def test_decoded_end_uses_the_recording_timeline_and_allows_a_two_second_shortfa
     runtime.generate.assert_called_once()
 
 
+def test_a_shortfall_of_exactly_two_seconds_survives_binary_rounding(runtime: Runtime) -> None:
+    runtime.set_duration(270.3)
+    runtime.generate.return_value = _result((0.0, 240.1, "S01", "你好。"))
+    with patch("src.core.mlx_engine.decode_audio_tail", return_value=DecodedAudioTail(208.2, 180.0)):
+        assert _run(runtime)["text"] == "你好。"
+
+
 def test_a_48_khz_stereo_recording_is_measured_on_its_own_timeline(runtime: Runtime, tmp_path: Path) -> None:
     """Podcasts arrive in this format. The tail must still be read as mono 16 kHz."""
     source = tmp_path / "recording.wav"

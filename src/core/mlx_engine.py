@@ -127,7 +127,7 @@ def _confirm_moss_tail(
         )
         raise TranscriptionOutputError(str(tail)) from exc
     decoded_end = clip_start + clip.duration
-    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS:
+    if duration - decoded_end > _MOSS_DECODED_END_TOLERANCE_SECONDS + MANDARIN_OUTPUT.float_slack:
         logger.info("MOSS tail rejected by short decode: decoded_end=%.6f duration=%.6f", decoded_end, duration)
         raise TranscriptionOutputError(str(tail)) from tail
     audible_tail = max(0.0, clip.last_audible_sample_time - (covered_end - clip_start))
