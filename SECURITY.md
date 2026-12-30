@@ -1,5 +1,8 @@
 # Security and audio privacy
 
+[ADR-007](docs/ADR-007-Audio-And-Transcript-Privacy.md) defines what may leave the Mac and why.
+This page covers reporting and safe local use.
+
 ## Reporting a vulnerability
 
 Use **Security → Report a vulnerability** on

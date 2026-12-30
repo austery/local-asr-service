@@ -10,4 +10,5 @@ include model revisions and a link to redacted real-audio evidence.
 Describe effects on clients, aliases, outputs, worker lifetime, dependencies
 and rollback where relevant.
 
-- [ ] Checked the diff for recordings, transcripts, credentials and private paths.
+- [ ] Checked the diff for recordings, transcripts, credentials and private paths
+  ([privacy rules](https://github.com/austery/local-asr-service/blob/main/docs/ADR-007-Audio-And-Transcript-Privacy.md)).

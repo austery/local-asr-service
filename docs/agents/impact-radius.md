@@ -142,7 +142,8 @@ make it structure.
 - Architecture decision records: `docs/ADR-*.md` (today `ADR-001.md`,
   `ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md`,
   `ADR-003-Cloud-Diarization-Experimental-Baseline.md`,
-  `ADR-004-MOSS-Mandarin-Multi-Speaker.md` and `ADR-005-Language-Codes.md`). New ADRs go in
+  `ADR-004-MOSS-Mandarin-Multi-Speaker.md`, `ADR-005-Language-Codes.md` and
+  `ADR-007-Audio-And-Transcript-Privacy.md`). New ADRs go in
   `docs/` with the same `ADR-<number>-<title>.md` name. A new ADR needs the
   owner's approval (`~/Documents/global-skills/agents/DOC-LIFECYCLE.md`, "Task
   closeout"); listing the path here makes it stop.

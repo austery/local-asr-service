@@ -35,14 +35,20 @@ Follow the decision policy in
    uv run --no-sync python scripts/upstream_ab.py ab \
      --candidate pkg:funasr==1.4.28 \
      --clips APPROVED_CLIP_DIR --clips DERIVED_CLIP_DIR \
-     --out AB_DIR
+     --out "$HOME/asr-bench-runs/AB_DIR"
    ```
+
+   Keep the output directory outside any Git worktree.
 
 4. Read `report.md` and `report.json`. Read the runner logs and raw JSON
    under `baseline/<alias>/` and `candidate/<alias>/` for transcript and
    snapshot evidence. Proceed on PASS. Hold the update on FAIL or while a
    REVIEW is unresolved. Listen to changed audio ranges and check the runner
    evidence to resolve REVIEW. Fix an invalid baseline and rerun the comparison.
+
+   For private clips, an agent does not open the raw JSON as a whole. It extracts metrics with a
+   local script and reads only the doubtful passage. A person does the listening. See
+   [ADR-007](../ADR-007-Audio-And-Transcript-Privacy.md).
 
 Use `--only CLIPNAME` to run a smaller sample. Pass `--models ALIAS ...` to
 override the selected aliases. Overrides for FunASR, VAD, punctuation, and
