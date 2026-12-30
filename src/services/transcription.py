@@ -3,7 +3,6 @@ import logging
 import os
 import shutil
 import tempfile
-from pathlib import Path
 from typing import ClassVar
 
 from fastapi import UploadFile
@@ -16,7 +15,6 @@ from src.services.execution import (
     TranscriptionResult,
     TranscriptionResultDict,
 )
-from src.services.remote_session import RemoteSession, render_remote
 from src.services.worker_session import WorkerSession, finish_cleanup
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import WorkerConfig
@@ -31,7 +29,7 @@ class QueueFullError(RuntimeError):
 
 class TranscriptionService:
     """
-    Selects and admits requests to the resident or remote session.
+    Selects a model and admits requests to the resident worker.
 
     The worker subprocess self-terminates on idle timeout, allowing the OS to
     reclaim ML framework memory (MPS/CUDA) that cannot be freed in-process.
@@ -46,7 +44,6 @@ class TranscriptionService:
         idle_timeout: int = 60,
         *,
         worker_session: WorkerSession | None = None,
-        remote_session: RemoteSession | None = None,
     ) -> None:
         self._engine_type = engine_type
         self._model_id = model_id
@@ -55,9 +52,6 @@ class TranscriptionService:
         self._idle_timeout = idle_timeout
         self._max_queue_size = max_queue_size
 
-        if initial_model_spec is not None and initial_model_spec.engine_type == "deepgram":
-            raise ValueError("Cloud aliases cannot be startup MODEL_ID; select Deepgram per request.")
-        self._remote = remote_session or RemoteSession()
         self._admitted = 0
         self._session = worker_session or WorkerSession()
         self._spawn_lock = asyncio.Lock()
@@ -85,7 +79,7 @@ class TranscriptionService:
 
     @property
     def queue_size(self) -> int:
-        """Number of jobs currently in-flight across resident and remote paths."""
+        """Number of requests in flight, including those waiting for startup."""
         return self._resident_job_count()
 
     @property
@@ -95,7 +89,6 @@ class TranscriptionService:
 
     async def start_worker(self) -> None:
         """Mark service as running. Worker spawns lazily on first request."""
-        self._remote.start()
         self.is_running = True
         self._stopping = False
         self.logger.info("🚦 Service initialized (worker spawns on first request).")
@@ -107,7 +100,6 @@ class TranscriptionService:
         await finish_cleanup(self._stop_resident_session())
 
     async def _stop_resident_session(self) -> None:
-        await self._remote.close()
         # Admission owns the entire close/start switch, not only either session call.
         async with self._spawn_lock:
             await self._session.close()
@@ -129,15 +121,9 @@ class TranscriptionService:
             self.logger.warning(f"[{request_id}] Queue full, rejecting request")
             raise QueueFullError()
 
-        cloud = explicit_plan is not None and explicit_plan.spec is not None and explicit_plan.spec.engine_type == "deepgram"
-        if cloud:
-            file.file.seek(0, 2)
-            self._remote.preflight(file.filename or "", file.file.tell(), params)
-            file.file.seek(0)
-        # No await between shutdown/capacity checks and reservation. All paths count,
-        # including requests waiting for native startup or a remote semaphore.
+        # No await between shutdown/capacity checks and reservation. Requests that wait
+        # for worker startup or the duration check count too.
         self._admitted += 1
-        deadline = self._remote.deadline() if cloud else 0.0
         temp_dir: str | None = None
         try:
             temp_dir = tempfile.mkdtemp(prefix="asr_task_")
@@ -145,12 +131,6 @@ class TranscriptionService:
             temp_path = os.path.join(temp_dir, f"original{file_ext}")
             with open(temp_path, "wb") as buf:
                 shutil.copyfileobj(file.file, buf)
-
-            if cloud and explicit_plan is not None:
-                language = params.get("language")
-                assert isinstance(language, str)  # Checked before upload ownership.
-                remote_result = await self._remote.submit(Path(temp_path), language, request_id, deadline)
-                return ExecutionResult(render_remote(remote_result, params.get("output_format", "json"), params.get("with_timestamp") is True), explicit_plan.model)
 
             if explicit_plan is not None and explicit_plan.is_moss:
                 # Let the bounded probe exit before deleting the upload on cancellation.
@@ -207,7 +187,7 @@ class TranscriptionService:
         return ExecutionResult(self._coerce_transcription_result(result), selected.model)
 
     def _resident_job_count(self) -> int:
-        """Admissions that share MAX_QUEUE_SIZE: resident worker, cloud, and passthrough."""
+        """Count admitted requests and account for jobs submitted directly to the session."""
         return max(self._admitted, self._session.pending_count)
 
     async def _enqueue_worker_job(

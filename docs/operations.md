@@ -159,55 +159,6 @@ present, the origin must match the request's scheme, host, and port or appear in
 server returns HTTP 403 for a disallowed or malformed origin before checking size.
 Avoid `ALLOWED_ORIGINS=*`. It would accept any valid origin, including `null`.
 
-## Optional cloud file transcription
-
-Deepgram is available as the explicit `deepgram-nova-3-diarize` alias, disabled
-by default pending live-media acceptance. Existing local models and defaults
-remain available without credentials. Do not use this alias as startup `MODEL_ID`.
-After acceptance, the operator can set `DEEPGRAM_ENABLED=true` and a server-side
-`DEEPGRAM_API_KEY`; key presence alone is not verification. Per-request uploads
-use Nova-3, fixed batch diarizer v1 and utterances; supported language scope is explicit
-`en` or `zh`, with no enabled auto/mixed-language mode. No automatic retries or
-fallback are performed. The fixed v1 choice follows a dated two-speaker fixture
-comparison. The short English v1 gateway test passed. The original long-recording
-502 was fixed, and captured-response replay passed. Fresh live testing, broader
-quality acceptance, and activation remain pending. This remains a default-off
-backup option, with activation on hold. See [Deepgram scope and limits](../MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance).
-
-### Operator setup after acceptance
-
-1. Load the merged code and current docs. Keep startup `MODEL_ID` local.
-2. Set `DEEPGRAM_ENABLED=true` and `DEEPGRAM_API_KEY` in the server environment.
-   Bind `HOST=127.0.0.1` or use an authenticated proxy. Never enter the key in Swagger.
-3. Plan a server restart to apply code or environment changes. Refreshing the browser
-   does not apply them. These instructions do not perform a restart or enablement.
-4. Check the alias in `GET /v1/models`. Inspect `configured`, `requestable`, and
-   `unavailable_reason`. Disabled requests return 503 without a paid upload.
-
-### Swagger after enablement
-
-1. Open `/docs`, expand `POST /v1/audio/transcriptions`, and click **Try it out**.
-2. Click **Choose file**. Select a nonempty wav/mp3/m4a/mp4/flac/ogg/webm file.
-3. Set **model** to `deepgram-nova-3-diarize`.
-4. Set **language** to `en` or `zh`. The default `auto` is invalid and returns 400.
-5. Set **response_format** to `verbose_json` to inspect speaker segments.
-6. Click **Execute** only when ready to upload audio externally and spend Deepgram
-   credits. This cloud request does not switch the resident local model. There is no
-   automatic retry, fallback, or local model change.
-
-The upload limit is 200 MiB or the lower configured `MAX_UPLOAD_SIZE_MB` limit.
-There is no audio-minute cap; processing timeouts are not recording-duration limits.
-The output validator accepts a single-channel provider response. See the
-[full limits table](../MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance)
-for channel handling and other constraints.
-
-```bash
-# Only after operator acceptance and enablement:
-curl --noproxy 127.0.0.1 http://127.0.0.1:50700/v1/audio/transcriptions \
-  -F file=@conversation.wav -F model=deepgram-nova-3-diarize \
-  -F language=en -F response_format=verbose_json
-```
-
 ## Memory and worker lifetime
 
 Run a single Uvicorn worker. A new server selects an alias without loading
@@ -248,8 +199,8 @@ looks low.
 | 400 or 415 | Check the model, language, format, nonempty file and MIME type against the [API](api.md). |
 | 403 or 413 | Check browser origin and upload limits. Avoid opening all origins to work around a port mismatch. |
 | 422 | Inspect the detail for missing fields, duration violations or rejected model output. Check for repetitions or missing speech before accepting a retry. |
-| 503 | Respect `Retry-After: 5` for a full queue, a model switch, an idle exit or jobs queued when a MOSS alarm fires. Disabled Deepgram also returns 503. |
-| 504 | MOSS inference or a Deepgram request reached its deadline. For a Mandarin MOSS timeout, use `paraformer` once other local jobs are finished. |
+| 503 | Respect `Retry-After: 5` for a full queue, a model switch, an idle exit or jobs queued when a MOSS alarm fires. |
+| 504 | MOSS inference reached its deadline. For a Mandarin MOSS timeout, use `paraformer` once other local jobs are finished. |
 | 500 | Match the request ID with the local log. Check model load, file decoding and memory pressure. Share only a redacted excerpt. |
 
 For a model upgrade, see the [FunASR regression evidence](2026-12-06-funasr-1429-upgrade.md)

@@ -1,5 +1,7 @@
 # Explicit cloud diarized transcription
 
+Retired on 2026-12-30. Call the provider directly.
+
 Status: owner-approved contract; Deepgram implemented with offline validation; independent review and live acceptance pending.
 Date: 2026-10-29.
 Inspected base: `d968b82fef1cc370df2742354f22dc5aa2ac9c5e`.

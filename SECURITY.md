@@ -29,9 +29,7 @@ If a key has leaked, revoke it with its provider.
   trigger large downloads. Check the selected weights and upstream terms
   before first use. Only use models and media you trust.
 - Local aliases process audio on the Mac. First use can contact model
-  registries. The optional Deepgram alias uploads audio to a paid external
-  service when explicitly selected and enabled. Leave it disabled for local
-  use. See the [provider limits](MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance).
+  registries.
 - The gateway uses temporary files for uploads and removes them during
   request cleanup. An abrupt system or process failure can interrupt cleanup.
   Request logs may contain filenames. Some benchmark tools save transcript

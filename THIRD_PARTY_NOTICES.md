@@ -32,9 +32,6 @@ The [registry](src/core/model_registry.py) controls gateway availability.
 | MLX | [Qwen3-ASR 8-bit](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/a8379a2e2f9e313c9292cdf1af4055ab56d50d55), [MOSS](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/704aa4a9c304e8520be88901e0d1960158ef5b15), [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/48365bd792a8542f8a833ee468c261106a9dc80d) | Apache-2.0 at the linked revisions |
 | Separate experiment | [dots.scribe-mini](https://huggingface.co/dots-studio/dots.scribe-mini/tree/4bff64777bedc9154346bfe188262676272f6906) | Apache-2.0 at the source revision |
 
-[Deepgram](MODELS.md#deepgram-batch-diarized-transcription-disabled-pending-acceptance)
-is an external service with separate terms and billing. It is disabled by default.
-
 ## Evaluation data
 
 - [AliMeeting, OpenSLR 119](https://www.openslr.org/119), M2MeT challenge,
