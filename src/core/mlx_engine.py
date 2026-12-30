@@ -39,9 +39,19 @@ from src.adapters.audio_chunking import (
     read_pcm_tail,
 )
 from src.adapters.cohere_output import format_cohere_output, normalize_cohere_chunks
-from src.adapters.moss_join import Joined, Part, Span, globalize, join, loses_speech, plan
+from src.adapters.moss_join import (
+    MAX_LOST_SECONDS,
+    Joined,
+    Part,
+    Span,
+    globalize,
+    join,
+    lost_seconds,
+    plan,
+)
 from src.adapters.moss_output import (
     MossOutputRules,
+    MossSegment,
     MossTranscript,
     UncoveredMossTail,
     format_moss_output,
@@ -94,7 +104,7 @@ _MOSS_TAIL_CONTEXT_SECONDS = 180.0
 _MOSS_DECODED_END_TOLERANCE_SECONDS = 2.0
 # Keeps a shortfall of exactly that size from failing through binary rounding, in every language.
 _MOSS_TIME_SLACK_SECONDS = 1e-6
-_MOSS_MAX_LABEL_LENGTH = 10
+_MOSS_MAX_LABEL_LENGTH = 1000
 # MOSS encodes audio in 30 s windows. The second run must drop at least one of them: on (almost)
 # the same input this deterministic model repeats an early stop and would confirm itself.
 _MOSS_MIN_CONFIRM_START_SECONDS = 30.0
@@ -216,7 +226,8 @@ def _retry_bounds(index: int, bounds: Span) -> Span:
     return start - _MOSS_RETRY_SHIFT_SECONDS, end
 
 
-def _join_moss_runs(runs: list[_MossPartRun]) -> Joined:
+def _join_moss_runs(runs: list[_MossPartRun], first: list[MossSegment]) -> Joined:
+    """Join the parts and refuse a result that lost speech which the first accepted transcripts have."""
     joined = join([run.part for run in runs])
     for index, report in enumerate(joined.reports, start=1):
         logger.info(
@@ -224,6 +235,11 @@ def _join_moss_runs(runs: list[_MossPartRun]) -> Joined:
             index, report.cut, report.method, report.split_seconds, report.links, report.new_labels,
             report.earlier_marks, report.later_marks,
         )
+    # Always compare with the first transcripts. Small losses of several repeats would add up unseen.
+    lost = lost_seconds(first, joined.segments)
+    logger.info("MOSS join check: lost speech=%.2f s", lost)
+    if lost > MAX_LOST_SECONDS + _MOSS_TIME_SLACK_SECONDS:
+        raise _MossPartRejected(f"MOSS join lost {lost:.2f} s of speech.")
     return joined
 
 
@@ -300,14 +316,19 @@ class _MossSplitJob:
                 raise RuntimeError(f"MOSS part {index + 1} failed ({type(exc).__name__}).") from None
             runs.append(run)
 
-        joined = _join_moss_runs(runs)
+        first = [segment for run in runs for segment in run.part.segments]
+        try:
+            joined = _join_moss_runs(runs, first)
+        except _MossPartRejected as exc:
+            raise TranscriptionOutputError(str(exc)) from None
         for index, run in enumerate(runs):
             if index in joined.marked_parts:
-                joined = self._repeat(runs, index, run, joined, retried)
+                joined = self._repeat(runs, index, run, joined, retried, first)
         return joined
 
-    def _repeat(
+    def _repeat(  # noqa: PLR0913
         self, runs: list[_MossPartRun], index: int, run: _MossPartRun, joined: Joined, retried: set[int],
+        first: list[MossSegment],
     ) -> Joined:
         if index in retried:
             logger.info("MOSS repeat part %d skipped: already retried", index + 1)
@@ -324,7 +345,7 @@ class _MossSplitJob:
         try:
             bounds = _retry_bounds(index, (run.part.start, run.part.end))
             replacement = self._run(index, bounds, 2, repeat_cap=cap)
-            candidate = _join_moss_runs([*runs[:index], replacement, *runs[index + 1:]])
+            candidate = _join_moss_runs([*runs[:index], replacement, *runs[index + 1:]], first)
             marks = candidate.marked_parts
         except Exception as exc:
             logger.info(
@@ -333,9 +354,6 @@ class _MossSplitJob:
             return joined
         if index in marks or marks - joined.marked_parts:
             logger.info("MOSS repeat part %d dropped", index + 1)
-            return joined
-        if loses_speech(joined.segments, candidate.segments):
-            logger.info("MOSS repeat part %d dropped: it misses speech that the first result has", index + 1)
             return joined
         runs[index] = replacement
         logger.info("MOSS repeat part %d kept", index + 1)

@@ -5,7 +5,7 @@ import re
 import pytest
 
 from src.adapters import moss_join
-from src.adapters.moss_join import Part, cut_time, globalize, join, loses_speech, match, plan
+from src.adapters.moss_join import Part, cut_time, globalize, join, lost_seconds, match, plan
 from src.adapters.moss_output import MossSegment
 
 
@@ -52,7 +52,7 @@ def test_silent_speaker_gets_a_fresh_label_and_only_returned_labels_are_reported
     joined = join([
         Part(0, 220, [_segment(0, 30, "S2"), _segment(100, 220, "S09")]),
         Part(40, 400, [
-            _segment(41, 42, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
+            _segment(41, 41.5, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
             _segment(320, 391, "S08"),
         ]),
         Part(220, 550, [
@@ -90,7 +90,7 @@ def test_unlinked_labels_follow_first_returned_appearance() -> None:
     joined = join([
         Part(0, 220, [_segment(0, 30, "S01")]),
         Part(40, 400, [
-            _segment(45, 47, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
+            _segment(45, 45.5, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
         ]),
     ])
     assert joined.reports[0].new_labels == ["S02", "S03"]
@@ -258,15 +258,87 @@ def test_a_turn_that_starts_at_a_cut_the_later_part_talks_over_is_kept() -> None
     assert "only here" in [seg["text"] for seg in joined.segments]
 
 
-@pytest.mark.parametrize(("gap", "lost"), [(2.0, False), (2.001, True)])
-def test_speech_is_lost_when_one_stretch_is_uncovered(gap: float, lost: bool) -> None:
-    before = [_segment(15000, 15100, "S01")]
-    after = [_segment(15000, 15040, "S02"), _segment(15040 + gap, 15100, "S02")]
-    assert loses_speech(before, after) == lost
-    assert not loses_speech(after, before)
-    # Many short pauses are not a lost sentence, and speech elsewhere does not make up for one.
-    assert not loses_speech(before, [_segment(15000 + i, 15000.5 + i, "S01") for i in range(100)])
-    assert loses_speech(before, [*after[:1], _segment(15060, 15300, "S01")])
+def _spans(*spans: tuple[float, float], label: str = "S01") -> list[MossSegment]:
+    return [_segment(start, end, label) for start, end in spans]
+
+
+@pytest.mark.parametrize("pause", [0.0, 0.4, 1.0])
+def test_lost_sentences_add_up_until_kept_speech_returns(pause: float) -> None:
+    short = [_segment(100 + i * (1 + pause), 101 + i * (1 + pause), "S01") for i in range(12)]
+    assert lost_seconds([*_spans((0, 100)), *short], _spans((0, 100), (200, 300))) == pytest.approx(12)
+
+
+def test_a_pause_does_not_end_a_lost_stretch_at_the_edge_of_two_turns() -> None:
+    """1.5 s at the end of one turn and 1.5 s at the start of the next. Most of each turn is kept."""
+    assert lost_seconds(_spans((0, 10), (10.4, 20.4)), _spans((0, 8.5), (11.9, 20.4))) == pytest.approx(3)
+
+
+def test_a_lost_voice_between_kept_replies_is_counted() -> None:
+    kept = [_segment(i * 3, i * 3 + 1.5, "S01") for i in range(10)]
+    lost = [_segment(i * 3 + 1.5, i * 3 + 3, "S02") for i in range(10)]
+    assert lost_seconds([*kept, *lost], kept) == pytest.approx(15)
+
+
+def test_small_timing_differences_are_not_lost_speech() -> None:
+    first = _spans((15000, 15100))
+    # 100 pauses of 0.5 s inside one turn: no stretch and no segment is lost.
+    assert lost_seconds(first, _spans(*[(15000 + i, 15000.5 + i) for i in range(100)])) == pytest.approx(0.5)
+    assert lost_seconds(first, _spans((15000, 15040), (15060, 15300))) == pytest.approx(20)
+    assert lost_seconds(first, _spans((14000, 16000))) == 0
+
+
+@pytest.mark.parametrize("missing_from", ["later", "earlier"])
+@pytest.mark.parametrize("pause", [0.0, 0.4])
+def test_a_run_of_short_sentences_that_one_part_misses_is_kept(missing_from: str, pause: float) -> None:
+    """The case from review round 5: each sentence alone is short enough to ignore."""
+    start = 1250 if missing_from == "later" else 1190
+    short = [_segment(start + i * (1 + pause), start + 1 + i * (1 + pause), "S02", f"s{i}") for i in range(12)]
+    lacks = _spans((1140, start), (start + 20, 1320))
+    has = [*lacks, *short]
+    earlier, later = (has, lacks) if missing_from == "later" else (lacks, has)
+    texts = [seg["text"] for seg in join([Part(0, 1320, earlier), Part(1140, 2460, later)]).segments]
+    assert [text for text in texts if text != "turn"] == [f"s{i}" for i in range(12)]
+
+
+def test_a_restored_sentence_is_the_one_that_repeats_the_least() -> None:
+    lacks = _spans((1140, 1229.8), (1230.2, 1260), (1268, 1320))
+    has = [*_spans((1140, 1229.8), (1230.2, 1320)), _segment(1260, 1268, "S02", "only here")]
+    joined = join([Part(0, 1320, has), Part(1140, 2460, lacks)])
+    assert [(seg["start"], seg["end"]) for seg in joined.segments] == [
+        (1140, 1229.8), (1230.2, 1260), (1260, 1268), (1268, 1320),
+    ]
+
+
+@pytest.mark.parametrize("shift", [0.0, 100.0])
+def test_only_speech_inside_the_overlap_is_evidence(shift: float) -> None:
+    """Speech of the same labels outside the overlap would lower the shared part below one half."""
+    outside = (0, 90) if shift == 0 else (290, 380)
+    first, second = _spans((100, 103), outside), _spans((100, 103), outside, label="S02")
+    # The same extra time in both labels, but only one part heard it in the overlap window.
+    assert match(first, _spans((100, 103), label="S02"), 100, 280)[0] == {"S02": "S01"}
+    assert match(_spans((100, 103)), second, 100, 280)[0] == {"S02": "S01"}
+    assert match(_spans(outside), _spans(outside, label="S02"), 100, 280)[0] == {}
+
+
+def test_the_cut_takes_the_nearest_pause_and_never_leaves_its_window() -> None:
+    def around(*pauses: tuple[float, float]) -> list[MossSegment]:
+        edges = [0.0, *(edge for pause in pauses for edge in pause), 180.0]
+        return _spans(*zip(edges[::2], edges[1::2], strict=True))
+
+    two = around((40, 41), (95, 96))
+    assert cut_time(two, two, 0, 180) == (95.15, "pause", 0.0)
+    for outside in ((10, 11), (160, 161)):
+        only = around(outside)
+        cut, method, _ = cut_time(only, only, 0, 180)
+        assert 30 <= cut <= 150 and method == "no pause"
+
+
+def test_the_mark_limit_holds_after_binary_rounding() -> None:
+    """1.01 s and 1.99 s are 3 s together, but their binary sum is a little less."""
+    merged = _spans((0, 40))
+    separate = [*_spans((0, 4), label="S02"), *_spans((18.67, 19.68), (29.82, 31.81), label="S03")]
+    assert (19.68 - 18.67) + (31.81 - 29.82) < 3
+    assert match(merged, separate, 0, 180)[1] == ["S01"]
 
 
 @pytest.mark.parametrize("duration", [3600.0, 5039.992, 5402.26, 7766.19, 17327.01])

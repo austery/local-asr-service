@@ -94,7 +94,8 @@ Startup configuration rejects both MOSS identifiers.
   The same deadline covers both runs. In split jobs this check applies to each
   part. A rejected part gets one moved retry. A part with a possible shared label
   may get one repeat if time allows. The earlier accepted version stays unless
-  the mark clears without a new mark elsewhere.
+  the mark clears without a new mark elsewhere. A repeat that
+  loses speech is not used. Near a cut, part of a turn can appear twice, because the join prefers that to losing words.
   The check can miss speech in the middle, in a short tail, or after a stop
   repeated by both runs. Silence at the start or in
   the middle is accepted (changed 2026-12-02: the earlier 10-second gap rule

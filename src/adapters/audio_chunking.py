@@ -25,7 +25,6 @@ from src.adapters.media_probe import (
     AudioToolTimeoutError,
     _ffmpeg_timeout,
     _run_media_tool,
-    media_tool_ends_with_process,
     probe_audio_duration,
 )
 from src.adapters.pipeline_chunking import ChunkWindow
@@ -62,7 +61,8 @@ def _decode_pcm_wav(
     audio_path: str, output_path: str, duration: float, *, start: float | None = None, limit: float | None = None,
 ) -> None:
     seek = [] if start is None else ["-ss", f"{start:.6f}"]
-    stop = [] if limit is None else ["-t", f"{limit:.6f}"]
+    # -t follows the timestamps in the file, which can run slower than its samples. -fs bounds the bytes.
+    stop = [] if limit is None else ["-t", f"{limit:.6f}", "-fs", str(math.ceil(limit * _TAIL_SAMPLE_RATE * 2))]
     _run_media_tool(
         [
             "ffmpeg", "-v", "error", "-xerror", "-i", audio_path, *seek,
@@ -74,13 +74,16 @@ def _decode_pcm_wav(
         timeout=_ffmpeg_timeout(duration),
         audio_path=audio_path,
         output_path=output_path,
+        end_with_process=limit is not None,
     )
 
 
 def decode_audio_pcm(audio_path: str, output_path: str, duration: float, limit: float) -> float:
-    """Decode once to PCM, at most `limit` seconds, and return the decoded sample duration."""
-    with media_tool_ends_with_process():
-        _decode_pcm_wav(audio_path, output_path, duration, limit=limit)
+    """Decode once to PCM, stop just past `limit` seconds, and return the decoded sample duration.
+
+    Call it in the main thread. The worker runs inference there.
+    """
+    _decode_pcm_wav(audio_path, output_path, duration, limit=limit)
     with wave.open(output_path, "rb") as decoded:
         frames = decoded.getnframes()
         if (decoded.getframerate(), decoded.getnchannels(), decoded.getsampwidth()) != (_TAIL_SAMPLE_RATE, 1, 2):

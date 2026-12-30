@@ -3,9 +3,6 @@
 import math
 import signal
 import subprocess
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 _PROBE_TIMEOUT_SECONDS = 30.0
@@ -28,25 +25,37 @@ def _ffmpeg_timeout(duration_seconds: float) -> float:
     return _FFMPEG_BASE_TIMEOUT_SECONDS + _FFMPEG_TIMEOUT_PER_AUDIO_SECOND * duration_seconds
 
 
-@contextmanager
-def media_tool_ends_with_process() -> Iterator[None]:
-    """Make SIGTERM stop a running media tool too.
+def _run_and_end_with_process(  # noqa: PLR0913
+    command: list[str], *, stdout: int, stderr: int, check: bool, text: bool, errors: str, timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    """subprocess.run for the main thread, whose tool also stops when SIGTERM ends this process.
 
-    The default action ends only this process. The tool would then keep writing for minutes.
-    SystemExit makes subprocess.run kill and reap the tool first.
+    The default action ends only this process, and the tool would keep writing for minutes. The
+    signal waits while the tool starts. Otherwise it could arrive before anything can stop the tool.
     """
-    if threading.current_thread() is not threading.main_thread():
-        yield  # Python handles signals only in the main thread. The worker decodes there.
-        return
-
     def stop(signum: int, _frame: object) -> None:
         raise SystemExit(128 + signum)
 
     previous = signal.signal(signal.SIGTERM, stop)
     try:
-        yield
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            process = subprocess.Popen(command, stdout=stdout, stderr=stderr, text=text, errors=errors)
+        except BaseException:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            raise
+        with process:
+            try:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+                output, error = process.communicate(timeout=timeout)
+            except BaseException:
+                process.kill()
+                raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+    if check and process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command, output, error)
+    return subprocess.CompletedProcess(command, process.returncode, output, error)
 
 
 # Keep the subprocess options and timeout cleanup in one place.
@@ -60,15 +69,18 @@ def _run_media_tool(  # noqa: PLR0913
     stdout: int = subprocess.DEVNULL,
     stderr: int = subprocess.PIPE,
     check: bool = True,
+    end_with_process: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     output = Path(output_path) if output_path is not None else None
     original = output.stat() if output is not None and output.exists() else None
     try:
-        return subprocess.run(
-            command, stdout=stdout, stderr=stderr, check=check, text=True, timeout=timeout
+        run = _run_and_end_with_process if end_with_process else subprocess.run
+        # A tool can quote raw bytes from the file. That must not hide its exit status.
+        return run(
+            command, stdout=stdout, stderr=stderr, check=check, text=True, errors="replace", timeout=timeout
         )
     except subprocess.TimeoutExpired:
-        # subprocess.run kills and reaps the child before raising.
+        # Both ways to run a tool kill and reap the child before raising.
         if output is not None and output.exists():
             current = output.stat()
             if original is None or current != original or current.st_mtime_ns != original.st_mtime_ns:
