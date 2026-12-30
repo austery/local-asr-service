@@ -322,6 +322,20 @@ def test_silence_and_quiet_noise_accept_without_confirmation(
     assert not Path(decode.call_args.args[1]).parent.exists()
 
 
+def test_a_48_khz_stereo_recording_is_measured_on_its_own_timeline(runtime: Runtime, tmp_path: Path) -> None:
+    """Podcasts arrive in this format. The tail must still be read as mono 16 kHz."""
+    source = tmp_path / "recording.wav"
+    with wave.open(str(source), "wb") as audio:
+        audio.setparams((2, 2, 48_000, 0, "NONE", "not compressed"))
+        audio.writeframes(struct.pack("<hh", 2000, 2000) * 48_000 * 10 + bytes(4 * 48_000 * 20))
+    runtime.set_duration(30.0)
+    runtime.generate.return_value = _result((0.0, 10.0, "S01", "你好。"))
+    with patch("src.core.mlx_engine.decode_audio_tail", wraps=decode_audio_tail) as decode:
+        assert _run(runtime, audio=str(source))["text"] == "你好。"
+    decode.assert_called_once()
+    runtime.generate.assert_called_once()
+
+
 @pytest.mark.parametrize(("last_sample", "accepted"), [(17.0, True), (17.0 + 1 / SAMPLE_RATE, False)])
 def test_audible_tail_limit_counts_the_last_sample_over_either_polarity(
     runtime: Runtime, tmp_path: Path, last_sample: float, accepted: bool,
