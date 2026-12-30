@@ -74,9 +74,10 @@ def decode_audio_tail(
         while frames:
             first = max(0, frames - _TAIL_SAMPLE_RATE)
             clip.setpos(first)
-            samples = array("h", clip.readframes(frames - first))
-            if len(samples) != frames - first:
+            pcm = clip.readframes(frames - first)
+            if len(pcm) != 2 * (frames - first):
                 raise RuntimeError("Audio tail decoding produced a truncated WAV.")
+            samples = array("h", pcm)
             for index, sample in enumerate(reversed(samples), start=1):
                 if abs(sample) >= _AUDIBLE_SAMPLE_LEVEL:
                     return DecodedAudioTail(duration, (frames - index) / _TAIL_SAMPLE_RATE)

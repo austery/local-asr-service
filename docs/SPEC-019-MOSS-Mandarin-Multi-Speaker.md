@@ -94,7 +94,7 @@ Radius is Trunk and Structure is touched.
     Use an accurate ffmpeg cut and write a mono 16 kHz signed 16-bit WAV in the request's
     temporary directory. Accept if the last sample at about −60 dBFS or above is at most 15 s
     after the covered end. This threshold filters out low-level noise.
-  - For a longer audible tail, run MOSS once on that clip if the file tail is at most 600 s
+  - For a longer audible tail, run MOSS once on that clip if that tail is at most 600 s
     and the clip starts at least 30 s into the recording, so the first covered end is at 210 s
     or later. The model is deterministic, and on almost the same input it would repeat an early
     stop and confirm itself. MOSS encodes audio in 30 s windows, so the clip drops at least one. Both passes use the same prompt, options, cache limit and job deadline.
@@ -112,8 +112,9 @@ Radius is Trunk and Structure is touched.
 | Language, format or unreadable audio | 400 before enqueue |
 | Longer than the limit | 422 before enqueue |
 | Output reaches 32,768 tokens | 422 |
-| Audible tail over 15 s and the file tail is over 600 s, the covered end is before 210 s, or confirmation fails validation or differs by more than 2 s | 422 with the original tail message |
-| Audio tail decode fails | 422 with the original tail message |
+| Audible tail over 15 s, and one of these: it is over 600 s, the covered end is before 210 s, the confirmation fails validation, or its end differs by more than 2 s | 422 with the original tail message |
+| Audio tail decode fails, or the audio is damaged there | 422 with the original tail message |
+| The model raises an error in either run | 500 |
 | No segment markers, as [upstream issue 61](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/61) reports after near-silence | 422 |
 | A larger step back in time, a bad label, empty text, text and segments that disagree | 422 |
 | Deadline reached | The worker exits. The timed-out request returns 504 without `Retry-After`. Queued requests return 503 with `Retry-After: 5`. |
@@ -189,7 +190,7 @@ added, so the other rules of ADR-002 hold.
   Sorting preserves which text belongs to each speaker.
 - WAV fixtures cover digital silence, quiet noise, and the audible limit of 15 s and one
   sample over it. Stubbed generation covers both sides of the 2 s agreement limit, the 600 s
-  file tail limit, and the 210 s limit for a distinct start.
+  audible tail limit, and the 210 s limit for a distinct start.
 - A failed first validation never decodes or confirms. A second validation failure keeps the
   original 422 message. The result stays identical in JSON, text, SRT and WebVTT even when
   the confirmation has different text or speakers.

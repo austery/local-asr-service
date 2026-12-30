@@ -128,8 +128,8 @@ def _confirm_moss_tail(
     if audible_tail <= MANDARIN_OUTPUT.max_tail_seconds + MANDARIN_OUTPUT.float_slack:
         logger.info("MOSS tail accepted by audio level: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
         return
-    if duration > covered_end + _MOSS_MAX_CONFIRM_TAIL_SECONDS:
-        logger.info("MOSS tail rejected by length: tail=%.6f", uncovered)
+    if audible_tail > _MOSS_MAX_CONFIRM_TAIL_SECONDS:
+        logger.info("MOSS tail rejected by length: audible_tail=%.6f tail=%.6f", audible_tail, uncovered)
         raise TranscriptionOutputError(str(tail)) from tail
     if clip_start < _MOSS_MIN_CONFIRM_START_SECONDS:
         logger.info("MOSS tail rejected without a distinct start: covered_end=%.6f", covered_end)

@@ -132,7 +132,7 @@ Startup configuration rejects both MOSS identifiers.
   invalid timestamps or speaker data, and an exhausted token budget return HTTP 422.
 - For Mandarin, a file tail over 15 s can pass if at most 15 s remains audible.
   Otherwise, MOSS checks the last 180 s before the covered end and the remaining
-  audio once. The first end must be at 210 s or later and the file tail at most 600 s.
+  audio once. The first end must be at 210 s or later and the audible tail at most 600 s.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
   The same deadline covers both runs. A tail decode failure also returns HTTP 422.

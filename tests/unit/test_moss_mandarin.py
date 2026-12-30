@@ -434,7 +434,7 @@ def test_confirmation_compares_both_directions_at_the_exact_limit(
 
 
 @pytest.mark.parametrize(("covered", "uncovered", "confirmed"), [
-    (210.25, 600.0, True), (210.25, 600.000001, False),
+    (210.25, 600.001, True), (210.25, 600.002, False),
     (180.0, 20.0, False), (209.99, 20.0, False), (210.0, 20.0, True),
 ])
 def test_only_a_bounded_tail_and_distinct_start_allow_confirmation(
@@ -453,6 +453,31 @@ def test_only_a_bounded_tail_and_distinct_start_allow_confirmation(
         assert str(error.value) == TAIL_ERROR
     assert runtime.generate.call_count == (2 if confirmed else 1)
     assert audible_tail.call_args.args[2:] == (max(0.0, covered - 180.0), duration)
+
+
+def test_silence_after_the_last_sound_does_not_count_toward_the_length_limit(
+    runtime: Runtime, audible_tail: MagicMock,
+) -> None:
+    runtime.set_duration(841.0)
+    runtime.generate.side_effect = [
+        _result((0.0, 240.0, "S01", "原文。")), _result((0.0, 180.0, "S06", "复核。")),
+    ]
+    audible_tail.side_effect = None
+    audible_tail.return_value = DecodedAudioTail(781.0, 200.0)
+    assert _run(runtime)["text"] == "原文。"
+    assert runtime.generate.call_count == 2
+
+
+def test_the_length_limit_uses_the_decoded_audio_not_the_probed_duration(
+    runtime: Runtime, audible_tail: MagicMock,
+) -> None:
+    runtime.set_duration(840.0)
+    runtime.generate.return_value = _result((0.0, 240.0, "S01", "原文。"))
+    audible_tail.side_effect = None
+    audible_tail.return_value = DecodedAudioTail(781.0, 780.9)
+    with pytest.raises(TranscriptionOutputError):
+        _run(runtime)
+    runtime.generate.assert_called_once()
 
 
 def test_the_confirmation_length_limit_does_not_reject_silence(
@@ -512,18 +537,31 @@ def test_decode_failure_rejects_the_tail_and_cleans_up(runtime: Runtime, tmp_pat
     assert not Path(runtime.generate.call_args.kwargs["output_path"]).parent.exists()
 
 
-@pytest.mark.parametrize(("frames_on_disk", "message"), [(0, "no samples"), (1, "truncated WAV")])
+def test_a_damaged_recording_is_not_taken_for_silence(runtime: Runtime, tmp_path: Path) -> None:
+    """ffmpeg reads this file up to the damage. Without -xerror it would report success."""
+    source = tmp_path / "damaged.wav"
+    _write_wav(source, 22.0, samples=((1.5, 2000),))
+    with source.open("r+b") as audio:
+        audio.truncate(source.stat().st_size - 201)
+    runtime.set_duration(22.0)
+    with pytest.raises(TranscriptionOutputError) as error:
+        _run(runtime, audio=str(source))
+    assert str(error.value) == TAIL_ERROR
+    runtime.generate.assert_called_once()
+
+
+@pytest.mark.parametrize(("bytes_on_disk", "message"), [(0, "no samples"), (1, "truncated WAV"), (2, "truncated WAV")])
 def test_unusable_decoded_wav_rejects_the_tail(
-    runtime: Runtime, tmp_path: Path, frames_on_disk: int, message: str,
+    runtime: Runtime, tmp_path: Path, bytes_on_disk: int, message: str,
 ) -> None:
     runtime.set_duration(22.0)
 
     def decode(command: list[str], **_: object) -> None:
         clip = Path(command[-1])
-        _write_wav(clip, 1.0 if frames_on_disk else 0.0)
-        if frames_on_disk:
+        _write_wav(clip, 1.0 if bytes_on_disk else 0.0)
+        if bytes_on_disk:
             with clip.open("r+b") as audio:
-                audio.truncate(clip.stat().st_size - (SAMPLE_RATE - frames_on_disk) * 2)
+                audio.truncate(clip.stat().st_size - SAMPLE_RATE * 2 + bytes_on_disk)
 
     with patch.object(audio_chunking, "_run_media_tool", side_effect=decode), pytest.raises(
         TranscriptionOutputError,
