@@ -78,7 +78,7 @@ not learn about parts.
    English can be enabled by changing only its total.
 2. **Decode once.** Above the one-pass limit, bounded ffmpeg with `-xerror` decodes the upload to
    16 kHz mono signed 16-bit PCM in the request directory. A decode failure or a shortfall over 2 s
-   returns 422. Planning and JSON duration use the decoded sample count. The deadline still uses the
+   returns 422, and so does decoded audio more than 2 s over the total limit. Planning and JSON duration use the decoded sample count. The deadline still uses the
    duration from admission. Five hours of decoded audio need about 580 MB on disk.
 3. **Plan.** Equal parts of at most 1,800 s with 180 s of overlap. Equal parts avoid a very short last one.
    Use at least two parts on the split path. A short decode can cross the English one-pass limit.
@@ -109,9 +109,11 @@ not learn about parts.
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
    Without a pause, cut where the least speech is split. The ends of that window count too, so that one turn that
    fills the overlap is not cut at its middle, where both versions could be dropped. A segment belongs to the side
-   that holds its midpoint. When every cut splits speech, a short reply can still be lost, because the two parts date
-   it a little differently. In 1,182 synthetic overlaps made for this case, 34 s were lost in total, at most 2.4 s in one,
-   and nothing was doubled. The log gives the split seconds. None of the 22 saved joins split a turn.
+   that holds its midpoint. When every cut splits speech, the two parts can divide it at different points. A dropped
+   segment at the cut comes back if more than 1 s of it has no kept speech, so part of a turn can then appear twice.
+   Repeating is better than losing words without a trace. A reply of a second or two can still be lost: in 1,182
+   synthetic overlaps made for this case, 34 s in total and at most 2.4 s in one. The log gives the split seconds.
+   None of the 22 saved joins split a turn.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
 
 **Files:** a new `src/adapters/moss_join.py` (pure functions, no model, no audio), `mlx_engine.py`,
@@ -186,7 +188,7 @@ Brief for its own project, after deployment:
 
 The model-free tests detected 58 targeted faults injected in the test processes. These covered
 admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 36 faults, written by the reviewer, was caught too.
+repeat safeguards, and the optional JSON field. A second set of 43 faults, written by the reviewer, was caught too.
 The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
 timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
 

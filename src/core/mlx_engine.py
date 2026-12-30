@@ -62,6 +62,7 @@ from src.core.model_registry import (
     MOSS_MODEL_ID,
     MOSS_SPLIT_CACHE_LIMIT_BYTES,
     QWEN3_ASR_MODEL_ID,
+    MossPolicy,
     alias_for,
     is_qwen3_asr_model,
     model_revision_for,
@@ -332,7 +333,7 @@ class _MossSplitJob:
 
 
 def _transcribe_moss_split(  # noqa: PLR0913
-    file_path: str, directory: Path, duration: float, rules: MossOutputRules,
+    file_path: str, directory: Path, duration: float, policy: MossPolicy,
     generate: MossGenerate, deadline: float,
 ) -> dict[str, object]:
     pcm = directory / "decoded.wav"
@@ -341,15 +342,18 @@ def _transcribe_moss_split(  # noqa: PLR0913
     except _MOSS_DECODE_ERRORS as exc:
         logger.info("MOSS recording decode failed (%s): duration=%.6f", type(exc).__name__, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an unreadable tail.") from None
-    if duration > decoded_duration + _MOSS_DECODED_END_TOLERANCE_SECONDS:
+    if duration - decoded_duration > _MOSS_DECODED_END_TOLERANCE_SECONDS + policy.output.float_slack:
         logger.info("MOSS recording decode was short: decoded_end=%.6f duration=%.6f", decoded_duration, duration)
         raise TranscriptionOutputError(f"MOSS recording (0–{duration:.3f} s) has an uncovered tail after decoding.")
-    joined = _MossSplitJob(pcm, rules, generate, deadline).transcribe(decoded_duration)
+    if decoded_duration - _MOSS_DECODED_END_TOLERANCE_SECONDS > policy.total_seconds:
+        # A header can claim less than the file holds. The limit bounds the real work and disk space.
+        validate_moss_duration(decoded_duration, policy)
+    joined = _MossSplitJob(pcm, policy.output, generate, deadline).transcribe(decoded_duration)
     return {
         "text": " ".join(segment["text"] for segment in joined.segments),
         "segments": joined.segments,
         "duration": decoded_duration,
-        "language": rules.language,
+        "language": policy.output.language,
         "unlinked_speakers": joined.unlinked_speakers,
     }
 
@@ -667,7 +671,7 @@ class MlxAudioEngine:
             directory = Path(output_dir)
             if split:
                 deadline = started + moss_timeout(policy, options.get("duration_seconds", duration))
-                payload = _transcribe_moss_split(file_path, directory, duration, policy.output, generate, deadline)
+                payload = _transcribe_moss_split(file_path, directory, duration, policy, generate, deadline)
             else:
                 result = generate(file_path, directory / "transcript", _MOSS_MAX_TOKENS)
                 log_moss_run(result, duration, _MOSS_MAX_TOKENS)

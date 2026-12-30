@@ -180,6 +180,28 @@ def test_a_sentence_that_the_parts_date_differently_is_kept_once(swapped: bool) 
     assert joined.reports[0].split_seconds > 0
 
 
+@pytest.mark.parametrize(("first_piece", "second_piece"), [(20, 20), (20, 10), (10, 20)])
+def test_speech_that_the_parts_divide_at_different_points_is_never_lost(first_piece: int, second_piece: int) -> None:
+    def turns(piece: int) -> list[MossSegment]:
+        edges = [1140, *range(1140 + piece, 1320, 20), 1320]
+        return [_segment(a, b, "S01", f"{a}") for a, b in zip(edges, edges[1:], strict=False)]
+
+    joined = join([
+        Part(0, 1320, [_segment(0, 1140, "S01"), *turns(first_piece)]),
+        Part(1140, 2460, [*turns(second_piece), _segment(1320, 2460, "S01")]),
+    ])
+    times = [sum(seg["start"] <= tick < seg["end"] for seg in joined.segments) for tick in range(2460)]
+    assert min(times) == 1
+    assert sum(count > 1 for count in times) == (0 if first_piece == second_piece else 10)
+    assert joined.segments == sorted(joined.segments, key=lambda seg: seg["start"])
+
+
+@pytest.mark.parametrize("duration", [3600.0, 5402.26, 7766.19, 17327.01])
+def test_every_overlap_is_exactly_three_minutes(duration: float) -> None:
+    parts = plan(duration)
+    assert [round(end - start, 6) for (_, end), (start, _) in zip(parts, parts[1:], strict=False)] == [180.0] * (len(parts) - 1)
+
+
 def test_without_a_pause_the_cut_splits_the_least_speech_and_may_use_the_window_edge() -> None:
     before = [_segment(0, 180, "S01")]
     after = [_segment(0, 70, "S01"), _segment(69.5, 180, "S02")]

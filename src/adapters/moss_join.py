@@ -25,6 +25,8 @@ _CUT_EDGE_SECONDS = 30.0
 # Binary rounding of summed spans must not move a value that is exactly on a limit.
 _SLACK = 1e-6
 _MIN_SEGMENT_SECONDS = 0.001
+# When a cut splits speech, this much of a dropped segment may stay without any kept speech.
+_MAX_LOST_SECONDS = 1.0
 
 type Span = tuple[float, float]
 type Speech = dict[str, list[Span]]
@@ -70,10 +72,8 @@ def plan(duration: float, *, at_least_two: bool = False) -> list[Span]:
         return [(0.0, duration)]
     count = max(2, math.ceil((duration - OVERLAP_SECONDS) / (PART_SECONDS - OVERLAP_SECONDS)))
     step = (duration - OVERLAP_SECONDS) / count
-    return [
-        (round(i * step, 2), duration if i == count - 1 else round(i * step + step + OVERLAP_SECONDS, 2))
-        for i in range(count)
-    ]
+    starts = [round(i * step, 2) for i in range(count)]
+    return [*zip(starts, [round(start + OVERLAP_SECONDS, 2) for start in starts[1:]] + [duration], strict=True)]
 
 
 def globalize(segments: list[MossSegment], offset: float) -> list[MossSegment]:
@@ -202,6 +202,25 @@ def _middle(segment: MossSegment) -> float:
     return (segment["start"] + segment["end"]) / 2
 
 
+def _restore_lost(before: list[MossSegment], after: list[MossSegment], report: JoinReport) -> list[MossSegment]:
+    """Return dropped segments whose speech no kept segment covers.
+
+    The parts can divide one stretch of speech at different points. The midpoint rule may then drop
+    a stretch from both. Repeating part of a turn is better than losing words without a trace.
+    """
+    kept = [seg for seg in before if _middle(seg) < report.cut] + [seg for seg in after if _middle(seg) >= report.cut]
+    dropped = [seg for seg in before if _middle(seg) >= report.cut] + [seg for seg in after if _middle(seg) < report.cut]
+    restored: list[MossSegment] = []
+    for segment in sorted(dropped, key=lambda seg: seg["start"]):
+        if not segment["start"] < report.cut < segment["end"]:
+            continue
+        spans = _union([(seg["start"], seg["end"]) for seg in [*kept, *restored]])
+        own = (segment["start"], segment["end"])
+        if own[1] - own[0] - _shared([own], spans) > _MAX_LOST_SECONDS:
+            restored.append(segment)
+    return restored
+
+
 def _remap(segments: list[MossSegment], names: dict[str, str]) -> list[MossSegment]:
     remapped: list[MossSegment] = []
     for segment in segments:
@@ -262,6 +281,9 @@ def join(parts: list[Part]) -> Joined:
         segment for index, part in enumerate(mapped) for segment in part
         if bounds[index] <= _middle(segment) < bounds[index + 1]
     ]
+    for report, before, after in zip(reports, mapped, mapped[1:], strict=False):
+        if report.split_seconds > 0:
+            segments += _restore_lost(before, after, report)
     segments.sort(key=lambda segment: segment["start"])
     unlinked = list(dict.fromkeys(
         segment["speaker"] for segment in segments if segment["speaker"] in new_labels

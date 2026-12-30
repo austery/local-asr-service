@@ -2,6 +2,7 @@
 
 import math
 import subprocess
+import traceback
 import wave
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
@@ -14,7 +15,7 @@ import pytest
 from src.adapters import audio_chunking
 from src.adapters.audio_chunking import DecodedAudioTail, cut_pcm_wav, decode_audio_pcm
 from src.core import mlx_engine, model_registry
-from src.core.base_engine import TranscriptionOutputError
+from src.core.base_engine import TranscriptionDurationError, TranscriptionOutputError
 from src.core.mlx_engine import MlxAudioEngine
 from src.core.model_registry import MOSS_MODEL_ID, moss_policy
 from tests.unit.test_moss_mandarin import FakeMlx, _result
@@ -147,6 +148,63 @@ def test_decode_failure_returns_uncovered_tail_before_inference(split: SplitRunt
     assert _PRIVATE not in str(exc.value)
     split.decode.assert_called_once()
     split.generate.assert_not_called()
+
+
+def test_a_decode_exactly_two_seconds_short_survives_binary_rounding(split: SplitRuntime) -> None:
+    split.duration = 4096.006
+    split.shortfall = 4096.006 - 4094.006
+    assert split.transcribe()["duration"] == pytest.approx(4094.006)
+
+
+@pytest.mark.parametrize(("extra", "accepted"), [(2.0, True), (2.001, False)])
+def test_decoded_audio_cannot_pass_the_total_limit(split: SplitRuntime, extra: float, accepted: bool) -> None:
+    split.duration, split.shortfall = 17999.0, -(1.0 + extra)
+    if accepted:
+        assert split.transcribe()["duration"] == 18000.0 + extra
+    else:
+        with pytest.raises(TranscriptionDurationError, match="18000 seconds"):
+            split.transcribe()
+        split.generate.assert_not_called()
+
+
+def test_a_tail_that_confirmation_rejects_gets_the_moved_retry(
+    split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, _, last = _marked_runs()
+    split.runs = iter([
+        first, _turns(1140, (1140, 2420, "S03")), _result((0.0, 200.0, "S03", "confirm")),
+        _turns(1123, (1123, 1230, "S01"), (1230, 2460, "S02")), last,
+    ])
+    monkeypatch.setattr(mlx_engine, "read_pcm_tail", MagicMock(return_value=DecodedAudioTail(220.0, 220.0)))
+    assert split.transcribe()["duration"] == 3600.0
+    assert split.bounds == [*_PARTS[:2], (1123, 2460), _PARTS[-1]]
+
+
+def test_two_marked_parts_are_both_repeated_and_kept(split: SplitRuntime) -> None:
+    split.duration = 5460.0
+    parts = mlx_engine.plan(5460.0)
+    assert len(parts) == 4
+    (_, e0), (s1, e1), (s2, e2), (s3, e3) = parts
+    a, b = s1 + 90, s3 + 90
+    split.runs = iter([
+        _turns(0, (0, a, "S01"), (a, e0, "S02")),
+        _turns(s1, (s1, e1, "S01")),
+        _turns(s2, (s2, b, "S01"), (b, e2, "S02")),
+        _turns(s3, (s3, e3, "S01")),
+        _turns(s1 - 17, (s1 - 17, a, "S01"), (a, e1, "S02"), text="second repeated"),
+        _turns(s3 - 17, (s3 - 17, b, "S01"), (b, e3, "S02"), text="fourth repeated"),
+    ])
+    result = split.transcribe()
+    assert split.bounds[4:] == [(s1 - 17, e1), (s3 - 17, e3)]
+    assert "second repeated" in result["text"] and "fourth repeated" in result["text"]
+
+
+def test_an_inference_error_hides_the_upstream_message_from_the_worker_log(split: SplitRuntime) -> None:
+    """The worker logs the whole exception chain, and an upstream message can hold transcript text."""
+    split.runs = iter([_marked_runs()[0], RuntimeError(_PRIVATE)])
+    with pytest.raises(RuntimeError) as error:
+        split.transcribe()
+    assert _PRIVATE not in "".join(traceback.format_exception(error.value))
 
 
 @pytest.mark.parametrize("index", [0, 1])
