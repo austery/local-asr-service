@@ -32,6 +32,7 @@ conftest.py @austery
 /src/services/transcription.py @austery
 /src/core/funasr_engine.py @austery
 /src/core/mlx_engine.py @austery
+/src/adapters/moss_join.py @austery
 /src/adapters/moss_output.py @austery
 /src/adapters/cohere_output.py @austery
 /src/adapters/text.py @austery

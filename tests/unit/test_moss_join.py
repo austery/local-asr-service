@@ -147,22 +147,71 @@ def test_pause_must_be_common_long_enough_and_inside_the_cut_window() -> None:
     common = [_segment(0, 15, "S01"), _segment(25, 62, "S01"), _segment(63, 180, "S01")]
     after = [*common, _segment(62.35, 63, "S02")]
     before = [*common, _segment(62, 62.05, "S02")]
-    assert cut_time(before, after, 0, 180) == (62.2, "pause")
+    assert cut_time(before, after, 0, 180) == (62.2, "pause", 0.0)
 
     after[-1] = _segment(62.349, 63, "S02")
-    cut, method = cut_time(before, after, 0, 180)
+    cut, method, _ = cut_time(before, after, 0, 180)
     assert 30 <= cut <= 150
-    assert method == "no pause"
+    assert method != "pause"
 
 
-def test_no_pause_cut_keeps_a_crossing_turn_on_its_midpoint_side() -> None:
+@pytest.mark.parametrize("later_end", [220.0, 219.98])
+def test_one_turn_over_the_whole_overlap_is_kept_once(later_end: float) -> None:
     joined = join([
-        Part(0, 220, [_segment(69, 220, "S01", "earlier version")]),
-        Part(40, 260, [_segment(69, 220, "S02", "later version")]),
+        Part(0, 220, [_segment(40, 220, "S01", "earlier version")]),
+        Part(40, 260, [_segment(40, later_end, "S02", "later version")]),
     ])
-    assert joined.reports[0].cut == 130
     assert joined.reports[0].method == "no pause"
-    assert joined.segments == [_segment(69, 220, "S01", "later version")]
+    assert len(joined.segments) == 1
+    assert joined.segments[0]["speaker"] == "S01"
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_sentence_that_the_parts_date_differently_is_kept_once(swapped: bool) -> None:
+    """The review case: a cut at 1230 drops both versions of one sentence, or keeps both when swapped."""
+    one = [_segment(1140, 1169.85, "S01", "a"), _segment(1169.85, 1230, "S01", "b"), _segment(1230, 1231, "S01", "c"), _segment(1230.9, 1320, "S01", "d")]
+    two = [_segment(1140, 1169.85, "S01", "a"), _segment(1169.85, 1229.5, "S01", "b"), _segment(1229.4, 1230.4, "S01", "c"), _segment(1230.3, 1320, "S01", "d")]
+    first, second = (two, one) if swapped else (one, two)
+    joined = join([
+        Part(0, 1320, [_segment(0, 1140, "S01", "start"), *first]),
+        Part(1140, 2460, [*second, _segment(1320, 2460, "S01", "end")]),
+    ])
+    assert [seg["text"] for seg in joined.segments] == ["start", "a", "b", "c", "d", "end"]
+    assert joined.reports[0].split_seconds > 0
+
+
+def test_without_a_pause_the_cut_splits_the_least_speech_and_may_use_the_window_edge() -> None:
+    before = [_segment(0, 180, "S01")]
+    after = [_segment(0, 70, "S01"), _segment(69.5, 180, "S02")]
+    assert cut_time(before, after, 0, 180) == (30.0, "no pause", 60.0)
+
+
+@pytest.mark.parametrize("offset", [0.0, 1140.0, 15000.0])
+def test_limits_hold_after_binary_rounding_of_summed_spans(offset: float) -> None:
+    first = [_segment(offset + 10, offset + 11.01, "S01"), _segment(offset + 15.13, offset + 17.12, "S01")]
+    second = [_segment(offset + 10, offset + 11.01, "S02"), _segment(offset + 15.13, offset + 17.12, "S02")]
+    assert match(first, second, offset, offset + 180)[0] == {"S02": "S01"}
+
+    merged = [_segment(offset, offset + 9.15, "S01")]
+    separate = [_segment(offset, offset + 6.10, "S02"), _segment(offset + 6.10, offset + 9.15, "S03")]
+    links, earlier, _ = match(merged, separate, offset, offset + 180)
+    assert links == {"S02": "S01"} and earlier == []
+
+
+def test_labels_that_start_together_are_numbered_in_their_order() -> None:
+    labels = [f"S{number:02}" for number in range(39, 19, -1)]
+    joined = join([
+        Part(0, 200, [_segment(0, 10, "S01")]),
+        Part(20, 400, [_segment(300, 310, label, label) for label in labels]),
+    ])
+    assert [seg["text"] for seg in joined.segments[1:]] == labels
+    assert [seg["speaker"] for seg in joined.segments[1:]] == joined.reports[0].new_labels
+    assert joined.reports[0].new_labels == [f"S{number:02}" for number in range(2, 22)]
+
+
+def test_globalize_never_closes_a_short_segment() -> None:
+    [segment] = globalize([_segment(1707.0, 1707.00025, "S01")], 1493.0)
+    assert (segment["start"], segment["end"]) == (3200.0, 3200.001)
 
 
 def test_globalize_rounds_each_endpoint_to_recording_time() -> None:

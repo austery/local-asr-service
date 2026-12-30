@@ -216,8 +216,8 @@ def _join_moss_runs(runs: list[_MossPartRun]) -> Joined:
     joined = join([run.part for run in runs])
     for index, report in enumerate(joined.reports, start=1):
         logger.info(
-            "MOSS join %d cut=%.3f (%s) linked=%s unlinked=%s marks=%s/%s",
-            index, report.cut, report.method, report.links, report.new_labels,
+            "MOSS join %d cut=%.3f (%s) split_speech=%.2f s linked=%s unlinked=%s marks=%s/%s",
+            index, report.cut, report.method, report.split_seconds, report.links, report.new_labels,
             report.earlier_marks, report.later_marks,
         )
     return joined

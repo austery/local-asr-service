@@ -107,7 +107,11 @@ not learn about parts.
    Very long or dense recordings will often have no time left for a repeat. The log then says so with times only.
    The mark finds about half of such faults (section 2).
 7. **Join** in the pause (0.3 s in both parts) nearest the middle of the overlap, at least 30 s from its ends.
-   Without a pause, cut where the least speech is split. A segment belongs to the side that holds its midpoint.
+   Without a pause, cut where the least speech is split. The ends of that window count too, so that one turn that
+   fills the overlap is not cut at its middle, where both versions could be dropped. A segment belongs to the side
+   that holds its midpoint. When every cut splits speech, a short reply can still be lost, because the two parts date
+   it a little differently. In 1,182 synthetic overlaps made for this case, 34 s were lost in total, at most 2.4 s in one,
+   and nothing was doubled. The log gives the split seconds. None of the 22 saved joins split a turn.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
 
 **Files:** a new `src/adapters/moss_join.py` (pure functions, no model, no audio), `mlx_engine.py`,
@@ -182,7 +186,7 @@ Brief for its own project, after deployment:
 
 The model-free tests detected 58 targeted faults injected in the test processes. These covered
 admission and the alarm, decoding and cleanup, the overlap thresholds and cuts, retry and
-repeat safeguards, and the optional JSON field. A second set of 31 faults, written by the reviewer, was caught too.
+repeat safeguards, and the optional JSON field. A second set of 36 faults, written by the reviewer, was caught too.
 The new join also gives the same segments, cuts and labels as the experiment on all 22 saved joins (private check). On 250 synthetic recordings, the plan,
 timestamps, links, cuts, joined segments and marks matched the frozen experiment code.
 

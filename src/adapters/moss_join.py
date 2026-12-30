@@ -22,6 +22,9 @@ _MIN_FRACTION = 0.5
 _MIN_PAUSE_SECONDS = 0.3
 # The experiment kept cuts 30 s from either part edge.
 _CUT_EDGE_SECONDS = 30.0
+# Binary rounding of summed spans must not move a value that is exactly on a limit.
+_SLACK = 1e-6
+_MIN_SEGMENT_SECONDS = 0.001
 
 type Span = tuple[float, float]
 type Speech = dict[str, list[Span]]
@@ -38,6 +41,7 @@ class Part(NamedTuple):
 class JoinReport:
     cut: float
     method: str
+    split_seconds: float
     links: dict[str, str]
     new_labels: list[str]
     earlier_marks: list[str]
@@ -73,15 +77,12 @@ def plan(duration: float, *, at_least_two: bool = False) -> list[Span]:
 
 
 def globalize(segments: list[MossSegment], offset: float) -> list[MossSegment]:
-    shifted = [
-        MossSegment(
-            start=round(segment["start"] + offset, 3),
-            end=round(segment["end"] + offset, 3),
-            speaker=segment["speaker"],
-            text=segment["text"],
-        )
-        for segment in segments
-    ]
+    shifted: list[MossSegment] = []
+    for segment in segments:
+        start = round(segment["start"] + offset, 3)
+        # Rounding must not close a very short segment. A subtitle cue needs a length.
+        end = max(round(segment["end"] + offset, 3), round(start + _MIN_SEGMENT_SECONDS, 3))
+        shifted.append(MossSegment(start=start, end=end, speaker=segment["speaker"], text=segment["text"]))
     return sorted(shifted, key=lambda segment: segment["start"])
 
 
@@ -128,7 +129,7 @@ def _marks(speech: Speech, other: Speech, shares: Shares) -> list[str]:
     marked: list[str] = []
     for label in speech:
         top = sorted((shares[label, rival] for rival in other), reverse=True)
-        if len(top) >= _MARK_SPEAKERS and top[1] >= _MIN_SHARED_SECONDS and top[0] < _LEAD * top[1]:
+        if len(top) >= _MARK_SPEAKERS and top[1] >= _MIN_SHARED_SECONDS - _SLACK and top[0] < _LEAD * top[1] - _SLACK:
             marked.append(label)
     return marked
 
@@ -151,7 +152,7 @@ def match(
             default=0.0,
         )
         smaller = min(_total(first[earlier]), _total(second[later]))
-        if best >= _MIN_SHARED_SECONDS and best >= _LEAD * rival and best >= _MIN_FRACTION * smaller:
+        if best + _SLACK >= max(_MIN_SHARED_SECONDS, _LEAD * rival, _MIN_FRACTION * smaller):
             links[later] = earlier
     return (
         links,
@@ -162,8 +163,8 @@ def match(
 
 def cut_time(
     before: list[MossSegment], after: list[MossSegment], lo: float, hi: float,
-) -> tuple[float, str]:
-    """Cut in the nearest common pause, or split as little speech as possible."""
+) -> tuple[float, str, float]:
+    """Cut in the nearest common pause, or split as little speech as possible. Also return the split seconds."""
     left, right, middle = lo + _CUT_EDGE_SECONDS, hi - _CUT_EDGE_SECONDS, (lo + hi) / 2
     busy = _union([
         (seg["start"], seg["end"])
@@ -172,13 +173,14 @@ def cut_time(
     pauses: list[tuple[float, float]] = []
     last = lo
     for start, end in [*busy, (hi, hi)]:
+        # No slack here: a pause that rounding hides only moves the cut to another valid place.
         if start - last >= _MIN_PAUSE_SECONDS:
             point = min(max(middle, last + _MIN_PAUSE_SECONDS / 2), start - _MIN_PAUSE_SECONDS / 2)
             if left <= point <= right:
                 pauses.append((abs(point - middle), point))
         last = max(last, end)
     if pauses:
-        return round(min(pauses)[1], 3), "pause"
+        return round(min(pauses)[1], 3), "pause", 0.0
 
     near = [seg for seg in before + after if seg["end"] > left and seg["start"] < right]
 
@@ -190,8 +192,14 @@ def cut_time(
         return round(cost, 2), abs(point - middle)
 
     candidates = {point for seg in near for point in (seg["start"], seg["end"]) if left <= point <= right}
-    cut = min(sorted(candidates | {middle}), key=rank)
-    return round(cut, 3), "no pause"
+    # The window edges matter when one turn fills the overlap. A cut at its middle could drop both
+    # versions, because the two parts date the turn a little differently.
+    cut = min(sorted(candidates | {left, middle, right}), key=rank)
+    return round(cut, 3), "no pause", rank(cut)[0]
+
+
+def _middle(segment: MossSegment) -> float:
+    return (segment["start"] + segment["end"]) / 2
 
 
 def _remap(segments: list[MossSegment], names: dict[str, str]) -> list[MossSegment]:
@@ -224,16 +232,17 @@ def _first_names(segments: list[MossSegment]) -> tuple[dict[str, str], int]:
 def join(parts: list[Part]) -> Joined:
     """Link adjacent parts and keep segments on the side that holds their midpoint."""
     first_names, highest = _first_names(parts[0].segments)
-    mapped = [_remap(parts[0].segments, first_names)]
+    before = _remap(parts[0].segments, first_names)
+    mapped = [before]
     reports: list[JoinReport] = []
     new_labels: set[str] = set()
     for earlier, later in zip(parts, parts[1:], strict=False):
-        before, after = mapped[-1], later.segments
+        after = later.segments
         links, earlier_marks, later_marks = match(before, after, later.start, earlier.end)
         names = dict(links)
         new: list[str] = []
         labels = sorted(
-            {segment["speaker"] for segment in after},
+            dict.fromkeys(segment["speaker"] for segment in after),
             key=lambda label: min(segment["start"] for segment in after if segment["speaker"] == label),
         )
         for label in labels:
@@ -241,15 +250,17 @@ def join(parts: list[Part]) -> Joined:
                 highest += 1
                 names[label] = f"S{highest:02}"
                 new.append(names[label])
-        mapped.append(_remap(after, names))
+        after = _remap(after, names)
         new_labels.update(new)
-        cut, method = cut_time(before, after, later.start, earlier.end)
-        reports.append(JoinReport(cut, method, links, new, earlier_marks, later_marks))
+        mapped.append(after)
+        cut, method, split_seconds = cut_time(before, after, later.start, earlier.end)
+        reports.append(JoinReport(cut, method, split_seconds, links, new, earlier_marks, later_marks))
+        before = after
 
     bounds = [-1.0, *(report.cut for report in reports), math.inf]
     segments = [
         segment for index, part in enumerate(mapped) for segment in part
-        if bounds[index] <= (segment["start"] + segment["end"]) / 2 < bounds[index + 1]
+        if bounds[index] <= _middle(segment) < bounds[index + 1]
     ]
     segments.sort(key=lambda segment: segment["start"])
     unlinked = list(dict.fromkeys(

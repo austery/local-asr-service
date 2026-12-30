@@ -487,7 +487,7 @@ def test_moss_api_preserves_speakers_and_rejects_passthrough_while_loaded(model:
     (1_200_000, 200), (3_100_000, 200), (3_100_001, 200), (18_000_000, 200), (18_000_001, 422),
 ])
 def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: int) -> None:
-    """Carry the probed duration from the upload to the worker alarm."""
+    """From the upload through the real probe and job to the value the worker arms."""
     harness = WorkerHarness()
     alarms: list[object] = []
 
@@ -506,17 +506,11 @@ def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: 
 
     harness.configure = configure
     service = harness.service()
-    probe_result = SimpleNamespace(stdout=str(duration_ms / 1000))
-    with (
-        patch("src.adapters.media_probe._run_media_tool", return_value=probe_result) as probe,
-        patch("src.main.TranscriptionService", return_value=service),
-        TestClient(app) as client,
-    ):
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post(
-            "/v1/audio/transcriptions", files={"file": _moss_audio(1_000)},
+            "/v1/audio/transcriptions", files={"file": _moss_audio(duration_ms)},
             data={"model": "moss-transcribe-diarize", "language": "zh", "response_format": "verbose_json"},
         )
-    probe.assert_called_once()
     assert response.status_code == status
     if status == 422:
         assert "18000 seconds" in response.json()["detail"]

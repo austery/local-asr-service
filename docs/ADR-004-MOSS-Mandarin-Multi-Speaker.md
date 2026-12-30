@@ -1,7 +1,7 @@
 ---
 specId: ADR-004
 title: MOSS Serves Mandarin with Several Speakers
-status: Accepted (owner approved the decision on 2026-12-28)
+status: Accepted (owner approved the decision on 2026-12-28). Rejection of split recordings and the English limit superseded by ADR-006
 creationDate: 2026-12-28
 lastUpdateDate: 2026-12-28
 deciders:
