@@ -112,7 +112,7 @@ or measure HTTP time on your own Mac using the generated demo.
 - Keep the unauthenticated service on loopback. Connect directly to
   `127.0.0.1` and select a local model to keep audio on the Mac. The curl
   examples bypass proxies for this address. Review [security and logging](SECURITY.md)
-  before using sensitive recordings.
+  and the [privacy rules](docs/ADR-007-Audio-And-Transcript-Privacy.md) before using sensitive recordings.
 - The gateway runs one Uvicorn worker and one local inference subprocess at
   a time. It reuses upstream models and handles admission, process lifetime
   and response formatting. See [architecture](docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md).

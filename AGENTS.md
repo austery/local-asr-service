@@ -19,6 +19,8 @@ for the product boundary.
   review may merge without an owner decision. See the
   [local override](docs/agents/impact-radius.md#local-override-tested-trunk-changes)
   for the exclusions. The owner approved it on 2026-11-29.
+- Follow the [privacy rules](docs/ADR-007-Audio-And-Transcript-Privacy.md). Read only the
+  doubtful passage of a private transcript, and never send private audio to a cloud service.
 - Use `uv` for Python dependencies. The project supports Python 3.12 only.
   Keep [.python-version](.python-version), [package metadata, Ruff and Mypy](pyproject.toml)
   aligned. CI reads the pin. Use typed interfaces. Do not introduce `Any`.
