@@ -1,9 +1,9 @@
 ---
 specId: ADR-003
 title: Closed-Source Cloud Diarization as Experimental Baseline
-status: 🟡 Proposed
+status: Withdrawn
 creationDate: 2026-11-11
-lastUpdateDate: 2026-11-13
+lastUpdateDate: 2026-12-30
 deciders:
   - User (AI-Assisted)
 relatedSpecs:
@@ -17,8 +17,11 @@ tags:
 # ADR-003: Closed-Source Cloud Diarization as Experimental Baseline
 
 **Date**: 2026-11-11
-**Status**: 🟡 Proposed (owner approval pending)
+**Status**: Withdrawn (owner approval pending)
 **Deciders**: User (AI-Assisted)
+
+Withdrawn because a paid cloud API need not pass through a local gateway.
+Call the provider directly.
 
 This decision extends the boundary in
 [ADR-002](ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md). The text

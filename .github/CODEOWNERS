@@ -34,8 +34,6 @@ conftest.py @austery
 /src/core/mlx_engine.py @austery
 /src/adapters/moss_output.py @austery
 /src/adapters/cohere_output.py @austery
-/src/adapters/deepgram_output.py @austery
-/src/services/remote_session.py @austery
 /src/adapters/text.py @austery
 /src/core/model_registry.py @austery
 /src/config.py @austery
@@ -52,7 +50,6 @@ conftest.py @austery
 /src/core/alignment_registry.py @austery
 /src/core/mlx_sortformer_diarizer.py @austery
 /src/core/mlx_qwen_forced_aligner.py @austery
-/src/adapters/deepgram_http.py @austery
 /pyproject.toml @austery
 /uv.lock @austery
 /.python-version @austery

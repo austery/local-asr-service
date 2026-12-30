@@ -89,8 +89,6 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 
 See [model limits and revisions](MODELS.md) before processing a long recording.
 `whisper-1` means passthrough. It does not load Whisper or call OpenAI.
-[Deepgram](docs/operations.md#optional-cloud-file-transcription) is a separate
-paid, external option, disabled by default pending acceptance.
 
 ## Benchmark
 

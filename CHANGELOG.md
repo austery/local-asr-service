@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Retire Deepgram. Both `deepgram-nova-3-diarize` and `nova-3` return HTTP 400
+  before submission and fail at startup. The `DEEPGRAM_*` settings were removed
+  and are ignored if still set. Use a local alias or call Deepgram directly.
+
 - Accept all 31 upstream Qwen3-ASR language codes, including `ja`, and match
   English language names case-insensitively.
 

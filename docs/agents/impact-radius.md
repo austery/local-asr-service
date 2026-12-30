@@ -47,8 +47,9 @@ source of each is in brackets.
   restoring the retired `qwen3-sortformer` pipeline [ADR-002 Decision and
   Fitness Functions; SPEC-016];
 - make an experimental alias the default model [ADR-002 Experimental
-  Reachability], or make a cloud backend such as Deepgram default-on or implicit
-  [Current core];
+  Reachability], or introduce a cloud backend, paid call, or provider secret
+  without an owner-approved ADR, or make a cloud backend default-on or implicit
+  [Current core; AGENTS.md];
 - turn the service into a dictation app: app UI, microphone capture, streaming
   voice input, or Swift-native runtime code inside the gateway
   [Current core; ADR-002 Decision];
@@ -98,8 +99,7 @@ make it structure.
   `src/core/mlx_engine.py` (`qwen3-asr` txt rendering, subtitle cues, chunk merge,
   speaker attributes; `qwen3-asr` is a stored PureSubs alias),
   `src/adapters/moss_output.py` (recording-local speaker labels, subtitle cues),
-  `src/adapters/cohere_output.py` (word cues), `src/adapters/deepgram_output.py`,
-  `src/services/remote_session.py` (`render_remote`), and `src/adapters/text.py`
+  `src/adapters/cohere_output.py` (word cues), and `src/adapters/text.py`
   (transcript joining for the shared MLX engine).
 - `src/core/model_registry.py`: aliases, model IDs, and checkpoint revisions.
   PureSubs stores alias strings in its database (`schema.prisma`, line ~49), in
@@ -183,11 +183,11 @@ as a job store or a result cache.
 ## Radius in this repository
 
 Radius answers only how far a failure spreads. `tach.toml` enforces layer
-direction. It splits out `remote_port`, `alignment_port`, and
-`diarization_port`. The engines share the `src.core` module.
+direction. It splits out `alignment_port` and `diarization_port`. The engines
+share the `src.core` module.
 
-FunASR and MLX share one resident subprocess and its serial queue. Deepgram uses
-a remote session. `WorkerSession.enqueue` sends the job and returns an
+FunASR and MLX share one resident subprocess and its serial queue.
+`WorkerSession.enqueue` sends the job and returns an
 `asyncio.Future`. `TranscriptionService` awaits it after releasing
 `_spawn_lock`, with no general resident-job deadline. A stuck or
 memory-exhausting job can affect other aliases that share the worker, including
@@ -210,14 +210,15 @@ proposed duration-aware integration.
 The Apple Speech HTTP entry is retired. The standalone Swift CLI and
 experiment records remain. See the [historical Apple Speech containment draft](controlled-branch-apple-speech.md).
 
-The gateway rejects `sensevoice-small` and `iic/SenseVoiceSmall` before
-submission and when selected at startup. PureSubs can still send the stored
+The gateway rejects `sensevoice-small`, `iic/SenseVoiceSmall`,
+`deepgram-nova-3-diarize`, and `nova-3` before submission and at startup.
+PureSubs can still send the stored
 `sensevoice-small` alias from a job or channel setting. Select `qwen3-asr` or
 `paraformer` for those requests. The gateway does not rewrite stored aliases.
 
 | Radius | In this repository |
 | --- | --- |
-| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Only resident jobs go through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Deepgram remote session:** `src/services/remote_session.py`. `TranscriptionService` builds a `RemoteSession` by default and calls its `start()` on startup and `close()` on shutdown. `GET /v1/models` calls `deepgram_unavailable_reason()` and `deepgram_configured()` for every caller. `deepgram_unavailable_reason()` checks the opt-in and API key before a paid upload. The rest of that path: `src/adapters/deepgram_http.py` (API key in the `Authorization` header, the paid upload), `src/adapters/deepgram_output.py`, and `src/core/remote_port.py`, whose `RemoteTranscriptionError` `routes.py` imports at startup and catches in the transcription handler. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`, `DEEPGRAM_ENABLED`). **The FunASR engine** `src/core/funasr_engine.py`: the production default. |
+| **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Jobs run through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`). **The FunASR engine** `src/core/funasr_engine.py`: the production default. |
 | **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR and MOSS jobs both run on the shared resident worker. Qwen3-ASR has no per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike. When it fires, the worker exits and only jobs already queued on the MOSS worker fail with 503. The shared MLX engine imports `src/adapters/moss_output.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` joins transcript text on that worker and is a Structure path |
@@ -251,9 +252,9 @@ Other paths still marked **Unknown**:
 
 ## One-way effects in this repository
 
-- **Paid provider calls.** A request routed to Deepgram (`DEEPGRAM_ENABLED=true`
-  with a key) spends money and sends audio to a third party. Its live acceptance
-  is open (Issue #62).
+- **Paid provider calls.** A paid request spends money and may send audio to a
+  third party. Stop for owner approval before adding a cloud backend, making
+  a paid call, or handling any provider secret.
 - **Contract, text-format or alias changes after data exists.** PureSubs stores
   alias strings and formatted transcripts. A removed alias, renamed field or
   changed speaker label cannot be undone for rows already written. A code
@@ -298,8 +299,7 @@ Other paths still marked **Unknown**:
 - **Policy and acceptance text.** `AGENTS.md` (and its `CLAUDE.md` symlink),
   this file and anything under `docs/agents/`, ADRs (`docs/ADR-*.md`), accepted
   specs (`docs/SPEC-*.md`), and the plans that `AGENTS.md` or `MODELS.md` treat
-  as contracts or acceptance criteria, including
-  `docs/plans/2026-10-29-cloud-diarized-transcription.md`.
+  as contracts or acceptance criteria.
 - **Acceptance and roadmap records.** `docs/2026-*-upgrade.md` (cited by
   `CHANGELOG.md` as upgrade evidence; `docs/2026-11-01-funasr-1419-upgrade.md`
   records the owner's acceptance basis),
@@ -309,14 +309,14 @@ Other paths still marked **Unknown**:
   runs through `tests/unit/test_pipeline_registry.py` to prove the retired
   `qwen3-sortformer` pipeline stays retired (SPEC-016).
 - **Plans cited as design, scope or decision records.**
+  `docs/plans/2026-10-29-cloud-diarized-transcription.md` (retired, cited by ADR-002),
   `docs/_archive/2026-03-08-subprocess-model-isolation-design.md` and
   `docs/_archive/2026-03-08-subprocess-model-isolation.md` (cited by SPEC-009),
   `docs/plans/2026-10-23-nemotron-diarization-poc.md` and
   `docs/plans/2026-10-26-nemotron-diarization-results.md` (cited by
   `benchmarks/DIARIZATION_POC.md` as approved scope and measured decision).
-- **Paid-call gate and secrets.** `deepgram_unavailable_reason()` and
-  `deepgram_configured()` in `src/services/remote_session.py`, `DEEPGRAM_*`
-  settings in `src/config.py`, and key handling in `src/adapters/deepgram_http.py`.
+- **Paid-call gate and secrets.** Stop for owner approval before introducing or
+  changing any cloud backend, paid call, opt-in gate, or provider secret handling.
 - **FunASR monkey patches.** A new replacement of SEACO's upstream CIF
   timestamp function or `distribute_spk` can change transcript timing or
   speaker attribution while model-free checks pass.
@@ -385,7 +385,7 @@ output needs the real-run evidence in the table.
 
 The owner approved this override on 2026-11-29. It narrows the last row of the
 table for this repository only. The service runs on the owner's machine, makes
-no paid call by default, and a Two-way code change is fixed by a revert. When
+no paid calls, and a Two-way code change is fixed by a revert. When
 tests can prove the change, a wide Radius alone does not need the owner.
 
 A Trunk change may merge without the owner's decision when all of these hold:
@@ -396,8 +396,9 @@ A Trunk change may merge without the owner's decision when all of these hold:
 2. **Structure untouched and not excluded.** No Structure path changes, no
    "Always stop" item applies, and the change is not one of these:
    the PureSubs contract (stored aliases, transcript text formats, response and
-   health keys); model IDs, revisions and weights; the Deepgram paid-call gate
-   and secrets; verifiers, CI and policy text; inference runtime upgrades.
+   health keys); model IDs, revisions and weights; any cloud backend, paid
+   call, opt-in gate, or provider secret handling; verifiers, CI and policy
+   text; inference runtime upgrades.
 3. **Proven by model-free tests.** Tests in the CI lanes of the
    [test inventory](test-inventory.md) cover the changed behavior. The PR
    records a fault injection: with the change's key guard or logic removed,

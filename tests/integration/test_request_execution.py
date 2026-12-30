@@ -279,6 +279,8 @@ async def test_retired_models_cannot_interrupt_in_flight_paraformer() -> None:
         "apple-speech:speechTranscriber",
         "sensevoice-small",
         "iic/SenseVoiceSmall",
+        "deepgram-nova-3-diarize",
+        "nova-3",
     )
     harness = WorkerHarness()
 

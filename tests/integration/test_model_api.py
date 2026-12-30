@@ -121,11 +121,13 @@ def test_openapi_transcription_docs_should_use_current_model_aliases() -> None:
     assert "qwen3-asr-mini" not in model_description
     assert "'qwen3-asr'" in model_description
     assert "'moss-transcribe-diarize'" in model_description
-    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small"):
+    for retired in (
+        "apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small",
+        "deepgram-nova-3-diarize", "nova-3",
+    ):
         assert retired not in description
         assert retired not in model_description
     language_description = schema["components"]["schemas"][body_schema_name]["properties"]["language"]["description"]
-    assert "Deepgram requires explicit 'en' or 'zh'" in language_description
     assert "MOSS requires explicit 'en'" in language_description
     assert "GET /v1/models" in description
     assert "GET /v1/models" in model_description
@@ -154,7 +156,10 @@ def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None
 
     assert response.status_code == 200
     models = {item["alias"]: item for item in response.json()["models"]}
-    for retired in ("apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small"):
+    for retired in (
+        "apple-speech", "qwen3-sortformer", "apple-dictation", "sensevoice-small",
+        "deepgram-nova-3-diarize", "nova-3",
+    ):
         assert retired not in models
     assert all(model["capabilities"]["emotion_tags"] is False for model in models.values())
     assert models["qwen3-asr"]["requestable"] is True
@@ -162,6 +167,21 @@ def test_models_endpoint_should_omit_retired_aliases(client: TestClient) -> None
     assert moss["requestable"] is True
     assert moss["capabilities"]["diarization"] is True
     assert moss["capabilities"]["language_detect"] is False
+    assert all(model["model_id"] != "nova-3" for model in models.values())
+
+
+def test_models_endpoint_preserves_local_availability_fields(client: TestClient) -> None:
+    response = client.get("/v1/models")
+
+    assert response.status_code == 200
+    models = response.json()["models"]
+    assert models
+    for model in models:
+        assert model["requestable"] is True
+        assert model["execution_location"] == "local"
+        assert model["provider"] is None
+        assert model["configured"] is True
+        assert model["unavailable_reason"] is None
 
 
 # MA-2
@@ -231,6 +251,8 @@ def test_should_reject_retired_qwen3_sortformer_before_queuing() -> None:
     ("MODEL_ID", "apple-speech:speechTranscriber"),
     ("MODEL_ID", "sensevoice-small"),
     ("MODEL_ID", "iic/SenseVoiceSmall"),
+    ("MODEL_ID", "deepgram-nova-3-diarize"),
+    ("MODEL_ID", "nova-3"),
     ("FUNASR_MODEL_ID", "sensevoice-small"),
     ("FUNASR_MODEL_ID", "iic/SenseVoiceSmall"),
 ])
@@ -645,7 +667,7 @@ def test_transcription_errors_have_bounded_http_responses(
 
 
 _FORMAT_MODELS = [
-    "paraformer", "qwen3-asr", "cohere-transcribe-2b", "moss-transcribe-diarize", "deepgram-nova-3-diarize",
+    "paraformer", "qwen3-asr", "cohere-transcribe-2b", "moss-transcribe-diarize",
 ]
 _ACCEPTED_FORMATS = "json, verbose_json, text, txt, srt, vtt"
 

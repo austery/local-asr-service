@@ -1,6 +1,7 @@
 """Submission behavior through the real session and a deterministic transport."""
 
 import asyncio
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from src.core.base_engine import ErrorKind
 from src.core.model_registry import lookup
 from src.services.transcription import QueueFullError
 from src.services.worker_session import WorkerRemoteError
-from tests.helpers.worker_transport import WorkerHarness
+from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 
 def upload() -> UploadFile:
@@ -109,6 +110,32 @@ async def test_pending_submission_rejects_overflow_before_first_result(internal:
         await service.stop_worker()
 
 
+async def test_waiting_for_worker_startup_counts_toward_capacity() -> None:
+    harness = WorkerHarness()
+    harness.configure = lambda t: setattr(t, "ready", False)
+    service = harness.service(capacity=1)
+    first = asyncio.create_task(service.submit(upload(), {}, "first"))
+    try:
+        transport = await harness.next_transport()
+        assert transport.jobs.empty()
+        assert not first.done()
+        assert service.queue_size == 1
+        with pytest.raises(QueueFullError, match="Queue is full"):
+            await asyncio.wait_for(service.submit(upload(), {}, "overflow"), 1)
+
+        transport.messages.put(("READY", None))
+        job = await transport.next_job()
+        transport.messages.put(("RESULT", job.uid, "first result"))
+        assert (await asyncio.wait_for(first, 1)).payload == "first result"
+    finally:
+        first.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await first
+        finally:
+            await service.stop_worker()
+
+
 async def test_cancel_while_waiting_for_startup_cleans_unregistered_upload(tmp_path: Path) -> None:
     harness = WorkerHarness()
     service = harness.service()
@@ -166,6 +193,23 @@ async def test_stop_serializes_with_startup_and_rejects_later_admission() -> Non
     assert transport.closed
     with pytest.raises(RuntimeError, match="stopping"):
         await service.submit(upload(), {}, "late")
+
+
+async def test_start_after_stop_accepts_requests_again() -> None:
+    harness = WorkerHarness()
+
+    def echo_request_id(transport: FakeTransport) -> None:
+        transport.on_send = lambda job: transport.messages.put(("RESULT", job.uid, job.uid))
+
+    harness.configure = echo_request_id
+    service = harness.service()
+    try:
+        assert (await asyncio.wait_for(service.submit(upload(), {}, "first"), 1)).payload == "first"
+        await service.stop_worker()
+        await service.start_worker()
+        assert (await asyncio.wait_for(service.submit(upload(), {}, "second"), 1)).payload == "second"
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.parametrize("cancel_stop", [False, True])
