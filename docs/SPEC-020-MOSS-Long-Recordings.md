@@ -88,12 +88,12 @@ with its tests, so that the repository has one matcher.
   Paraformer reads WebM and M4A through ffmpeg as 16 kHz mono, but loads an MP3 at its own rate and channels: about
   6 GiB for 5 hours of 44.1 kHz stereo. A separate small change gives Paraformer a 16 kHz mono WAV from the existing
   ffmpeg helper, before callers send long original files to it.
-- **Unknown length.** A WebM without a duration in its header gets 422 on MOSS, as today. Copying it into a new
+- **Unknown length.** A WebM without a duration in its header gets 400 on MOSS, as today. Copying it into a new
   WebM with `ffmpeg -c copy` adds the duration without a loss.
 - **File size.** 5 hours are about 275 MiB at 128 kbit/s and 687 MiB at 320 kbit/s. The code default of 200 MiB stays.
   The owner's `.env` sets 300 and should be 700 when long recordings go live, by the owner's decision. A larger
   file gets 413, and the caller reports an error.
-- **Errors** keep today's codes: 413 for size, 422 for the limit and for a rejected part, 504 for the deadline.
+- **Errors** keep today's codes: 400 for an unreadable length, 413 for size, 422 for the limit and for a rejected part, 504 for the deadline.
   The 422 text names the part's time range, never its content.
 
 ## 5. Time
