@@ -50,7 +50,7 @@ def test_permuted_labels_and_each_turn_once_over_two_cuts(gap: float) -> None:
 
 def test_silent_speaker_gets_a_fresh_label_and_only_returned_labels_are_reported() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 45, "S2"), _segment(100, 220, "S09")]),
+        Part(0, 220, [_segment(0, 45, "S2", "turn" * 100), _segment(100, 220, "S09")]),
         Part(40, 400, [
             _segment(41, 41.5, "S07"), _segment(100, 220, "S02"), _segment(240, 310, "S09"),
             _segment(320, 391, "S08"),
@@ -88,7 +88,7 @@ def test_crosstalk_alone_cannot_make_a_link() -> None:
 
 def test_unlinked_labels_follow_first_returned_appearance() -> None:
     joined = join([
-        Part(0, 220, [_segment(0, 50, "S01")]),
+        Part(0, 220, [_segment(0, 50, "S01", "turn" * 100)]),
         Part(40, 400, [
             _segment(45, 45.5, "S09"), _segment(170, 180, "S08"), _segment(190, 200, "S09"),
         ]),
@@ -312,6 +312,36 @@ def test_a_pause_does_not_end_a_missing_stretch(gap: float) -> None:
 def test_a_segment_comes_back_when_more_than_half_of_its_letters_are_missing(kept_text: str, back: list[str]) -> None:
     later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", kept_text)]
     assert _restored([_segment(1250, 1260, "S01", "Abcd efgh")], _around((1250, 1260)), later) == back
+
+
+@pytest.mark.parametrize("overlap", [0.0, 0.01, 0.5])
+def test_a_neighbour_that_says_the_same_words_does_not_hide_a_lost_answer(overlap: float) -> None:
+    """The cases from the review of the simplified code: 10 ms of overlap hid a whole answer."""
+    answer = _segment(1256, 1262, "S02", "we should wait for the lawyer and never pay in advance")
+    question = _segment(1250, 1256, "S01", "should we wait for the lawyer and pay in advance or not")
+    meanwhile = _segment(1256, 1262, "S01", "I am going downstairs")
+    later_question = _segment(1250, 1256 + overlap, "S01", question["text"])
+    later = [*_around((1250, 1262)), later_question, meanwhile]
+    assert _restored([question, answer, meanwhile], _around((1250, 1262)), later) == [answer["text"]]
+
+
+@pytest.mark.parametrize(("shift", "back"), [(1.2, []), (3.6, ["alpha bravo charlie delta"])])
+def test_the_same_words_a_little_later_are_not_missing(shift: float, back: list[str]) -> None:
+    later = [*_around(), _segment(1250 + shift, 1253 + shift - 0.01, "S02", "alpha bravo charlie delta")]
+    assert _restored([_segment(1250, 1253.5, "S02", "alpha bravo charlie delta")], _around(), later) == back
+
+
+def test_a_reply_does_not_split_the_gap_of_a_longer_sentence() -> None:
+    """4 s of a sentence are missing with a 2 s reply inside. The reply alone would leave two gaps of 1 s."""
+    sentence = _segment(1250, 1260, "S01", "please come at nine and bring your passport thank you")
+    later = [*_around((1250, 1260)), _segment(1250, 1253, "S01", "please come at nine"), _segment(1257, 1260, "S01", "thank you")]
+    back = _restored([sentence, _segment(1254, 1256, "S02", "all right")], _around((1250, 1260)), later)
+    assert back == [sentence["text"], "all right"]
+
+
+def test_digits_are_text() -> None:
+    later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "number")]
+    assert _restored([_segment(1250, 1260, "S01", "number 1234 5678")], _around((1250, 1260)), later) == ["number 1234 5678"]
 
 
 def test_punctuation_is_not_missing_text() -> None:

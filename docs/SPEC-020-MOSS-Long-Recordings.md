@@ -106,12 +106,13 @@ not learn about parts.
    **Bring back what is missing.** A dropped segment returns, whole, when one of these holds:
    - more than half of its time has no kept speech;
    - it reaches into a stretch where more than 2 s of speech is lost. Pauses do not end a stretch, kept speech does;
-   - more than half of its letters and digits are not in the text that the other part keeps at that time.
+   - more than half of its letters and digits are not in the text that the other part keeps at that time, give or take 1.5 s.
 
-   The segments with the most uncovered time come first, so that little is repeated. Measured on the 22 saved joins, 65
-   segments and 37.5 s come back, about 1.7 s per join, the longest 2.8 s. Everything else stays the same there.
+   The segment with the most uncovered seconds comes first, then the one that repeats the least. Measured on the 22 saved
+   joins, 70 segments and 37.8 s come back, about 1.7 s per join, the longest 1.7 s. Everything else stays the same there.
    **What this promises.** Speech in the overlap that the kept side lacks in time, or in most of its words, is brought back.
-   Short replies and single words can still be lost or repeated. "Do not sign" against "do sign" is not noticed, and the kept side
+   Short replies and single words can still be lost or repeated. A whole turn that lies across the cut can appear twice, when the
+   parts date it a little differently. "Do not sign" against "do sign" is not noticed, and the kept side
    wins. Words that no transcript has stay missing. The log gives the restored segments and seconds of every join.
    Times are matched in milliseconds. All 54,530 timestamps of 72 saved MOSS outputs have two decimals.
 8. **Render** with the present code. Text, SRT and WebVTT keep their format.
@@ -186,7 +187,7 @@ Brief for its own project, after deployment:
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
-A set of 70 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
+A set of 74 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
 missed voice, a third voice under the others and divided turns. It counts letters and tenths of a second on its own, not with
 the join code. The cuts, links, labels and all other segments equal the experiment on the 22 saved joins (private check).
 Those joins were also used to choose the rule, so they do not prove it. The acceptance recordings EN2009d and the Mandarin one were not.
@@ -257,4 +258,4 @@ Claude then answered the same neutral question separately and agreed on the over
 | Voice embeddings, clustering, a second model | Outside ADR-006. No published method was found that is better for this case |
 
 Two restore rules were compared on the 22 joins and on planted losses. This one recovered 120 of 132 removed segments and 20 of 22
-second voices, the other 97 and 21, the code before 105 and 0.
+second voices, the other 97 and 21, the code before 105 and 0. Its review then added the 1.5 s window: 120 and 21.

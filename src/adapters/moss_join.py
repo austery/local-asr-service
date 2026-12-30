@@ -30,6 +30,8 @@ _MIN_SEGMENT_SECONDS = 0.001
 _MAX_MISSING_SHARE = 0.5
 # Two good runs of the same audio differ by at most 1.23 s in one stretch in the 22 saved overlaps.
 _MAX_LOST_SECONDS = 2.0
+# So the two parts can date the same words this far apart.
+_TEXT_WINDOW_SECONDS = 1.5
 # Bounds the text comparison. Real segments stay far below it. Only a runaway segment can pass it.
 _MAX_TEXT_PAIRS = 50_000_000
 
@@ -220,18 +222,28 @@ def _lost_stretches(speech: list[Span], cover: list[Span]) -> list[tuple[Span, f
     return stretches
 
 
-def _letters(segments: Iterable[MossSegment]) -> str:
-    return "".join(char for segment in segments for char in segment["text"].casefold() if char.isalnum())
+def _letters(segment: MossSegment, lo: float = -math.inf, hi: float = math.inf) -> str:
+    """Return the letters and digits that a segment has from `lo` to `hi`, if it speaks evenly."""
+    letters = "".join(char for char in segment["text"].casefold() if char.isalnum())
+    start, end = segment["start"], segment["end"]
+    first = (max(lo, start) - start) / (end - start) * len(letters)
+    last = (min(hi, end) - start) / (end - start) * len(letters)
+    return letters[math.floor(first + _SLACK):math.ceil(last - _SLACK)]
 
 
 def _lacks_text(segment: MossSegment, others: list[MossSegment]) -> bool:
     """Whether most of a segment's text is not in the other part's kept text at that time.
 
-    Time alone cannot see a second voice under another, or different words.
+    Time alone cannot see a second voice under another, or different words. A neighbour counts only near
+    the segment. All of its text could hide a lost sentence that says something similar.
     """
-    text = _letters([segment])
-    near = [other for other in others if other["start"] < segment["end"] and other["end"] > segment["start"]]
-    other_text = _letters(sorted(near, key=lambda seg: seg["start"]))
+    text = _letters(segment)
+    lo, hi = segment["start"], segment["end"]
+    near = [other for other in others if other["start"] < hi and other["end"] > lo]
+    other_text = "".join(
+        _letters(other, lo - _TEXT_WINDOW_SECONDS, hi + _TEXT_WINDOW_SECONDS)
+        for other in sorted(near, key=lambda seg: seg["start"])
+    )
     if text in other_text:
         return False
     if len(text) * len(other_text) > _MAX_TEXT_PAIRS:
@@ -259,18 +271,20 @@ def _restore(parts: list[list[MossSegment]], cuts: list[float]) -> tuple[list[Mo
                 kept[index].append(segment)
     segments = [segment for part in kept for segment in part]
     speech, cover = _speech(segment for part in parts for segment in part), _speech(segments)
-    share = [_uncovered(segment, cover) / (segment["end"] - segment["start"]) for _, _, segment in dropped]
+    lost = [_uncovered(segment, cover) for _, _, segment in dropped]
+    share = [seconds / (segment["end"] - segment["start"]) for seconds, (_, _, segment) in zip(lost, dropped, strict=True)]
 
     restored: list[list[MossSegment]] = [[] for _ in cuts]
-    # Least repetition first: a long turn could cover the missing sentence and repeat far more speech.
-    for position in sorted(range(len(dropped)), key=lambda item: -share[item]):
+    # Most lost speech first, or a short reply could split the gap of a longer sentence. Then least
+    # repetition: a long turn could cover the missing sentence and repeat far more speech.
+    for position in sorted(range(len(dropped)), key=lambda item: (-lost[item], -share[item])):
         index, other, segment = dropped[position]
         uncovered = _uncovered(segment, cover)
         needed = uncovered > _MAX_MISSING_SHARE * (segment["end"] - segment["start"]) + _SLACK
         if not needed and uncovered > _SLACK:
             needed = any(
-                lost > _MAX_LOST_SECONDS + _SLACK and _shared([(segment["start"], segment["end"])], [stretch]) > _SLACK
-                for stretch, lost in _lost_stretches(speech, cover)
+                seconds > _MAX_LOST_SECONDS + _SLACK and _shared([(segment["start"], segment["end"])], [stretch]) > _SLACK
+                for stretch, seconds in _lost_stretches(speech, cover)
             )
         if needed or _lacks_text(segment, kept[other]):
             kept[index].append(segment)

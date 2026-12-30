@@ -336,8 +336,10 @@ def tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Pat
 
 
 def _is_running(pid: int) -> bool:
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout
-    return bool(state.strip()) and "Z" not in state
+    result = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    # Without output, ps says "not found" with 1 and no message. Anything else is a failed check, not an ended process.
+    assert result.stdout.strip() or (result.returncode == 1 and not result.stderr.strip()), result
+    return bool(result.stdout.strip()) and "Z" not in result.stdout
 
 
 def _wait_until_gone(pid: int) -> bool:
