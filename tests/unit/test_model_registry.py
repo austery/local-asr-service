@@ -298,21 +298,66 @@ def test_cohere_rejects_unsupported_language(language: object) -> None:
     )
 
 
-@pytest.mark.parametrize("language", [None, 5, "", "ja", "japanese", " JAPANESE ", "engliſh"])
+@pytest.mark.parametrize(("code", "name"), [
+    ("ar", "Arabic"),
+    ("cs", "Czech"),
+    ("da", "Danish"),
+    ("de", "German"),
+    ("el", "Greek"),
+    ("en", "English"),
+    ("es", "Spanish"),
+    ("fa", "Persian"),
+    ("fi", "Finnish"),
+    ("fil", "Filipino"),
+    ("fr", "French"),
+    ("hi", "Hindi"),
+    ("hu", "Hungarian"),
+    ("id", "Indonesian"),
+    ("it", "Italian"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("mk", "Macedonian"),
+    ("ms", "Malay"),
+    ("nl", "Dutch"),
+    ("pl", "Polish"),
+    ("pt", "Portuguese"),
+    ("ro", "Romanian"),
+    ("ru", "Russian"),
+    ("sv", "Swedish"),
+    ("th", "Thai"),
+    ("tl", "Filipino"),
+    ("tr", "Turkish"),
+    ("vi", "Vietnamese"),
+    ("yue", "Cantonese"),
+    ("zh", "Chinese"),
+])
+def test_qwen_accepts_supported_code_and_name(code: str, name: str) -> None:
+    assert normalize_qwen3_language(code) == name
+    assert normalize_qwen3_language(f" {code.upper()} ") == name
+    assert normalize_qwen3_language(f" {name.swapcase()} ") == name
+
+
+@pytest.mark.parametrize("language", ["auto", " AUTO "])
+def test_qwen_accepts_auto(language: str) -> None:
+    assert normalize_qwen3_language(language) is None
+
+
+@pytest.mark.parametrize("language", [
+    None, 5, "", "jp", "uk", "zh-yue", "zh-fake", "ja-JP", "en-GB", "engliſh",
+])
 def test_qwen_rejects_unsupported_language(language: object) -> None:
     with pytest.raises(TranscriptionInputError) as exc:
         normalize_qwen3_language(language)
     assert str(exc.value) == (
         f"Unsupported Qwen3-ASR language: {language}. Expected one of: "
-        "Arabic, Cantonese, Chinese, Czech, Danish, Dutch, English, Filipino, Finnish, "
-        "French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, "
-        "Macedonian, Malay, Persian, Polish, Portuguese, Romanian, Russian, Spanish, "
-        "Swedish, Thai, Turkish, Vietnamese"
+        "ar, cs, da, de, el, en, es, fa, fi, fil, fr, hi, hu, id, it, ja, ko, mk, ms, "
+        "nl, pl, pt, ro, ru, sv, th, tl, tr, vi, yue, zh, auto. "
+        "English language names are also accepted."
     )
 
 
-@pytest.mark.parametrize("language", ["Japanese", " Japanese "])
-def test_qwen_accepts_supported_name_in_original_case(language: str) -> None:
+@pytest.mark.parametrize("language", ["Japanese", " Japanese ", "japanese", " JAPANESE "])
+def test_qwen_accepts_japanese_name(language: str) -> None:
     assert normalize_qwen3_language(language) == "Japanese"
 
 

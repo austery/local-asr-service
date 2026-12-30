@@ -56,6 +56,19 @@ def _module_file(module: str) -> Path:
     return path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
 
 
+def test_qwen_language_codes_match_installed_mlx_audio() -> None:
+    from src.core.model_registry import _QWEN3_LANGUAGE_NAMES
+
+    path = _module_file("mlx_audio.stt.models.qwen3_asr.qwen3_asr")
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "_LANGUAGE_CODES" for target in node.targets
+        ):
+            assert ast.literal_eval(node.value) == _QWEN3_LANGUAGE_NAMES
+            return
+    pytest.fail(f"{path} no longer defines _LANGUAGE_CODES")
+
+
 def _resolve_import(module: str, node: ast.ImportFrom) -> str:
     if node.level == 0:
         return node.module or ""

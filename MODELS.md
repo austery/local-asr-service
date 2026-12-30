@@ -14,6 +14,20 @@
 | `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental, explicit verbatim transcription with word timestamps |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English up to 30 minutes, Mandarin up to 3,100 seconds |
 
+## Language values
+
+For local models that validate `language`, one shared lookup turns a spelling
+into a code. Each model has one table of the codes it accepts and what it needs
+for each. Models that validate the value reject region tags beyond `en-US` and
+`zh-CN` and their underscore spellings.
+[ADR-005](docs/ADR-005-Language-Codes.md) records the reasons.
+
+- `paraformer` ignores `language`.
+- `qwen3-asr` accepts `ar cs da de el en es fa fi fil fr hi hu id it ja ko mk ms nl pl pt ro ru sv th tl tr vi yue zh`, their English names in any letter case, or `auto` (the default).
+- `cohere-transcribe-2b` accepts `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`.
+- `moss-transcribe-diarize` requires `en` for English or `zh` for Mandarin, with the corresponding recording limit.
+- `deepgram-nova-3-diarize` accepts only the exact values `en` and `zh`.
+
 ## Checkpoint revisions
 
 The [model registry](src/core/model_registry.py) pins these Hugging Face commits:
