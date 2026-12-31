@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return HTTP 422 for `cohere-transcribe-2b` in every response format when
+  any chunk reports unaligned words or malformed alignment metadata, or a
+  gateway chunk has spoken text (letters or digits) but no timed words.
+
 - Split MOSS recordings above one pass (3,100 seconds in Mandarin, 1,800 in English) and accept up to 18,000
   seconds. Join the parts on one timeline with recording-wide speaker labels.
   Split JSON results include `unlinked_speakers`. See [SPEC-020](docs/SPEC-020-MOSS-Long-Recordings.md).

@@ -87,18 +87,41 @@ def _normalize_segment(segment: object, offset: float) -> CohereSegment:
     return {"start": start, "end": end, "text": _text(_field(segment, "text")), "words": words}
 
 
+def _require_complete_alignment(result: object) -> None:
+    unaligned_words = _field(result, "unaligned_words")
+    if unaligned_words is None:
+        return
+    if not isinstance(unaligned_words, list):
+        raise TranscriptionOutputError("Cohere returned invalid unaligned_words metadata.")
+    if unaligned_words:
+        raise TranscriptionOutputError(
+            f"Cohere could not align {len(unaligned_words)} words with the audio. The transcript may "
+            "not match the audio and its word timing is incomplete. Try another model such as paraformer."
+        )
+
+
 def normalize_cohere_chunks(
     results: list[object], chunk_offsets: list[float], duration: float, language: str
 ) -> CohereOutput:
-    """Offset aligned timestamps into the recording and validate word order and bounds."""
+    """Validate alignment, then offset word timestamps into the recording."""
     segments: list[CohereSegment] = []
     text_parts: list[str] = []
     for result, offset in zip(results, chunk_offsets, strict=True):
+        _require_complete_alignment(result)
         raw_segments = _field(result, "segments")
         chunk_segments = (
             [_normalize_segment(segment, offset) for segment in raw_segments]
             if isinstance(raw_segments, list) else []
         )
+        spoken = any(any(char.isalnum() for char in segment["text"]) for segment in chunk_segments)
+        if spoken and not any(segment["words"] for segment in chunk_segments):
+            # Upstream can lose every timed word of a chunk without listing them as unaligned.
+            # Checked per chunk: per segment would reject words assigned to a neighbouring segment
+            # and punctuation-only segments, which have no alignable characters.
+            raise TranscriptionOutputError(
+                "Cohere returned transcript text without word timestamps, so its word timing "
+                "is incomplete. Try another model such as paraformer."
+            )
         segments.extend(chunk_segments)
         segment_texts = [segment["text"] for segment in chunk_segments if segment["text"]]
         if segment_texts:
