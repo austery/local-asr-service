@@ -76,7 +76,7 @@ def _run_probe_engine(
         patch.object(model_worker, "create_engine", return_value=engine),
         patch.object(model_worker, "LOG_FILE", None),
         patch.object(model_worker, "_moss_timeout", side_effect=wait_for_queued_job),
-        patch.object(model_worker, "MOSS_INFERENCE_TIMEOUT_SECONDS", 0.05 if outcome == "alarm" else 900),
+        patch.object(model_worker.model_registry, "MOSS_INFERENCE_TIMEOUT_SECONDS", 0.05 if outcome == "alarm" else 900),
     ):
         model_worker.run_worker(jobs, results, engine_type, model_id, idle_timeout)
 

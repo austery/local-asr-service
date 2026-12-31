@@ -21,6 +21,7 @@ from src.core.base_engine import (
 )
 from src.core.model_registry import (
     COHERE_2B_MODEL_ALIAS,
+    MOSS_MODEL_ALIAS,
     ModelSpec,
     is_passthrough,
     is_registered,
@@ -104,6 +105,7 @@ class TranscriptionResponse(BaseModel):
     language: str | None = None
     model: str | None = None
     segments: list[Segment] | None = Field(None, description="详细分段信息（带说话人识别）")
+    unlinked_speakers: list[str] | None = Field(default=None, exclude_if=lambda labels: labels is None)
 
 
 class ModelInfo(BaseModel):
@@ -216,9 +218,9 @@ async def create_transcription(
       a listed alias.
     - Pass `model=paraformer` for multi-speaker content (enables diarization).
     - Pass `model=qwen3-asr` for single-speaker quality-first content.
-    - Pass `model=moss-transcribe-diarize` with `language=en` for English multi-speaker
-      recordings up to 30 minutes, or with `language=zh` for Mandarin ones up to
-      3100 seconds. Select MOSS explicitly on each request.
+    - Pass `model=moss-transcribe-diarize` with `language=en` or `language=zh`.
+      Limits depend on the language. Send the original recording. Split JSON results
+      include `unlinked_speakers`. Select MOSS explicitly on each request.
       Passthrough returns 400 while the MOSS worker is loaded and uses the startup
       model after it exits. Longer recordings return 422.
     - Pass `model=cohere-transcribe-2b` for experimental verbatim transcription with
@@ -389,6 +391,10 @@ async def create_transcription(
                 language=response_language,
                 model=response_model,
                 segments=segments,
+                unlinked_speakers=(
+                    result.get("unlinked_speakers")
+                    if effective_format == "json" and response_model == MOSS_MODEL_ALIAS else None
+                ),
             )
         else:
             return TranscriptionResponse(

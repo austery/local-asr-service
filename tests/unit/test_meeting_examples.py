@@ -153,11 +153,23 @@ async def test_saved_scores_reproduce_gateway_run(
     assert json.loads((failed / "summary.json").read_text())[name]["failed"] == "ValueError"
 
 
-async def test_long_english_recording_never_reaches_gateway(
+async def test_recording_over_the_limit_never_reaches_gateway(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(meetings, "gateway", lambda _: pytest.fail("contacted server"))
-    with pytest.raises(ValueError, match="30 minutes"):
+    with pytest.raises(ValueError, match="18000 seconds"):
+        await meetings.measure([Meeting("ES2004b", b"wav", 18000.001, {})], 50701)
+
+
+async def test_recording_over_one_pass_reaches_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ContactedError(Exception):
+        pass
+
+    def contacted(port: int) -> None:
+        raise ContactedError(port)
+
+    monkeypatch.setattr(meetings, "gateway", contacted)
+    with pytest.raises(ContactedError):
         await meetings.measure([Meeting("ES2004b", b"wav", 2345, {})], 50701)
 
 

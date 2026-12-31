@@ -12,7 +12,6 @@ Queues using a simple IPC protocol:
 from __future__ import annotations
 
 import logging
-import math
 import queue
 import signal
 import sys
@@ -23,8 +22,8 @@ from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import LOG_FILE, LOG_LEVEL, open_log_file
-from src.core import get_error_kind
-from src.core.model_registry import MOSS_MODEL_ID, moss_policy
+from src.core import get_error_kind, model_registry
+from src.core.model_registry import MOSS_MODEL_ID, moss_policy, moss_timeout
 
 if TYPE_CHECKING:
     from src.core.alignment_port import AlignmentPort
@@ -34,7 +33,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _LOG_FORMAT = "[worker] %(asctime)s %(levelname)s %(message)s"
 _LOG_DATE_FORMAT = "%H:%M:%S"
-MOSS_INFERENCE_TIMEOUT_SECONDS = 900.0
 
 # The last two fields carry the ErrorKind value and exception message as plain strings.
 type _WorkerErrorMessage = tuple[Literal["ERROR"], str, str, str]
@@ -47,16 +45,7 @@ _WorkerMessage = (
 
 
 def _moss_timeout(params: dict[str, object]) -> float:
-    """Return the fixed alarm for English and one that grows with the audio for Mandarin."""
-    per_second = moss_policy(params.get("language")).deadline_per_audio_second
-    if per_second is None:
-        return MOSS_INFERENCE_TIMEOUT_SECONDS
-    duration = params.get("duration_seconds")
-    if isinstance(duration, bool) or not isinstance(duration, int | float) or not (
-        math.isfinite(duration) and duration > 0
-    ):
-        raise ValueError("MOSS job has no valid duration_seconds for its deadline.")
-    return max(MOSS_INFERENCE_TIMEOUT_SECONDS, duration * per_second)
+    return moss_timeout(moss_policy(params.get("language")), params.get("duration_seconds"))
 
 
 @contextmanager
@@ -65,7 +54,7 @@ def _inference_deadline(model_id: str, params: dict[str, object] | None = None) 
     if model_id != MOSS_MODEL_ID:
         yield
         return
-    timeout = MOSS_INFERENCE_TIMEOUT_SECONDS if params is None else _moss_timeout(params)
+    timeout = model_registry.MOSS_INFERENCE_TIMEOUT_SECONDS if params is None else _moss_timeout(params)
     # SIG_DFL lets the OS terminate even when a native inference call hangs.
     # This worker owns its alarm; the parent's existing liveness check handles exit.
     previous_handler = signal.signal(signal.SIGALRM, signal.SIG_DFL)

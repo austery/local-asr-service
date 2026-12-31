@@ -30,13 +30,16 @@ The owner approved this design on 2026-12-28. Merging and deploying each need th
 
 ## 2. What changes
 
+These are the one-pass rules. See [SPEC-020](SPEC-020-MOSS-Long-Recordings.md) for the
+total limits, the split path and its deadline.
+
 One policy per language replaces the fixed English values. Anything not listed is shared.
 
 | Item | `en`, unchanged | `zh`, new |
 | --- | --- | --- |
 | Accepted `language` | `en`, `en-us`, `en_us`, `eng`, `english` | `zh`, `zh-cn`, `zh_cn`, `cn`, `chinese` |
 | Prompt | Fixed English prompt | Our round 4 prompt (section 3) |
-| Duration limit | 1,800 s | 3,100 s |
+| One-pass limit | 1,800 s | 3,100 s |
 | Inference deadline | 900 s | 60 min per audio hour, at least 900 s |
 | MLX cache limit | None | 1 GiB during the job |
 | Start order | Strict | A step back of at most 0.5 s is sorted |
@@ -68,7 +71,7 @@ Radius is Trunk and Structure is touched.
   recording that also reaches the output cap would need about 11.1 GiB. That is an estimate.
   V5 later peaked at 11.84 GiB over HTTP, with the gateway process included.
   A 16 GB Mac would have little room left, and this proposal does not claim to support one.
-- **Duration limit.** 3,100 s covers the longest recording tested, V5 at 3,069 s. The longest
+- **One-pass limit.** 3,100 s covers the longest recording tested, V5 at 3,069 s. The longest
   one with a human reference is 2,240 s. A 45-minute limit would exclude V4 and V5, the
   owner's usual material.
 - **Deadline.** The present 900 s alarm would kill V5, which needed 904 s without the cache
@@ -78,7 +81,8 @@ Radius is Trunk and Structure is touched.
   discards it, so the worker cannot scale its alarm. It will return the value.
   `finish_cleanup` returns nothing, so `TranscriptionService.submit` captures the value inside the
   protected coroutine. Cancellation still waits for the probe. The service adds one key,
-  `duration_seconds`, to `WorkerJob.params`. The worker uses it for `zh` only. A missing or invalid value fails the job. For `en` the alarm stays 900 s.
+  `duration_seconds`, to `WorkerJob.params`. For `zh`, a missing or invalid value fails the job.
+  English within one pass still needs no duration for its 900 s alarm.
 - **Order tolerance.** The validator rejected 2 of 11 Mandarin runs for a start 0.04 s early.
   Other runs reached 0.14 s. The order of steps matters: first check the raw text against the
   segments in their original order. Then check each start against the latest one before it, so that
@@ -171,7 +175,8 @@ added, so the other rules of ADR-002 hold.
 **PureSubs brief**, for its own project:
 
 - Send `moss-transcribe-diarize` with `language=zh` for Mandarin with two or more speakers.
-- Send the whole file up to 3,100 s. The 29-minute split stays for English only. V5 as a
+- This one-pass design used a 3,100 s total. See [SPEC-020](SPEC-020-MOSS-Long-Recordings.md)
+  for the current PureSubs handoff. The 29-minute split stays for English. V5 as a
   64 kbit/s MP3 is about 23.4 MiB, just under the present 24 MiB split.
 - Allow the deadline plus queue time. Do not retry a 422 unchanged. Resubmit to `paraformer`
   once no other local job is in flight.
@@ -309,7 +314,7 @@ Stored transcripts keep their labels.
 Approved on 2026-12-28:
 
 1. This change and ADR-004.
-2. The `zh` duration limit of 3,100 s, as tested.
+2. The `zh` one-pass limit of 3,100 s, as tested.
 3. PureSubs resubmits a failed job to `paraformer`.
 
 Approved on 2026-12-29:

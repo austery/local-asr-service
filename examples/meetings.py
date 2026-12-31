@@ -11,6 +11,7 @@ import httpx
 from examples.corpus import CORPUS, Meeting, alimeeting, ami
 from examples.gateway import LOCAL_MODELS, choose_model, gateway, private_run, transcribe
 from examples.meeting_metrics import score
+from src.core.model_registry import MOSS_MODEL_ALIAS, moss_policy, validate_moss_duration
 
 
 def load_meetings(corpus: str, root: Path, name: str | None) -> list[Meeting]:
@@ -47,8 +48,9 @@ async def measure(
     meetings: list[Meeting], port: int, *, model: str | None = None
 ) -> dict[str, object]:
     requests = [(m, choose_model(_language(m), model)) for m in meetings]
-    if any(m.duration > 30 * 60 and alias == "moss-transcribe-diarize" for m, alias in requests):
-        raise ValueError("The HTTP MOSS limit is 30 minutes. Select --meeting ES2004a.")
+    for m, alias in requests:
+        if alias == MOSS_MODEL_ALIAS:
+            validate_moss_duration(m.duration, moss_policy(_language(m)))
     results: dict[str, object] = {}
     async with gateway(port) as client:
         output = private_run("meetings-")

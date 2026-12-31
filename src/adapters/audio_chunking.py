@@ -13,6 +13,7 @@ import logging
 import math
 import re
 import subprocess
+import threading
 import wave
 from array import array
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 _TAIL_SAMPLE_RATE = 16_000
 # About -60 dBFS in signed 16-bit PCM. Ignore low-level noise after the last audible sample.
 _AUDIBLE_SAMPLE_LEVEL = 33
+_PIPE_READ_BYTES = 1 << 20
 
 
 class DecodedAudioTail(NamedTuple):
@@ -65,6 +67,74 @@ def decode_audio_tail(
         audio_path=audio_path,
         output_path=output_path,
     )
+    return read_pcm_tail(output_path)
+
+
+def decode_audio_pcm(audio_path: str, output_path: str, duration: float, limit: float) -> float:
+    """Decode once to a 16 kHz mono WAV of at most `limit` seconds and return its duration.
+
+    ffmpeg writes to a pipe and this process writes the file. When this process ends for any reason,
+    the pipe closes and ffmpeg stops at its next write. Nobody has to find and stop it.
+    """
+    command = [
+        "ffmpeg", "-v", "error", "-xerror", "-i", audio_path,
+        "-map", "0:a:0", "-ac", "1", "-ar", str(_TAIL_SAMPLE_RATE), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+    ]
+    timeout = _ffmpeg_timeout(duration)
+    room = round(limit * _TAIL_SAMPLE_RATE) * 2
+    written = 0
+    expired = threading.Event()
+    with wave.open(output_path, "wb") as output:
+        output.setparams((1, 2, _TAIL_SAMPLE_RATE, 0, "NONE", ""))
+        with subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ) as process:
+            def stop() -> None:
+                expired.set()
+                process.kill()
+
+            timer = threading.Timer(timeout, stop)
+            timer.daemon = True
+            try:
+                timer.start()
+                assert process.stdout is not None
+                while written < room and (pcm := process.stdout.read(min(_PIPE_READ_BYTES, room - written))):
+                    output.writeframesraw(pcm)
+                    written += len(pcm)
+                if written < room:
+                    process.wait()
+            finally:
+                timer.cancel()
+                process.kill()  # Does nothing if ffmpeg has ended.
+    if expired.is_set():
+        raise AudioToolTimeoutError(f"Audio decoding timed out after {timeout:g} s for {Path(audio_path).name}")
+    if written < room and process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, "ffmpeg")
+    if not written or written % 2:
+        raise RuntimeError("Audio decoding produced no whole samples.")
+    return written / 2 / _TAIL_SAMPLE_RATE
+
+
+def cut_pcm_wav(source: str, target: str, start: float, end: float) -> float:
+    """Copy a sample range from the decoded WAV and return its actual duration."""
+    with wave.open(source, "rb") as decoded, wave.open(target, "wb") as part:
+        first = round(start * _TAIL_SAMPLE_RATE)
+        last = min(decoded.getnframes(), round(end * _TAIL_SAMPLE_RATE))
+        decoded.setpos(first)
+        part.setparams((1, 2, _TAIL_SAMPLE_RATE, last - first, "NONE", ""))
+        remaining = last - first
+        while remaining:
+            count = min(remaining, _TAIL_SAMPLE_RATE)
+            pcm = decoded.readframes(count)
+            if len(pcm) != 2 * count:
+                raise RuntimeError("Audio cut reached a truncated WAV.")
+            part.writeframesraw(pcm)
+            remaining -= count
+    return (last - first) / _TAIL_SAMPLE_RATE
+
+
+def read_pcm_tail(output_path: str) -> DecodedAudioTail:
+    """Find the last audible sample in a decoded 16 kHz mono s16le WAV."""
     with wave.open(output_path, "rb") as clip:
         frames = clip.getnframes()
         if not frames:

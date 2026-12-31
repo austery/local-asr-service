@@ -235,8 +235,8 @@ the encoding and holds everything else fixed.
 Respect the selected model's supported language and duration. Record inapplicable
 rows and why. Mandarin MOSS rows need a revision that accepts Mandarin. For an
 English-only MOSS change, V5, R8007_M8010 and R8009_M8018-excerpt do not apply. Keep
-ami-a-180 and ES2004a. At medium, also run ES2004b standalone, because it exceeds the
-30-minute English limit. That run does not test the gateway limit. Use a standalone benchmark for an approved MOSS trial
+ami-a-180 and ES2004a. At medium, also run ES2004b over HTTP. It exceeds one English pass of 30 minutes, so
+it tests the split path. A standalone run of it compares one pass only. Use a standalone benchmark for an approved MOSS trial
 outside its HTTP duration limit. Keep its results separate from HTTP results.
 If a listed recording is not on disk, skip it, name it in the report and state which
 fault was therefore not tested. Any other missing hard-case result leaves the
