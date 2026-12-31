@@ -146,8 +146,10 @@ with its tests, so that the repository has one matcher.
   returned segments, in order of appearance. The field is absent for one-pass results and other
   models. Text and subtitles do not carry it.
 - **Format.** Send the original WebM/Opus, M4A or MP3 at any sample rate, mono or stereo.
-  MOSS and Qwen decode to 16 kHz mono. For Paraformer, the gateway passes a 16 kHz mono WAV
-  through unchanged. It uses ffmpeg to convert other inputs to a temporary WAV in that format.
+  MOSS and Qwen decode to 16 kHz mono. FunASR does the same for M4A and WebM, but loads an MP3, FLAC or WAV
+  whole at its own rate and channels: 17.6 GiB for 5 hours of 44.1 kHz stereo. The gateway therefore gives
+  Paraformer a temporary 16 kHz mono WAV of these three. A file that is already small in this respect, a rare WAV
+  encoding or more than two channels stays with FunASR.
 - **Unknown length.** A WebM without a duration in its header gets 400 on MOSS, as today. Copying it into a new
   WebM with `ffmpeg -c copy` adds the duration without a loss.
 - **File size.** 5 hours are about 275 MiB at 128 kbit/s and 687 MiB at 320 kbit/s. The code default of 200 MiB stays.

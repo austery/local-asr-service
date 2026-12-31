@@ -1,10 +1,13 @@
 import gc
 import math
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import assert_never
 
+import soundfile
 import torch
 from funasr import AutoModel
 
@@ -21,11 +24,40 @@ from src.core.model_registry import capabilities_for
 # 推荐使用的 Paraformer 模型 ID (支持时间戳，必须用于说话人分离)
 # SEACO-Paraformer 是目前阿里最成熟的串联模型，中文识别 SOTA
 DEFAULT_MODEL_ID = "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+_FUNASR_SAMPLE_RATE = 16_000
 
 
 def _speaker_label(sentence: dict[str, object]) -> str:
     speaker = sentence.get("spk")
     return f"Speaker {speaker}" if speaker is not None else "Unknown"
+
+
+def _loads_at_source_rate(file_path: str) -> bool:
+    """Tell whether FunASR would load a common format whole at a higher rate or in stereo.
+
+    FunASR reads what soundfile can open and gives the rest to ffmpeg. Rare encodings, channel
+    layouts and byte orders stay with FunASR, because ffmpeg can read them differently.
+    """
+    try:
+        info = soundfile.info(file_path)
+    except (soundfile.LibsndfileError, OSError):
+        return False
+    common = info.format in ("MP3", "FLAC") or (
+        info.format in ("WAV", "WAVEX") and info.subtype.startswith("PCM_") and info.endian == "FILE"
+    )
+    return common and info.channels in (1, 2) and info.samplerate * info.channels > _FUNASR_SAMPLE_RATE
+
+
+@contextmanager
+def _funasr_input(file_path: str) -> Iterator[str]:
+    """Yield a 16 kHz mono copy when FunASR would need much memory for the file, else the file."""
+    if not _loads_at_source_rate(file_path):
+        yield file_path
+        return
+    # The service removes the upload directory even when this process is killed.
+    with TemporaryDirectory(prefix="funasr_input_", dir=Path(file_path).parent) as directory:
+        output_path = str(Path(directory) / "audio.wav")
+        yield AudioChunkingService.normalize_audio(file_path, output_path, _FUNASR_SAMPLE_RATE).normalized_path
 
 
 class FunASREngine:
@@ -136,14 +168,9 @@ class FunASREngine:
         # 从 kwargs 提取 FunASR 特定参数
         use_itn = kwargs.get("use_itn", True)
 
-        # FunASR can load the entire recording at its original rate and channel count.
-        # The service removes the upload directory even when this process is killed.
-        with TemporaryDirectory(prefix="funasr_input_", dir=Path(file_path).parent) as directory:
-            audio = AudioChunkingService.normalize_audio(
-                file_path, str(Path(directory) / "audio.wav"), sample_rate=16_000,
-            )
+        with _funasr_input(file_path) as audio_path:
             res = self.model.generate(
-                input=audio.normalized_path,
+                input=audio_path,
                 cache={},
                 use_itn=use_itn,  # 逆文本标准化 (一百 -> 100)
                 batch_size_s=60,  # 批处理大小 (60秒音频切片)
