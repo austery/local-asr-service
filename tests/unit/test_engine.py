@@ -156,7 +156,7 @@ class TestFunASREngine:
         assert source.read_bytes() == original
 
     @pytest.mark.parametrize(("returncode", "stderr", "error"), [
-        (1, "Invalid data found when processing input", TranscriptionInputError),
+        (1, "title: No space left on device", TranscriptionInputError),
         (228, "Error writing trailer: No space left on device", RuntimeError),
         (-9, "", RuntimeError),
     ])
@@ -176,6 +176,20 @@ class TestFunASREngine:
         assert not Path(convert.call_args.kwargs["output_path"]).exists()
         assert source.read_bytes() == b"bad audio"
         mock_auto_model.return_value.generate.assert_not_called()
+
+    def test_converts_wav_with_wrong_riff_length(self, mock_auto_model, mono_wav):
+        source = Path(mono_wav)
+        data = source.read_bytes()
+        junk = b"JUNK" + (45).to_bytes(4, "little") + bytes(46)
+        source.write_bytes(data[:4] + (12).to_bytes(4, "little") + data[8:12] + junk + data[12:])
+        with pytest.raises(RuntimeError), wave.open(mono_wav, "rb"):
+            pass
+        model = mock_auto_model.return_value
+        model.generate.return_value = [{"text": "speech"}]
+        engine = FunASREngine(device="cpu")
+        engine.load()
+        assert engine.transcribe_file(mono_wav)["text"] == "speech"
+        assert model.generate.call_args.kwargs["input"] != mono_wav
 
     def test_rejects_undecodable_audio(self, mock_auto_model, tmp_path):
         source = tmp_path / "input.mp3"

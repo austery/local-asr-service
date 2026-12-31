@@ -12,7 +12,6 @@ Reference: puresubs/AudioChunkingService.ts
 import errno
 import logging
 import math
-import os
 import re
 import subprocess
 import threading
@@ -322,8 +321,8 @@ class AudioChunkingService:
                             file_size_bytes=file_size,
                             duration_seconds=duration,
                         )
-            except (wave.Error, EOFError):
-                pass  # Let ffmpeg try to read the audio.
+            except (wave.Error, EOFError, RuntimeError):
+                pass  # Let ffmpeg try to read the audio. A wrong chunk length raises RuntimeError.
 
         try:
             timeout = _ffmpeg_timeout(probe_audio_duration(input_path))
@@ -357,8 +356,8 @@ class AudioChunkingService:
             )
         except subprocess.CalledProcessError as e:
             logger.warning("Audio normalization failed (exit %s): %s", e.returncode, e.stderr)
-            # A full disk is a server fault, not a fault of the recording.
-            if e.returncode < 0 or os.strerror(errno.ENOSPC) in (e.stderr or ""):
+            # ffmpeg exits with the low byte of -ENOSPC. A full disk is not a fault of the recording.
+            if e.returncode < 0 or e.returncode == 256 - errno.ENOSPC:
                 raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
             raise TranscriptionInputError("Could not decode the uploaded audio.") from e
 
