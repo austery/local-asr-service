@@ -9,8 +9,10 @@
 Reference: puresubs/AudioChunkingService.ts
 """
 
+import errno
 import logging
 import math
+import os
 import re
 import subprocess
 import threading
@@ -355,7 +357,8 @@ class AudioChunkingService:
             )
         except subprocess.CalledProcessError as e:
             logger.warning("Audio normalization failed (exit %s): %s", e.returncode, e.stderr)
-            if e.returncode < 0:
+            # A full disk is a server fault, not a fault of the recording.
+            if e.returncode < 0 or os.strerror(errno.ENOSPC) in (e.stderr or ""):
                 raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
             raise TranscriptionInputError("Could not decode the uploaded audio.") from e
 

@@ -155,14 +155,18 @@ class TestFunASREngine:
         assert not Path(model.generate.call_args.kwargs["input"]).exists()
         assert source.read_bytes() == original
 
-    @pytest.mark.parametrize(("returncode", "error"), [(1, TranscriptionInputError), (-9, RuntimeError)])
-    def test_removes_partial_conversion(self, mock_auto_model, tmp_path, returncode, error):
+    @pytest.mark.parametrize(("returncode", "stderr", "error"), [
+        (1, "Invalid data found when processing input", TranscriptionInputError),
+        (228, "Error writing trailer: No space left on device", RuntimeError),
+        (-9, "", RuntimeError),
+    ])
+    def test_removes_partial_conversion(self, mock_auto_model, tmp_path, returncode, stderr, error):
         source = tmp_path / "input.mp3"
         source.write_bytes(b"bad audio")
 
         def fail(command: list[str], *, output_path: str, **kwargs: object) -> None:
             Path(output_path).write_bytes(b"partial")
-            raise subprocess.CalledProcessError(returncode, command)
+            raise subprocess.CalledProcessError(returncode, command, stderr=stderr)
 
         engine = FunASREngine(device="cpu")
         engine.load()
