@@ -39,8 +39,9 @@ def _run_media_tool(  # noqa: PLR0913
     output = Path(output_path) if output_path is not None else None
     original = output.stat() if output is not None and output.exists() else None
     try:
+        # The output can contain a title of the recording in any encoding.
         return subprocess.run(
-            command, stdout=stdout, stderr=stderr, check=check, text=True, timeout=timeout
+            command, stdout=stdout, stderr=stderr, check=check, text=True, errors="replace", timeout=timeout
         )
     except subprocess.TimeoutExpired:
         # subprocess.run kills and reaps the child before raising.

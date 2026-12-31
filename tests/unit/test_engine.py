@@ -191,6 +191,21 @@ class TestFunASREngine:
         assert engine.transcribe_file(mono_wav)["text"] == "speech"
         assert model.generate.call_args.kwargs["input"] != mono_wav
 
+    def test_converts_audio_with_a_title_in_another_encoding(self, mock_auto_model, tmp_path):
+        source = tmp_path / "input.wav"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 44_100, 0, "NONE", ""))
+            audio.writeframes(b"\0\0" * 4410)
+        data = source.read_bytes()
+        title = "\u6807\u9898".encode("gbk")
+        info = b"INFOINAM" + len(title).to_bytes(4, "little") + title
+        data += b"LIST" + len(info).to_bytes(4, "little") + info
+        source.write_bytes(data[:4] + (len(data) - 8).to_bytes(4, "little") + data[8:])
+        mock_auto_model.return_value.generate.return_value = [{"text": "speech"}]
+        engine = FunASREngine(device="cpu")
+        engine.load()
+        assert engine.transcribe_file(str(source))["text"] == "speech"
+
     def test_rejects_undecodable_audio(self, mock_auto_model, tmp_path):
         source = tmp_path / "input.mp3"
         source.write_bytes(b"bad audio")
