@@ -16,6 +16,7 @@ from src.config import ALLOW_CUSTOM_MODELS, MAX_UPLOAD_SIZE_MB, WORKER_RETRY_AFT
 from src.core.base_engine import (
     ErrorKind,
     TranscriptionOutputError,
+    describe_exception,
     get_error_kind,
     parse_output_format,
 )
@@ -409,7 +410,7 @@ async def create_transcription(
         status, retry_after, detail = _ERROR_RESPONSES[kind]
         public_detail = str(e) if detail is None else detail
         if kind is ErrorKind.INTERNAL:
-            logger.exception("[%s] Transcription failed: %s", request_id, e)
+            logger.error("[%s] Transcription failed: %s", request_id, describe_exception(e))
             public_detail = public_detail.format(request_id=request_id)
         headers = {"Retry-After": str(WORKER_RETRY_AFTER_SECONDS)} if retry_after else None
         raise HTTPException(status_code=status, detail=public_detail, headers=headers) from None

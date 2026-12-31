@@ -22,7 +22,7 @@ from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import LOG_FILE, LOG_LEVEL, open_log_file
-from src.core import get_error_kind, model_registry
+from src.core import describe_exception, get_error_kind, model_registry
 from src.core.model_registry import MOSS_MODEL_ID, moss_policy, moss_timeout
 
 if TYPE_CHECKING:
@@ -118,16 +118,22 @@ def _release_diarizers(diarizers: dict[str, DiarizationPort]) -> None:
     for alias, diarizer in diarizers.items():
         try:
             diarizer.release()
-        except Exception:
-            logger.warning("diarizer.release() failed during worker cleanup for %s", alias, exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                "diarizer.release() failed during worker cleanup for %s: %s",
+                alias, describe_exception(exc),
+            )
 
 
 def _release_aligners(aligners: dict[str, AlignmentPort]) -> None:
     for alias, aligner in aligners.items():
         try:
             aligner.release()
-        except Exception:
-            logger.warning("aligner.release() failed during worker cleanup for %s", alias, exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                "aligner.release() failed during worker cleanup for %s: %s",
+                alias, describe_exception(exc),
+            )
 
 
 def _get_or_create_diarizer(
@@ -221,6 +227,8 @@ def _run_worker(
         engine = create_engine(engine_type, model_id)
         engine.load()
     except Exception as exc:
+        # No job has been accepted yet, so the load error can include its message.
+        logger.exception("Failed to load model")
         _put_result(result_queue, ("LOAD_ERROR", str(exc)))
         sys.exit(1)
 
@@ -238,8 +246,11 @@ def _run_worker(
                 except queue.Empty:
                     try:
                         engine.release()
-                    except Exception:
-                        logger.warning("engine.release() failed during idle timeout — proceeding with IDLE_EXIT", exc_info=True)
+                    except Exception as exc:
+                        logger.warning(
+                            "engine.release() failed during idle timeout — proceeding with IDLE_EXIT: %s",
+                            describe_exception(exc),
+                        )
                     _put_result(result_queue, ("IDLE_EXIT", None))
                     sys.exit(0)
 
@@ -247,8 +258,8 @@ def _run_worker(
                     logger.info("Received shutdown sentinel — releasing model and exiting")
                     try:
                         engine.release()
-                    except Exception:
-                        logger.warning("engine.release() failed during shutdown", exc_info=True)
+                    except Exception as exc:
+                        logger.warning("engine.release() failed during shutdown: %s", describe_exception(exc))
                     sys.exit(0)
 
                 result: object
@@ -281,7 +292,7 @@ def _run_worker(
                         raise ValueError(f"Unsupported job_kind: {job.job_kind}")
                     _put_result(result_queue, ("RESULT", job.uid, result))
                 except Exception as exc:
-                    logger.exception("%s failed for job %s", job.job_kind.title(), job.uid)
+                    logger.error("%s failed for job %s: %s", job.job_kind.title(), job.uid, describe_exception(exc))
                     _put_result(result_queue, ("ERROR", job.uid, get_error_kind(exc).value, str(exc)))
         finally:
             _release_aligners(aligners)

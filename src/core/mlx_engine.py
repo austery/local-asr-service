@@ -582,7 +582,7 @@ class MlxAudioEngine:
             return final_result
 
         except Exception as e:
-            print(f"❌ MLX transcription failed: {e}")
+            print(f"❌ MLX transcription failed: {type(e).__name__}")
             raise e
 
     def _transcribe_moss(

@@ -246,6 +246,34 @@ class TestMlxAudioEngine:
             language="English",
         )
 
+    def test_transcribe_failure_prints_only_exception_type(
+        self,
+        mock_load_model: MagicMock,
+        mock_generate_transcription: MagicMock,
+        mock_chunking_service: MagicMock,
+        tmp_path: Path,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        from src.core.mlx_engine import MlxAudioEngine
+
+        marker = "mlx-transcript-marker"
+        cause_marker = "mlx-cause-marker"
+        error = RuntimeError(marker)
+        error.__cause__ = ValueError(cause_marker)
+        mock_generate_transcription.side_effect = error
+        engine = MlxAudioEngine()
+        engine.load()
+
+        with pytest.raises(RuntimeError) as failure:
+            engine.transcribe_file(str(tmp_path / "test.wav"))
+
+        assert failure.value is error
+        stdout, stderr = capfd.readouterr()
+        output = stdout + stderr
+        assert "MLX transcription failed: RuntimeError" in output
+        assert marker not in output
+        assert cause_marker not in output
+
     def test_transcribe_rejects_unsupported_qwen_language(
         self,
         mock_load_model: MagicMock,

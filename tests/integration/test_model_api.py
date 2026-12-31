@@ -778,7 +778,14 @@ def test_transcription_errors_have_bounded_http_responses(
         request_id = response.headers["X-Request-ID"]
         assert response.json() == {"detail": f"Internal server error occurred. (Request ID: {request_id})"}
         assert message not in response.text
-        assert any(record.exc_info and request_id in record.getMessage() for record in caplog.records)
+        exception_name = WorkerRemoteError.__name__ if remote else error_type.__name__
+        matching_records = [
+            record for record in caplog.records
+            if request_id in record.getMessage() and exception_name in record.getMessage()
+        ]
+        assert len(matching_records) == 1
+        assert matching_records[0].exc_info is None
+        assert message not in caplog.text
     else:
         assert response.json() == {"detail": fixed_detail or message}
 

@@ -19,7 +19,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.adapters import media_probe
-from src.adapters.audio_chunking import AudioChunkingService, SilenceInterval
+from src.adapters.audio_chunking import (
+    AudioChunk,
+    AudioChunkingService,
+    AudioNormalizationResult,
+    SilenceInterval,
+)
 from src.adapters.media_probe import AudioToolTimeoutError
 from src.adapters.pipeline_chunking import ChunkWindow
 from src.core.base_engine import TranscriptionInputError
@@ -156,6 +161,28 @@ class TestNormalization:
 class TestProcessAudio:
     """测试 process_audio 主流程"""
 
+    def test_split_failure_prints_only_exception_type_and_falls_back(
+        self, service: AudioChunkingService, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        error = RuntimeError("split-message-marker")
+        error.__cause__ = ValueError("split-cause-marker")
+        normalized = AudioNormalizationResult("test.wav", 1024, 5000.0)
+        chunks = [AudioChunk("chunk_0.wav", 0.0), AudioChunk("chunk_1.wav", 2500.0)]
+
+        with (
+            patch.object(service, "_normalize_audio", return_value=normalized),
+            patch.object(service, "_try_silence_split", side_effect=error),
+            patch.object(service, "_split_audio_at_points", return_value=chunks) as fallback,
+        ):
+            assert service.process_audio_with_offsets("test.wav") == chunks
+
+        fallback.assert_called_once_with("test.wav", [2500.0], 5000.0)
+        stdout, stderr = capsys.readouterr()
+        output = stdout + stderr
+        assert "split-message-marker" not in output
+        assert "split-cause-marker" not in output
+        assert "Failed at -40dB: RuntimeError" in output
+
     def test_short_audio_no_chunking(self, service, mock_ffmpeg, tmp_path):
         """短音频（<50min）应直接返回，不切片"""
         # Create a real 16kHz mono WAV file (2 minutes = 120s)
@@ -241,6 +268,21 @@ class TestProcessAudio:
 
 class TestSilenceDetection:
     """测试静音检测解析"""
+
+    def test_detection_failure_prints_only_exception_type_and_returns_empty(
+        self, service: AudioChunkingService, mock_ffmpeg: MagicMock, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        error = RuntimeError("silence-message-marker")
+        error.__cause__ = ValueError("silence-cause-marker")
+        mock_ffmpeg.side_effect = error
+
+        assert service._detect_silence("test.wav", "-30dB", 30.0) == []
+
+        stdout, stderr = capsys.readouterr()
+        output = stdout + stderr
+        assert "silence-message-marker" not in output
+        assert "silence-cause-marker" not in output
+        assert "Silence detection failed: RuntimeError" in output
 
     def test_parse_silence_output(self, service, mock_ffmpeg):
         """测试 ffmpeg silencedetect 输出解析"""

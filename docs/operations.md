@@ -145,6 +145,10 @@ blank `LOG_FILE` leaves file logging off. Each UTF-8 file rotates at 10 MiB
 and keeps five backups. Active files and backups are owner-only (mode `0600`).
 The parent exits if its log file cannot be opened. The worker warns on stderr
 and continues. Progress bars and direct print output are excluded from the files.
+When a transcription job fails, the logs record exception types and code locations.
+The logs omit exception messages because they can contain transcript text.
+Model load failures keep their full exception messages.
+Audio normalization failures keep the ffmpeg error output.
 
 `MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
 extra 64 KiB in the request body for multipart fields and framing. It returns
