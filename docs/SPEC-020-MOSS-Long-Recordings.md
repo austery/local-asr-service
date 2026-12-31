@@ -148,8 +148,8 @@ with its tests, so that the repository has one matcher.
 - **Format.** Send the original WebM/Opus, M4A or MP3 at any sample rate, mono or stereo.
   MOSS and Qwen decode to 16 kHz mono. FunASR does the same for M4A and WebM, but loads an MP3, FLAC or WAV
   whole at its own rate and channels: 17.6 GiB for 5 hours of 44.1 kHz stereo. The gateway therefore gives
-  Paraformer a temporary 16 kHz mono WAV of these three. A 16 kHz mono file, a rare WAV encoding or more than two
-  channels stays with FunASR. The copy only saves memory: if it cannot be made, for example on a full disk, FunASR
+  Paraformer a temporary 16 kHz mono WAV of these three. A file of 16 kHz mono or less, a rare WAV encoding or more
+  than two channels stays with FunASR. The copy only saves memory: if it cannot be made, for example on a full disk, FunASR
   loads the original.
 - **Unknown length.** A WebM without a duration in its header gets 400 on MOSS, as today. Copying it into a new
   WebM with `ffmpeg -c copy` adds the duration without a loss.

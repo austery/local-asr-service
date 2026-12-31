@@ -54,6 +54,22 @@ def test_converts_common_audio(engine: FunASREngine, tmp_path: Path, name: str, 
     assert sibling.read_bytes() == b"unrelated file"
 
 
+def test_ignores_the_configured_rate_of_other_models(engine: FunASREngine, tmp_path: Path) -> None:
+    source = _write(tmp_path / "input.wav")
+    rates = []
+
+    def generate(input: str, **kwargs: object) -> list[dict[str, str]]:
+        with wave.open(input, "rb") as audio:
+            rates.append(audio.getframerate())
+        return [{"text": "speech"}]
+
+    engine.model.generate.side_effect = generate
+    defaults = (50, 0.5, "-30dB", 48_000, "64k")
+    with patch.object(AudioChunkingService.__init__, "__defaults__", defaults):
+        engine.transcribe_file(str(source))
+    assert rates == [16_000]
+
+
 @pytest.mark.parametrize(("name", "options"), [
     ("mono.wav", {"rate": 16_000, "channels": 1}),
     ("mono.mp3", {"rate": 16_000, "channels": 1}),

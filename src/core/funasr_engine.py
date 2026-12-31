@@ -62,7 +62,8 @@ def _funasr_input(file_path: str) -> Iterator[str]:
                 directory = TemporaryDirectory(
                     prefix="funasr_input_", dir=Path(file_path).parent, ignore_cleanup_errors=True,
                 )
-                audio_path = AudioChunkingService().normalize_audio(file_path, str(Path(directory.name) / "audio.wav"))
+                converter = AudioChunkingService(sample_rate=_FUNASR_SAMPLE_RATE)
+                audio_path = converter.normalize_audio(file_path, str(Path(directory.name) / "audio.wav"))
         except Exception as exc:
             logger.warning("Audio not converted (%s). FunASR loads the original file.", type(exc).__name__)
             if directory is not None:
