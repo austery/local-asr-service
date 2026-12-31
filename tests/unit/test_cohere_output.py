@@ -53,7 +53,7 @@ def test_joins_window_text_using_the_recording_language() -> None:
 
 
 @pytest.mark.parametrize("words", [[], None])
-def test_rejects_a_text_segment_without_timed_words_in_a_later_chunk(words: object) -> None:
+def test_rejects_a_later_chunk_with_spoken_text_but_no_timed_words(words: object) -> None:
     timed = {"segments": [{"text": "a b", "start": 0, "end": 1, "words": [
         {"word": "a", "start": 0, "end": 0.4}, {"word": "b", "start": 0.5, "end": 1}]}], "unaligned_words": []}
     untimed_segment: dict[str, object] = {"text": "private words", "start": 0, "end": 1}

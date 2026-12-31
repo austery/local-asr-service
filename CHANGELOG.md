@@ -6,7 +6,7 @@ This file separates merged runtime changes from work that has not yet landed.
 
 - Return HTTP 422 for `cohere-transcribe-2b` in every response format when
   any chunk reports unaligned words or malformed alignment metadata, or a
-  chunk has text but no timed words.
+  gateway chunk has spoken text (letters or digits) but no timed words.
 
 - Retire Deepgram. Both `deepgram-nova-3-diarize` and `nova-3` return HTTP 400
   before submission and fail at startup. The `DEEPGRAM_*` settings were removed
