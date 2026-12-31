@@ -191,8 +191,9 @@ uv run --locked python -m examples.meetings ami "$AMI" --meeting ES2004a
 uv run --locked python -m examples.meetings ami "$AMI" --meeting ES2004a --port 50701
 ```
 
-The second command explicitly requests English MOSS. ES2004b exceeds its
-30-minute HTTP limit. Use offline scoring for that recording. The historical
+The second command explicitly requests English MOSS. ES2004b is longer than one
+pass, so the gateway splits it, and the result differs from the historical one-pass
+result. Use offline scoring to reproduce that. The historical
 Sherpa combinations also ran outside HTTP. For original experiment JSON
 (including word-level attributions), use [score_words.py](../benchmarks/score_words.py)
 on a fresh copy in `CANDIDATE/MEETING.json` with `--annotations-root` and

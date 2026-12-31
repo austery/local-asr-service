@@ -248,6 +248,21 @@ separates the voices of the recording.
 counts and finds ten people with over a minute of speech, no shared label and no wrong link. The result has 12 labels.
 The longest loss at a join is 0.76 s.
 
+Every join of the acceptance recordings. "Linked" and "new" count labels of the later part:
+
+| Join | Cut | Linked, new | Segments back | Seconds back | Longest loss |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ES2004b 1 | pause | 4, 0 | 2 | 1.0 | 0.60 s |
+| Hoover 1 | no pause | 2, 2 | 1 | 0.6 | 0.06 s |
+| Hoover 2 | no pause | 2, 2 | 1 | 0.3 | 0.27 s |
+| EN2009d 1 | pause | 3, 1 | 2 | 2.4 | 1.30 s |
+| EN2009d 2 | pause | 4, 0 | 2 | 1.8 | 0.60 s |
+| EN2009d 3 | pause | 3, 3 | 2 | 1.1 | 1.34 s |
+| Mandarin 1 | pause | 2, 1 | 2 | 29.0 | 0.55 s |
+| Mandarin 2 | pause | 1, 2 | 0 | 0 | 0.76 s |
+| Mandarin 3 | pause | 2, 2 | 0 | 0 | 0.48 s |
+| Mandarin 4 | pause | 1, 2 | 0 | 0 | 0.58 s |
+
 **It also showed a needless repeat of 29 s.** One part had a turn of 115 s in a single segment. The rule guessed the place of its words
 from even speech, guessed wrong, and brought two sentences back that were already there. Of the other 28 joins of saved and
 accepted recordings, 22 have none and six have at most 3.8 s. Two ways to avoid it were tried on 29 joins and not used, because they can hide
@@ -263,9 +278,9 @@ Results of 2026-12-30:
 | --- | --- |
 | V5, 51 min in one pass, equals its saved output | Passed: all 771 segments, 16 min, peak 10.5 GiB. A first run sent the MP3 instead of the saved WAV and differed (764 segments), because upstream decodes MP3 slightly differently |
 | Two saved recordings, 98 and 132 min, equal the experiment's parts joined by this code | Passed: 1,603 and 1,718 segments, 20 and 26 min, no retry. Both went up as the original MP3. The code adds 14 segments (6.4 s) and 4 segments (1.6 s) to the experiment's own join and changes nothing else |
-| Over 4 hours inside the deadline | PENDING_LONG |
+| Over 4 hours inside the deadline, on an idle Mac | PENDING_LONG |
 | 80 s of WebM/Opus, M4A and MP3 on MOSS, Paraformer and Qwen | Passed, nine times 200 |
-| Peak at most 14 GiB, at least 6 GiB available, every job inside its deadline | Passed, highest peak 10.69 GiB, lowest available 25 GiB |
+| Peak at most 14 GiB, more than 6 GiB available, every job inside its deadline | Passed, highest peak 10.69 GiB, lowest available 25 GiB |
 | Worker killed during part 2, and during a short job | Passed: 500, no files left, the next request works |
 
 No local recording is over 4 hours, so that file was joined from three saved ones. It tests time and memory, not a real long meeting.

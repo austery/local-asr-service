@@ -72,8 +72,8 @@ Startup configuration rejects both MOSS identifiers.
   Mandarin recordings failed this way with HTTP 422. A long silence after something
   that sounds like an ending can also stop MOSS in the middle. No partial
   transcript is returned. Always have a fallback.
-- The longest Mandarin test, 51 minutes, peaked at 11.84 GiB over HTTP and took
-  up to 18 minutes. Do not run recordings of that length while another large
+- The longest Mandarin test in one pass, 51 minutes, peaked at 11.84 GiB over HTTP
+  and took up to 18 minutes. Split recordings of 98 to 132 minutes peaked at 8.18 GiB. Do not run recordings of that length while another large
   model is loaded on a 64 GiB Mac. The one test beside a 22 GiB language model
   was stopped when less than 6 GiB was available.
 - After a 422, 500 or 504, resubmit Mandarin to `paraformer` and English to `qwen3-asr`,
