@@ -294,7 +294,11 @@ class AudioChunkingService:
             normalized.normalized_path, cuts, normalized.duration_seconds
         )
 
-    def _normalize_audio(self, input_path: str) -> AudioNormalizationResult:
+    def normalize_audio(self, input_path: str, output_path: str) -> str:
+        """Return a 16 kHz mono WAV: the input if it is one, else a new file at `output_path`."""
+        return self._normalize_audio(input_path, output_path).normalized_path
+
+    def _normalize_audio(self, input_path: str, output_path: str | None = None) -> AudioNormalizationResult:
         """
         归一化音频到最优格式 (WAV PCM 16kHz Mono)
         - 单声道（语音不需要立体声）
@@ -321,7 +325,7 @@ class AudioChunkingService:
             except (wave.Error, EOFError):
                 pass  # Let ffmpeg try to read the audio.
 
-        output_path = str(input_p.with_suffix(".normalized.wav"))
+        output_path = output_path or str(input_p.with_suffix(".normalized.wav"))
         try:
             timeout = _ffmpeg_timeout(self._get_audio_duration(input_path))
         except (RuntimeError, OSError):
@@ -334,6 +338,8 @@ class AudioChunkingService:
             "ffmpeg",
             "-i",
             input_path,
+            "-v",
+            "error",  # Keep the title of the recording out of the log.
             "-ac",
             "1",  # Mono
             "-ar",

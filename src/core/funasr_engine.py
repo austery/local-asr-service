@@ -1,11 +1,18 @@
 import gc
+import logging
 import math
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import assert_never
 
+import soundfile
 import torch
 from funasr import AutoModel
 
+from src.adapters.audio_chunking import AudioChunkingService
 from src.core.base_engine import (
     TranscriptionOutputError,
     is_builtin_number,
@@ -18,11 +25,53 @@ from src.core.model_registry import capabilities_for
 # 推荐使用的 Paraformer 模型 ID (支持时间戳，必须用于说话人分离)
 # SEACO-Paraformer 是目前阿里最成熟的串联模型，中文识别 SOTA
 DEFAULT_MODEL_ID = "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+_FUNASR_SAMPLE_RATE = 16_000
+logger = logging.getLogger(__name__)
 
 
 def _speaker_label(sentence: dict[str, object]) -> str:
     speaker = sentence.get("spk")
     return f"Speaker {speaker}" if speaker is not None else "Unknown"
+
+
+def _loads_at_source_rate(file_path: str) -> bool:
+    """Tell whether FunASR would load a common format whole at a higher rate or in stereo.
+
+    FunASR reads what soundfile can open and gives the rest to ffmpeg. Rare encodings and channel
+    layouts stay with FunASR, because ffmpeg can read them differently without an error.
+    """
+    info = soundfile.info(file_path)
+    common = info.format in ("MP3", "FLAC") or (
+        info.format in ("WAV", "WAVEX") and info.subtype.startswith("PCM_") and info.endian == "FILE"
+    )
+    return common and info.channels in (1, 2) and info.samplerate * info.channels > _FUNASR_SAMPLE_RATE
+
+
+@contextmanager
+def _funasr_input(file_path: str) -> Iterator[str]:
+    """Yield a 16 kHz mono copy when FunASR would need much memory for the file, else the file.
+
+    The copy only saves memory. If it cannot be made, FunASR gets the file itself.
+    """
+    directory: TemporaryDirectory[str] | None = None
+    audio_path = file_path
+    try:
+        try:
+            if _loads_at_source_rate(file_path):
+                # The service removes the upload directory even when this process is killed.
+                directory = TemporaryDirectory(
+                    prefix="funasr_input_", dir=Path(file_path).parent, ignore_cleanup_errors=True,
+                )
+                converter = AudioChunkingService(sample_rate=_FUNASR_SAMPLE_RATE)
+                audio_path = converter.normalize_audio(file_path, str(Path(directory.name) / "audio.wav"))
+        except Exception as exc:
+            logger.warning("Audio not converted (%s). FunASR loads the original file.", type(exc).__name__)
+            if directory is not None:
+                directory.cleanup()
+        yield audio_path
+    finally:
+        if directory is not None:
+            directory.cleanup()
 
 
 class FunASREngine:
@@ -133,15 +182,15 @@ class FunASREngine:
         # 从 kwargs 提取 FunASR 特定参数
         use_itn = kwargs.get("use_itn", True)
 
-        # 调用 FunASR 推理
-        res = self.model.generate(
-            input=file_path,
-            cache={},
-            use_itn=use_itn,  # 逆文本标准化 (一百 -> 100)
-            batch_size_s=60,  # 批处理大小 (60秒音频切片)
-            merge_vad=True,  # 自动合并短句
-            merge_length_s=15,
-        )
+        with _funasr_input(file_path) as audio_path:
+            res = self.model.generate(
+                input=audio_path,
+                cache={},
+                use_itn=use_itn,  # 逆文本标准化 (一百 -> 100)
+                batch_size_s=60,  # 批处理大小 (60秒音频切片)
+                merge_vad=True,  # 自动合并短句
+                merge_length_s=15,
+            )
 
         # 解析结果
         result_data = res[0] if res else {}
