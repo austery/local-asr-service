@@ -29,7 +29,9 @@ Qwen and 16.45% / 14.47% for Cohere. Neither model triggered the loop guard
 on those public references. On a private 53-minute Mandarin recording,
 MLX Audio reported 2,370 unaligned words, and word timing stopped after about
 2,570 of 3,207 seconds. The gateway returned HTTP 200 there; the new rule
-rejects that output with HTTP 422 (real-model confirmation pending). See the [subtitle coverage recheck](../BENCHMARKS.md#cohere-subtitle-coverage).
+rejects that output with HTTP 422, confirmed on the same recording at
+`e287da8` (2026-12-31); the three public references still returned HTTP 200
+with byte-identical output. See the [subtitle coverage recheck](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ## 1. Decision question
 

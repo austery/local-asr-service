@@ -151,7 +151,9 @@ On a private 53-minute (3,207-second) Mandarin recording, MLX Audio reported
 the text still covered the recording. The gateway returned HTTP 200 at
 `7a95061`. It now returns HTTP 422 for every response format when any chunk
 reports unaligned words or a gateway chunk has spoken text (letters or digits) but no timed words. Unit tests cover
-this rule; the real-model check on that recording is pending.
+this rule. On 2026-12-31 at `e287da8`, the same recording returned HTTP 422
+(2,370 unaligned words), and ami-a-180, ES2004a and R8009_M8018-excerpt
+returned HTTP 200 with output byte-identical to the `7a95061` run.
 
 ## Mandarin meetings · December 26, 2026
 
