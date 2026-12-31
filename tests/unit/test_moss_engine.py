@@ -68,21 +68,23 @@ def test_sends_the_benchmark_english_prompt(runtime: _Runtime) -> None:
     assert generate.call_args.kwargs["prompt"] == ENGLISH_PROMPT
 
 
-@pytest.mark.parametrize("duration", [1800.001, 3600.0, 0.0, -1.0, float("nan"), float("inf")])
+@pytest.mark.parametrize("duration", [18000.001, 36000.0, 0.0, -1.0, float("nan"), float("inf")])
 def test_rejects_invalid_duration_before_inference(runtime: _Runtime, duration: float) -> None:
     engine, generate, chunker = runtime
     chunker.get_audio_duration.return_value = duration
-    with pytest.raises(TranscriptionInputError, match="1800 seconds"):
+    with pytest.raises(TranscriptionInputError, match="18000 seconds"):
         engine.transcribe_file("recording.wav", "en", output_format="json")
     generate.assert_not_called()
     chunker.process_audio.assert_not_called()
 
 
-def test_accepts_exact_thirty_minute_boundary(runtime: _Runtime) -> None:
+def test_exactly_thirty_minutes_stay_one_pass(runtime: _Runtime) -> None:
     engine, generate, chunker = runtime
     chunker.get_audio_duration.return_value = 1800.0
     generate.return_value = _response(1800.0)
     assert engine.transcribe_file("recording.wav", "en", output_format="json")["duration"] == 1800.0
+    generate.assert_called_once()
+    assert generate.call_args.kwargs["audio"] == "recording.wav"
 
 
 @pytest.mark.parametrize("language", ["auto", "", "ja", "fr"])

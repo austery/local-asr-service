@@ -429,6 +429,21 @@ def test_every_chinese_character_counts() -> None:
     assert _restored([_segment(1250, 1256, "S01", text)], _around((1250, 1256)), later) == [text]
 
 
+@pytest.mark.parametrize("speaker", ["S01", "S02"])
+def test_a_reply_that_contradicts_an_earlier_sentence_comes_back(speaker: str) -> None:
+    """The other part has the earlier sentence in one long turn. A wider search in it would find most of the reply."""
+    before, between, after = (" ".join(f"{name}{n}" for n in range(count)) for name, count in (("p", 55), ("m", 8), ("q", 100)))
+    said = "we should send the signed contract to the bank today"
+    reply = "we should never send the signed contract to the bank before our lawyer has reviewed every clause"
+    first = [
+        _segment(1240, 1262, "S01", before), _segment(1262, 1266, "S01", said), _segment(1266, 1270, "S01", between),
+        _segment(1270, 1276.8, speaker, reply), _segment(1276.8, 1319, "S01", after),
+    ]
+    whole = _segment(1240, 1319, "S01", f"{before} {said} {between} {after}")
+    around = _around((1240, 1319))
+    assert reply in _restored(first, around, [*around, whole])
+
+
 def test_digits_are_text() -> None:
     later = [*_around((1250, 1260)), _segment(1250, 1260, "S01", "number")]
     assert _restored([_segment(1250, 1260, "S01", "number 1234 5678")], _around((1250, 1260)), later) == ["number 1234 5678"]

@@ -4,10 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
-- Split Mandarin MOSS recordings above 3,100 seconds and accept up to 18,000
+- Split MOSS recordings above one pass (3,100 seconds in Mandarin, 1,800 in English) and accept up to 18,000
   seconds. Join the parts on one timeline with recording-wide speaker labels.
-  Split JSON results include `unlinked_speakers`. English stays at 1,800
-  seconds. See [SPEC-020](docs/SPEC-020-MOSS-Long-Recordings.md).
+  Split JSON results include `unlinked_speakers`. See [SPEC-020](docs/SPEC-020-MOSS-Long-Recordings.md).
 
 - Retire Deepgram. Both `deepgram-nova-3-diarize` and `nova-3` return HTTP 400
   before submission and fail at startup. The `DEEPGRAM_*` settings were removed

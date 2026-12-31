@@ -9,7 +9,6 @@ by unit tests.
 import pickle
 import subprocess
 import wave
-from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +21,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from src.api.routes import _ERROR_RESPONSES
-from src.core import mlx_engine, model_registry
+from src.core import mlx_engine
 from src.core.base_engine import (
     EngineCapabilities,
     ErrorKind,
@@ -529,11 +528,8 @@ def test_mandarin_moss_duration_sets_the_worker_alarm(duration_ms: int, status: 
     ("en", 18000, "verbose_json", True),
 ])
 def test_moss_split_http_result(
-    language: str, seconds: int, fmt: str, new_label: bool, monkeypatch: pytest.MonkeyPatch,
+    language: str, seconds: int, fmt: str, new_label: bool,
 ) -> None:
-    if language == "en":
-        en = model_registry.moss_policy("en")
-        monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(en, total_seconds=18000))
     harness = WorkerHarness()
     alarms: list[object] = []
     bounds: list[tuple[float, float]] = []
@@ -721,10 +717,10 @@ def test_moss_probe_failure_returns_400_before_worker_start(
 @pytest.mark.parametrize(
     ("language", "response_format", "status", "detail"),
     [
-        ("en", "verbose_json", 422, "1800 seconds"),
+        ("en", "verbose_json", 422, "18000 seconds"),
         ("auto", "verbose_json", 400, "language=en"),
         ("ja", "verbose_json", 400, "language=en"),
-        ("en", "vtt", 422, "1800 seconds"),
+        ("en", "vtt", 422, "18000 seconds"),
     ],
 )
 def test_moss_capability_rejection_precedes_worker_start(
@@ -739,7 +735,7 @@ def test_moss_capability_rejection_precedes_worker_start(
     service = harness.service()
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
         response = client.post(
-            "/v1/audio/transcriptions", files={"file": _moss_audio(1_800_001)},
+            "/v1/audio/transcriptions", files={"file": _moss_audio(18_000_001)},
             data={"model": "moss-transcribe-diarize", "language": language,
                   "response_format": response_format},
         )

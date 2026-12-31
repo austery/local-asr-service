@@ -11,7 +11,7 @@ import time
 import traceback
 import wave
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,10 +20,10 @@ import pytest
 
 from src.adapters import audio_chunking, media_probe
 from src.adapters.audio_chunking import DecodedAudioTail, cut_pcm_wav, decode_audio_pcm
-from src.core import mlx_engine, model_registry
+from src.core import mlx_engine
 from src.core.base_engine import TranscriptionDurationError, TranscriptionOutputError
 from src.core.mlx_engine import MlxAudioEngine
-from src.core.model_registry import MOSS_MODEL_ID, moss_policy
+from src.core.model_registry import MOSS_MODEL_ID
 from tests.unit.test_moss_mandarin import FakeMlx, _result
 
 _PRIVATE = "synthetic transcript must stay out of logs"
@@ -170,7 +170,6 @@ def test_decode_failure_returns_uncovered_tail_before_inference(split: SplitRunt
 def test_a_decode_exactly_two_seconds_short_survives_binary_rounding(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, language: str,
 ) -> None:
-    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     split.duration = 4096.006
     split.decode.side_effect = lambda audio, dest, *_: Path(dest).write_bytes(b"decoded") and 65_504_096 / 16000
     assert split.transcribe(language)["duration"] == 4094.006
@@ -250,7 +249,6 @@ def test_short_replies_on_both_sides_of_the_cut_never_give_an_empty_success(
 def test_an_english_part_with_exactly_thirty_seconds_of_tail_is_accepted(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     assert 80.01 - 50.01 > 30
     split.runs = iter([
         _turns(0, (0, 50.01, "S01")), _turns(1140, (1140, 2460, "S01")), _turns(2280, (2280, 3600, "S01")),
@@ -302,7 +300,6 @@ def test_an_absurdly_long_speaker_number_gets_the_moved_retry(split: SplitRuntim
 def test_english_split_uses_english_tail_and_confirmation_rules(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch, last_sample: float, confirm: bool,
 ) -> None:
-    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     first = _turns(0, (0, 1320, "S01"))
     middle = _turns(1140, (1140, 2420, "S03"))
     last = _turns(2280, (2280, 3600, "S04"))
@@ -320,7 +317,6 @@ def test_an_english_confirmation_with_a_time_step_back_is_rejected(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Mandarin rules would accept a step back of 0.1 s, and the moved retry would not run."""
-    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     split.runs = iter([
         _turns(0, (0, 1320, "S01")), _turns(1140, (1140, 2420, "S01")),
         _result((179.0, 179.5, "S01", "a"), (178.9, 180.0, "S01", "b")),
@@ -334,7 +330,6 @@ def test_an_english_confirmation_with_a_time_step_back_is_rejected(
 def test_english_split_keeps_a_following_part_when_decode_crosses_the_threshold(
     split: SplitRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(model_registry._MOSS_LANGUAGES, "en", replace(moss_policy("en"), total_seconds=18000))
     split.duration = 1800.001
     split.shortfall = 2.0
     assert split.transcribe("en")["duration"] == pytest.approx(1798.001)

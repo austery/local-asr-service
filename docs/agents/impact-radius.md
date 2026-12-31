@@ -205,13 +205,12 @@ PureSubs does not store `moss-transcribe-diarize` today. Its planned routing
 sends this alias for channels with two or more speakers: English, and Mandarin
 after the live acceptance in [SPEC-019](../SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
 The restored alias uses the same model ID and speaker field. The gateway limits
-each request to 1,800 s for English and 18,000 s for Mandarin. Mandarin above
-3,100 s stays one job while the gateway splits the audio and joins the result.
+each request to 18,000 s. Mandarin above 3,100 s and English above 1,800 s
+stay one job while the gateway splits the audio and joins the result.
 The optional JSON field `unlinked_speakers` is a Structure change. It lets
 PureSubs identify speaker labels that could not be linked across parts.
-After acceptance and deployment, PureSubs can send the original Mandarin
-upload and use its existing Paraformer fallback. English keeps the client
-split until its own acceptance passes and the longer limit goes live. See
+After deployment, PureSubs can send the original upload in both languages
+and use its existing fallbacks. It keeps its English split until then. See
 [SPEC-020](../SPEC-020-MOSS-Long-Recordings.md).
 
 The Apple Speech HTTP entry is retired. The standalone Swift CLI and

@@ -80,7 +80,7 @@ class MossPolicy:
     cache_limit_bytes: int | None = None
 
 
-MOSS_ENGLISH = MossPolicy(ENGLISH_OUTPUT, one_pass_seconds=1800.0, total_seconds=1800.0)
+MOSS_ENGLISH = MossPolicy(ENGLISH_OUTPUT, one_pass_seconds=1800.0, total_seconds=18000.0)
 # SPEC-019 measured one pass. SPEC-020 sets the total.
 MOSS_MANDARIN = MossPolicy(
     MANDARIN_OUTPUT, one_pass_seconds=3100.0, total_seconds=18000.0,

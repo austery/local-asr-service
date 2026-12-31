@@ -426,7 +426,7 @@ async def test_service_rejects_an_unknown_moss_format_before_starting_a_worker()
 async def test_rejected_moss_requests_cannot_interrupt_in_flight_paraformer() -> None:
     """Regression for the PR #107 audit: a rejected MOSS request must not switch the model."""
     rejected = {
-        "over 30 minutes": ({"language": "en", "response_format": "verbose_json"}, _wav(1_800_001), 422),
+        "over 5 hours": ({"language": "en", "response_format": "verbose_json"}, _wav(18_000_001), 422),
         "unreadable audio": ({"language": "en", "response_format": "verbose_json"}, b"bad audio", 400),
         "non-English": ({"language": "auto", "response_format": "verbose_json"}, _wav(1_000), 400),
         "unsupported format": ({"language": "en", "response_format": "ass"}, _wav(1_000), 400),

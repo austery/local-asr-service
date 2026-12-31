@@ -58,8 +58,8 @@ alias, `text` for the transcript and `segments` for timed output. Segment `start
 and `end` are seconds. `duration` can be null. Speaker labels apply within one
 file only. Cohere segments carry `words` instead of `speaker`.
 
-MOSS accepts up to 18,000 s in Mandarin and 1,800 s in English. Send one
-original upload. The gateway splits Mandarin above 3,100 s. A split JSON
+MOSS accepts up to 18,000 s in Mandarin and English. Send one original
+upload. The gateway splits Mandarin above 3,100 s and English above 1,800 s. A split JSON
 result includes `unlinked_speakers`, a list of returned labels in order of
 appearance. These labels first appeared after the first part and could
 not be linked to an earlier one. The list can be empty. The field is
@@ -89,8 +89,9 @@ or when the tail cannot be decoded, the request returns HTTP 422. A model error 
 that run returns HTTP 500, as in the first run. For split jobs, the gateway
 checks each part against its PCM audio. An invalid part gets one retry, then
 HTTP 422 with its time range and reason if it still fails. A decode more
-than 2 s short of the probed duration also returns 422. Then send the file to
-`paraformer` once no other local job is in flight. See
+than 2 s short of the probed duration also returns 422. Then send a Mandarin file
+to `paraformer`, or an English one to `qwen3-asr`, which gives no speakers, once no
+other local job is in flight. See
 [the MOSS limits](../MODELS.md#bounded-moss-opt-in).
 If Qwen returns speech text without any valid cue times for a chunk, the
 server rejects subtitle export with HTTP 422. Paraformer does the same when

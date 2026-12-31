@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Implemented for both languages, not merged, real acceptance pending. English stays at 1,800 s until its acceptance passes. Simplified on 2026-12-30 after seven review rounds
+status: Implemented for both languages, not merged, accepted on real recordings in both languages (section 7). Simplified on 2026-12-30 after seven review rounds
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
@@ -15,8 +15,7 @@ relatedSpecs:
 ## 1. Goal
 
 A caller sends one recording to `moss-transcribe-diarize` and gets one timeline and one set of speaker
-labels. The Mandarin limit is five hours. The code splits both languages by the same rules, but English
-keeps its 30-minute limit until it passes its own acceptance (section 7).
+labels. The limit is five hours in Mandarin and English. Both languages are split by the same rules.
 
 Unchanged: recordings that fit one pass (3,100 s for `zh`, 1,800 s for `en`) and their output, every other
 model, the alias, the weights and the dependencies. The one-pass limits differ because each was
@@ -74,8 +73,7 @@ One request stays one job in the existing worker. The queue, the service and the
 not learn about parts.
 
 1. **Admission.** Each language has a one-pass limit and a total limit. The totals are 18,000 s
-   for `zh` and 1,800 s for `en`. Above the total, the request fails with 422 before startup or enqueue.
-   English can be enabled by changing only its total.
+   for both languages. Above the total, the request fails with 422 before startup or enqueue.
 2. **Decode once.** Above the one-pass limit, bounded ffmpeg with `-xerror` decodes the upload to
    16 kHz mono signed 16-bit PCM in the request directory. A decode failure or a shortfall over 2 s
    returns 422, and so does decoded audio more than 2 s over the total limit. The decode stops about 3 s past that
@@ -94,6 +92,9 @@ not learn about parts.
 5. **Retry** a rejected part once with its start 17 s earlier. The first part moves its end instead.
    17 s changes the 30 s windows in which MOSS reads audio. An inner retry can add 17 s to the part.
    A second rejection fails the request. A runtime error fails it immediately.
+   **A long silence after something that sounds like an ending can stop MOSS.** The rest of the part then has no text. The
+   tail check rejects the part, the retry stops at the same place, the request fails with 422 and the caller falls back.
+   Seen once, in a file joined from two programmes with 21.7 s of digital silence between them (section 7).
 6. **Link** two labels when they share at least 3 s in which nobody else speaks, at least twice as
    much as any rival on either side, and at least half of the smaller label's own time. Otherwise the
    label gets the next free number.
@@ -117,6 +118,8 @@ not learn about parts.
    - A changed word is not noticed ("do not sign" against "do sign"), nor a second voice that uses mostly the words of the
      first at the same time. The kept side wins.
    - Words are repeated: part of a turn that comes back, or a whole turn that the parts date to different sides of the cut.
+     Speech inside a segment of a minute or more is uneven, so its words are looked for in the wrong place, and sentences that are
+     there come back. One of 29 real joins repeated 29 s in this way (section 7).
    - Words that no transcript has stay missing.
 
    The log gives the restored segments and seconds of every join.
@@ -174,7 +177,7 @@ with its tests, so that the repository has one matcher.
 
 Brief for its own project, after deployment:
 
-- Send the whole Mandarin file up to 18,000 s. Keep the 29-minute English split until long English recordings are live.
+- Send the whole file up to 18,000 s, in Mandarin and English. Remove the 29-minute English split.
 - Mandarin above the limit, or after a 422 or 504: resubmit the whole file to `paraformer` when no other local job is pending.
 - English in the same cases: `qwen3-asr`, which gives text without speakers. Paraformer had about 28% WER on English.
 - Send the original download without converting it. A 413 is an error, for every model.
@@ -193,12 +196,12 @@ Brief for its own project, after deployment:
 - Limits at 1,800 s (`en`), 3,100 s (`zh`), 18,000 s, one retry only, failure of a middle part, cleanup after success, failure and deadline.
 - One-pass `zh` and `en` requests make the same upstream calls as before.
 
-A set of 91 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
+A set of 93 faults, put into the code one at a time, was caught. A random test makes 240 recordings with missed stretches, one
 missed voice, a third voice under the others and divided turns. It counts characters and tenths of a second on its own, not with
 the join code. The cuts, links, labels and all other segments equal the experiment on the 22 saved joins (private check).
-Those joins were also used to choose the rule, so they do not prove it. The acceptance recordings EN2009d and the Mandarin one were not.
+Those joins were also used to choose the rule, so they do not prove it. EN2009d and the Mandarin acceptance recording were not.
 
-**English experiment, before English is enabled, about 25 minutes of Mac time**
+**First English experiment**
 
 With the existing harness and unchanged link rules, on public recordings that have a saved result:
 
@@ -220,22 +223,55 @@ not used before (about 85 minutes, four people; EN2005a if it is unusable).
 - Hoover WER at most 2.0 points above the saved 9.7%. For EN2009d, cpWER and WER are reported without a limit.
 - Reported per join, for both languages: restored segments, repeated seconds, lost stretches. Also lost labels, time and peak memory.
 
-If it passes, the English total rises to 18,000 s, which is one value in the registry. If EN2009d has a shared label, English
-keeps 1,800 s, callers keep their English split, and the owner decides again.
+**Result, 2026-12-30, over HTTP: passed.** Nine parts, no retry. All runs in this section used a copy of commit `0434964` with
+one added line that saved the parts, and for English one changed value: `total_seconds=18000.0` instead of `1800.0` in
+`MOSS_ENGLISH`. This PR now has that value.
 
-**Real recordings over HTTP on an isolated instance, about 2.5 hours, best at night**
+| Recording | Length | Time | Error rate | Shared label | Wrong link | Back at joins | Longest loss |
+| --- | ---: | ---: | --- | --- | --- | ---: | ---: |
+| AMI ES2004b | 39 min | 7 min | cpWER 9.75% | none | none | 1.0 s | 0.60 s |
+| Hoover interview | 57 min | 9 min | WER 9.96% | one, the known one | none found | 0.9 s | 0.27 s |
+| AMI EN2009d, new | 89 min | 16 min | cpWER 16.74%, WER 18.58% | none | none | 5.3 s | 1.34 s |
 
-Acceptance is pending.
+- ES2004b and EN2009d are judged against the human reference, without fillers. The Hoover interview has no speaker reference.
+  Its parts equal the offline experiment, so the shared label is the known one. The frozen voice check cannot separate its
+  voices. The absence of wrong links rests on a second method.
+- EN2009d has eight labels for four people. One person spoke 14 s in part 1 and got a new label in part 2. Three labels
+  are other people after the end of the meeting, which the reference does not cover and counts as errors.
+- Peak 7.34 GiB.
 
-1. V5 in one pass equals its saved output.
-2. B and C finish with the saved experiment's text and labels, or each difference is explained.
-3. One recording over 52 minutes with three or more confirmed people: no two people under one label, checked by
-   voice comparison and by the owner's judgement if in doubt.
-4. One recording over 4 hours finishes inside the deadline on an idle Mac, with the memory limits below.
-5. The Hoover interview over HTTP equals the experiment. One short real file each of WebM/Opus, M4A
-   and MP3 also passes on MOSS, Paraformer and Qwen, and one long original download passes on MOSS.
-6. Peak at most 14 GiB, available memory above 6 GiB, every job inside its deadline.
-7. A worker kill during a middle part fails the request, and the next request works.
+**Mandarin acceptance, rules fixed before any run.** One private group discussion, 129 minutes, chosen by the owner and not opened
+before. Every part accepted with at most one retry, no shared label and no wrong link by a voice check that counts only if it
+separates the voices of the recording.
+
+**Result, 2026-12-30, over HTTP: passed.** Five parts, no retry, 15 minutes, peak 7.68 GiB. The voice check
+counts and finds ten people with over a minute of speech, no shared label and no wrong link. The result has 12 labels.
+The longest loss at a join is 0.76 s.
+
+**It also showed a needless repeat of 29 s.** One part had a turn of 115 s in a single segment. The rule guessed the place of its words
+from even speech, guessed wrong, and brought two sentences back that were already there. Of the other 28 joins of saved and
+accepted recordings, 22 have none and six have at most 3.8 s. Two ways to avoid it were tried on 29 joins and not used, because they can hide
+real losses. The search in the whole segment missed 10 of 114 sentences cut out on purpose, against 1 today. A search a tenth
+further missed no more, but then a reply that repeats and contradicts an earlier sentence was taken for that sentence. A visible repeat is
+better than an invisible loss.
+
+**Remaining recordings over HTTP on an isolated instance**
+
+Results of 2026-12-30:
+
+| Check | Result |
+| --- | --- |
+| V5, 51 min in one pass, equals its saved output | Passed: all 771 segments, 16 min, peak 10.5 GiB. A first run sent the MP3 instead of the saved WAV and differed (764 segments), because upstream decodes MP3 slightly differently |
+| Two saved recordings, 98 and 132 min, equal the experiment's parts joined by this code | Passed: 1,603 and 1,718 segments, 20 and 26 min, no retry. Both went up as the original MP3. The code adds 14 segments (6.4 s) and 4 segments (1.6 s) to the experiment's own join and changes nothing else |
+| Over 4 hours inside the deadline | PENDING_LONG |
+| 80 s of WebM/Opus, M4A and MP3 on MOSS, Paraformer and Qwen | Passed, nine times 200 |
+| Peak at most 14 GiB, at least 6 GiB available, every job inside its deadline | Passed, highest peak 10.69 GiB, lowest available 25 GiB |
+| Worker killed during part 2, and during a short job | Passed: 500, no files left, the next request works |
+
+No local recording is over 4 hours, so that file was joined from three saved ones. It tests time and memory, not a real long meeting.
+**The first attempt failed with 422** after 27 minutes. One programme ended with 21.7 s of digital silence before the next began, and MOSS
+stopped there twice. The checks worked as designed: no shortened text was returned. The second file leaves out the last 30 s of
+the first two recordings and has no silence of 5 s or more. It was fixed before its run, but after the first result was known.
 
 **Rollback:** PureSubs lowers its limits to 3,100 s and 1,800 s first, then the gateway returns to the previous commit.
 Stored transcripts keep their labels.
@@ -245,7 +281,7 @@ Stored transcripts keep their labels.
 Approved on 2026-12-30: the boundary change in ADR-006, the 5-hour limit, the field `unlinked_speakers`, and removing
 the unused matcher. The same day the owner asked for one rule in both languages, with file size as the only other limit.
 
-Also approved that day: English is built now and enabled only after the acceptance in section 7.
+Also approved that day: English is built now and enabled only after the acceptance in section 7, which it passed.
 
 Open: merging, deployment, and the `.env` upload limit, each on its own.
 

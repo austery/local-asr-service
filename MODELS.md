@@ -12,7 +12,7 @@
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
 | `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental, explicit verbatim transcription with word timestamps |
-| `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English up to 30 minutes, Mandarin up to 5 hours |
+| `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English and Mandarin up to 5 hours |
 
 ## Language values
 
@@ -51,41 +51,44 @@ Startup configuration rejects both MOSS identifiers.
 
 | | `en` | `zh` |
 | --- | --- | --- |
-| Longest recording | 1,800 s | 18,000 s |
+| Longest recording | 18,000 s | 18,000 s |
 | One-pass limit | 1,800 s | 3,100 s |
 | Prompt | [Long-form benchmark](docs/plans/2026-12-02-longform-english-benchmark-results.md) | [Round 4](docs/2026-12-28-moss-dots-mandarin-round4.md#prompt-and-early-stop), not the upstream default |
-| OS alarm in the worker | 900 s | Audio length, between 900 s and 5,700 s |
-| MLX cache limit during the job | None | 1 GiB |
+| OS alarm in the worker | 900 s in one pass, else audio length up to 5,700 s | Audio length, between 900 s and 5,700 s |
+| MLX cache limit during the job | None in one pass, else 1 GiB | 1 GiB |
 | A start earlier than a previous one | Rejected | Sorted up to 0.5 s, else rejected |
-| Uncovered tail | Rejected over 30 s | Over 15 s triggers decoded duration and audio level checks, then one confirmation run if needed |
+| Uncovered tail | One pass: rejected over 30 s. Each part of a split recording: over 30 s triggers the checks at the right | Over 15 s triggers decoded duration and audio level checks, then one confirmation run if needed |
 
 - Send one continuous-speech recording. A longer one returns HTTP 422. If the
   duration probe fails, the request returns HTTP 400. Both checks run before
   worker startup or enqueue. Send the original file. The gateway decodes
-  Mandarin recordings above 3,100 s to PCM once, then transcribes overlapping
+  recordings above the one-pass limit to PCM once, then transcribes overlapping
   parts with a 1 GiB cache limit and joins them by time and text.
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and the timed-out request returns HTTP 504 without `Retry-After`. Queued
   requests return HTTP 503 with `Retry-After: 5`.
 - **Long recordings can fail.** MOSS sometimes ends early or repeats itself until
   the token budget is gone. In each of two acceptance rounds one of eleven
-  Mandarin recordings failed this way with HTTP 422. No partial transcript is
-  returned. Always have a fallback.
+  Mandarin recordings failed this way with HTTP 422. A long silence after something
+  that sounds like an ending can also stop MOSS in the middle. No partial
+  transcript is returned. Always have a fallback.
 - The longest Mandarin test, 51 minutes, peaked at 11.84 GiB over HTTP and took
   up to 18 minutes. Do not run recordings of that length while another large
   model is loaded on a 64 GiB Mac. The one test beside a 22 GiB language model
   was stopped when less than 6 GiB was available.
-- After a Mandarin 422, 500 or 504, resubmit to `paraformer` once no other local job is in
-  flight. Selecting it switches the worker and fails pending jobs.
+- After a 422, 500 or 504, resubmit Mandarin to `paraformer` and English to `qwen3-asr`,
+  which gives no speakers, once no other local job is in flight. Selecting another
+  model switches the worker and fails pending jobs.
 - JSON returns timestamped `segments` with recording-local `speaker` labels.
   Split JSON results carry `unlinked_speakers`, including an empty list when
   all returned labels link. The listed labels began after the first part and
   may be new people or new labels for people already heard. Text, SRT and
   WebVTT also carry speaker labels. Detectable incomplete output,
   invalid timestamps or speaker data, and an exhausted token budget return HTTP 422.
-- For Mandarin, an uncovered tail over 15 s triggers an audio check. A decode failure or a
+- An uncovered tail over 15 s in Mandarin, or over 30 s in a part of a split English
+  recording, triggers an audio check. A decode failure or a
   decoded end more than 2 s short of the probed duration returns HTTP 422.
-  After this check, the tail passes if the last audible sample is at most 15 s
+  After this check, the tail passes if the last audible sample is at most that long
   after the covered end.
   Otherwise, MOSS checks the last 180 s before the covered end and the remaining
   audio once. The first end must be at 210 s or later and the audible tail at most 600 s.
@@ -233,7 +236,7 @@ Early interpretation:
 | Local dictation | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
 | English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
 | Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++. `moss-transcribe-diarize` with `language=zh` was more accurate in [round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) and awaits live acceptance |
-| English multi-speaker continuous speech up to 30 minutes | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
+| English multi-speaker continuous speech | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
 
 The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger
 Qwen3 text on earlier samples but had costly, fragmented, incomplete speaker

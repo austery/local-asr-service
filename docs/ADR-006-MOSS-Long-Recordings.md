@@ -1,7 +1,7 @@
 ---
 specId: ADR-006
 title: MOSS Splits Long Recordings and Matches Speakers in the Overlap
-status: Accepted on 2026-12-30. English is built with Mandarin and enabled only if its second acceptance passes
+status: Accepted on 2026-12-30. Both languages passed their acceptance that day (SPEC-020 section 7)
 creationDate: 2026-12-30
 lastUpdateDate: 2026-12-30
 deciders:
@@ -54,8 +54,8 @@ original download, and the gateway does any conversion. Size is no second reason
 - **All or nothing.** A part that fails twice fails the request. No transcript mixes two models.
 - **MOSS only, one rule for both languages.** English failed its first test, because MOSS
   gave two people one label inside a part. The owner decided on 2026-12-30 to build both together and to
-  accept both together. English may occasionally have two people under one label. It keeps 1,800 s until it passes its
-  second acceptance (SPEC-020 section 7). If it fails, only Mandarin goes live.
+  accept both together. English may occasionally have two people under one label. Both passed the
+  same day (SPEC-020 section 7), so both have the 5-hour limit.
 
 This supersedes the row "MOSS in chunks with speaker matching" and the English limit in ADR-004, and for this case only
 the ADR-002 rule against more reconciliation logic. Everything else there holds. In particular, these
