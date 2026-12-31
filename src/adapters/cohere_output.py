@@ -87,13 +87,27 @@ def _normalize_segment(segment: object, offset: float) -> CohereSegment:
     return {"start": start, "end": end, "text": _text(_field(segment, "text")), "words": words}
 
 
+def _require_complete_alignment(result: object) -> None:
+    unaligned_words = _field(result, "unaligned_words")
+    if unaligned_words is None:
+        return
+    if not isinstance(unaligned_words, list):
+        raise TranscriptionOutputError("Cohere returned invalid unaligned_words metadata.")
+    if unaligned_words:
+        raise TranscriptionOutputError(
+            f"Cohere could not align {len(unaligned_words)} words with the audio, so the transcript "
+            "and its timing are incomplete. Try another model such as paraformer."
+        )
+
+
 def normalize_cohere_chunks(
     results: list[object], chunk_offsets: list[float], duration: float, language: str
 ) -> CohereOutput:
-    """Offset aligned timestamps into the recording and validate word order and bounds."""
+    """Validate alignment, then offset word timestamps into the recording."""
     segments: list[CohereSegment] = []
     text_parts: list[str] = []
     for result, offset in zip(results, chunk_offsets, strict=True):
+        _require_complete_alignment(result)
         raw_segments = _field(result, "segments")
         chunk_segments = (
             [_normalize_segment(segment, offset) for segment in raw_segments]

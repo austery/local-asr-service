@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Return HTTP 422 for `cohere-transcribe-2b` in every response format when
+  any chunk reports unaligned words or malformed alignment metadata.
+
 - Retire Deepgram. Both `deepgram-nova-3-diarize` and `nova-3` return HTTP 400
   before submission and fail at startup. The `DEEPGRAM_*` settings were removed
   and are ignored if still set. Use a local alias or call Deepgram directly.

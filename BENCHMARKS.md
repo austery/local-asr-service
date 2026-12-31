@@ -15,8 +15,8 @@ Python 3.12.15. Gateway `d816245` used FunASR 1.4.29, MLX 0.33.0 and
 MLX Audio 0.6.12. The [run data](docs/benchmarks/http.json) records the
 lock hash, weights, versions and individual requests. Results describe this
 setup. Paraformer and MOSS assign speakers. Qwen and Cohere transcribe text.
-For Cohere, check [subtitle coverage](#cohere-subtitle-coverage) before
-relying on word timestamps.
+The [Cohere subtitle coverage checks](#cohere-subtitle-coverage) document
+the alignment failures behind the gateway's HTTP 422 rule.
 
 ### HTTP latency
 
@@ -109,7 +109,7 @@ identify the cause or establish stability on other recordings.
 
 ### Cohere subtitle coverage
 
-**Check the transcript before using Mandarin subtitles.** On R8008_M8013
+In the original HTTP run at `d816245` on R8008_M8013
 (296.84 seconds), Cohere returned 1,040 normalized characters with 11.05%
 CER. Only five word entries had timestamps. Seven of ten segments contained
 text but no words. SRT and WebVTT both succeeded, yet each contained just
@@ -121,7 +121,7 @@ We also [checked the model output directly](docs/benchmarks/cohere-alignment.csv
 on the same three inputs. Before gateway processing, MLX Audio 0.6.12
 reported **994 unaligned entries** and five timed entries on R8008_M8013.
 The other two recordings had no unaligned entries. The gateway preserved
-the transcript and all available timed words in each case. Its JSON omits
+the transcript and all available timed words in each case. Its JSON omitted
 the upstream alignment warning. A word entry can contain more than one
 character. This comparison locates the missing timings before subtitle
 rendering. It does not explain why the aligner failed.
@@ -135,6 +135,20 @@ R8009_M8018 had 1,373 normalized characters in 48 cues and R8007_M8010 had
 show that cues align with the speech or that the transcript is accurate.
 See the [reproduction command](docs/reproduce.md#compare-mandarin-subtitles)
 and `subtitle_check` in the [run data](docs/benchmarks/http.json).
+
+**2026-12-30 recheck.** HTTP gateway at `7a95061`, with `mlx-audio` 0.6.12
+from `uv.lock`. The error-rate comparisons use public audio references.
+
+| Reference | Metric | `qwen3-asr` | `cohere-transcribe-2b` |
+| --- | --- | ---: | ---: |
+| R8009_M8018-excerpt | CER | 8.22% | 11.40% |
+| ami-a-180 | WER (verbatim / no fillers) | 15.61% / 15.03% | 9.30% / 8.39% |
+| ES2004a | WER (verbatim / no fillers) | 19.55% / 16.58% | 16.45% / 14.47% |
+
+Neither model triggered the repetition-loop guard on these public samples.
+On a private 53-minute Mandarin recording, Cohere left 2,370 words unaligned
+from about 2,570 seconds. The gateway now returns HTTP 422 whenever any chunk
+reports unaligned words, for every response format.
 
 ## Mandarin meetings · December 26, 2026
 

@@ -11,7 +11,7 @@
 |-------|-----------------|----------|:-----------:|-------|
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
-| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental, explicit verbatim transcription with word timestamps |
+| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. Unaligned words return HTTP 422. |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English up to 30 minutes, Mandarin up to 3,100 seconds |
 
 ## Language values
@@ -100,19 +100,18 @@ and the [duration evaluation](.scratch/runtime-upgrades-moss/evidence/2026-09-07
 Select `cohere-transcribe-2b` or its full model ID on each request. Both are
 rejected as startup `MODEL_ID`. Passthrough returns HTTP 400 while its worker
 is loaded and uses the configured startup model after that worker exits.
+PureSubs uses this alias in `qwen-loop-fallback.ts` to retry a `qwen3-asr`
+repetition-loop rejection with `response_format=verbose_json`.
 
 - Set `language` to `ar de el en es fr it ja ko nl pl pt vi zh` or `auto`.
   Use the known language for short clips. With `auto`, the model does not
   report the detected language.
 - Decoding uses verbatim mode and requests word timestamps relative to the
-  recording. SRT and WebVTT build cues from the words in JSON. A segment can
-  contain text but no timed words. In [one Mandarin check](BENCHMARKS.md#cohere-subtitle-coverage)
-  both subtitle formats contained only six of 1,040 normalized characters.
-  Inspect `verbose_json` and compare text before using the subtitles.
-- Use it for long multi-speaker Mandarin recordings or retry a request
-  explicitly after a Qwen repetition-loop rejection. The raw model benchmark
-  measured about 5 GB peak MLX memory. See the
-  [SPEC-017 evidence and gateway acceptance plan](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md).
+  recording. SRT and WebVTT build cues from aligned words. If any chunk
+  reports unaligned words, the gateway returns HTTP 422 for every response
+  format, including text and JSON. See the [subtitle coverage evidence](BENCHMARKS.md#cohere-subtitle-coverage).
+- The raw model benchmark measured about 5 GB peak MLX memory.
+  See the [SPEC-017 evidence and gateway acceptance plan](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md).
 
 ## Retired Profiles
 

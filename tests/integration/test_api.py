@@ -9,9 +9,10 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from starlette.types import Message, Scope
 
+from src.adapters.cohere_output import normalize_cohere_chunks
 from src.core.base_engine import EngineCapabilities
 from src.core.funasr_engine import FunASREngine
-from src.core.model_registry import ModelSpec
+from src.core.model_registry import COHERE_2B_MODEL_ALIAS, ModelSpec
 from src.main import app, cors_origins
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
@@ -538,6 +539,32 @@ def test_paraformer_subtitles_need_usable_sentence_times(sentences, response_for
     response = _paraformer_subtitle_response(sentences, response_format)
     assert response.status_code == 422
     assert "Model returned" in response.json()["detail"]
+
+
+def test_cohere_unaligned_words_return_422_for_verbose_json() -> None:
+    service = _make_mock_service(EngineCapabilities(timestamp=True), None)
+
+    async def submit(file: UploadFile, params: dict[str, object], **kwargs: object) -> ExecutionResult:
+        assert params["output_format"] == "json"
+        normalized = normalize_cohere_chunks([
+            {"text": "private tail", "unaligned_words": [{"word": "private"}, {"word": "tail"}]},
+        ], [0.0], 1.0, "en")
+        return ExecutionResult(
+            {"text": normalized["text"], "language": normalized["language"]}, COHERE_2B_MODEL_ALIAS,
+        )
+
+    service.submit = AsyncMock(side_effect=submit)
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(
+            "/v1/audio/transcriptions", files={"file": ("a.wav", b"x", "audio/wav")},
+            data={"model": COHERE_2B_MODEL_ALIAS, "language": "en", "response_format": "verbose_json"},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Cohere could not align 2 words with the audio, so the transcript and its timing "
+        "are incomplete. Try another model such as paraformer."
+    )
 
 
 @pytest.mark.parametrize(("response_format", "body"), [("srt", ""), ("vtt", "WEBVTT\n\n")])

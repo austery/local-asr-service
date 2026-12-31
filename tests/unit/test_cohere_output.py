@@ -52,6 +52,22 @@ def test_joins_window_text_using_the_recording_language() -> None:
     assert normalize_cohere_chunks([result], [0], 2, "auto")["text"] == "你好世界"
 
 
+@pytest.mark.parametrize("result", [
+    {"text": "Hello"}, {"text": "Hello", "unaligned_words": None}, {"text": "Hello", "unaligned_words": []},
+    SimpleNamespace(text="Hello"), SimpleNamespace(text="Hello", unaligned_words=None),
+    SimpleNamespace(text="Hello", unaligned_words=[]),
+])
+def test_accepts_missing_or_empty_unaligned_words(result: object) -> None:
+    assert normalize_cohere_chunks([result], [0], 2, "en") == {"text": "Hello", "language": "en", "segments": []}
+
+
+@pytest.mark.parametrize("unaligned_words", ["", (), {"word": "private"}, False])
+def test_rejects_malformed_unaligned_words(unaligned_words: object) -> None:
+    result = {"text": "Hello", "unaligned_words": unaligned_words}
+    with pytest.raises(TranscriptionOutputError, match=r"^Cohere returned invalid unaligned_words metadata\.$"):
+        normalize_cohere_chunks([result], [0], 2, "en")
+
+
 @pytest.mark.parametrize(("first", "second", "expected"), [
     ("用", "Python", "用 Python"),
     ("Python", "写", "Python 写"),

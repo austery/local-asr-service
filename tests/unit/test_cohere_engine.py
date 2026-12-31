@@ -103,6 +103,49 @@ def test_transcribes_each_chunk_in_verbatim_mode_with_aligned_words(
         )
 
 
+@pytest.mark.parametrize(("response_format", "failing_chunk"), [
+    ("srt", 0), ("vtt", 0), ("json", 0), ("verbose_json", 0), ("txt", 0), ("text", 0),
+    ("verbose_json", 1),
+])
+def test_rejects_unaligned_words_and_cleans_artifacts(
+    runtime: tuple[MlxAudioEngine, MagicMock], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    response_format: str, failing_chunk: int,
+) -> None:
+    engine, chunker = runtime
+    upload = tmp_path / "original.wav"
+    upload.touch()
+    paths = [tmp_path / f"original.chunk_{index}.wav" for index in range(failing_chunk + 1)]
+    for path in paths:
+        path.touch()
+    chunker.process_audio_with_offsets.return_value = [
+        AudioChunk(str(path), index * 30.0) for index, path in enumerate(paths)
+    ]
+    chunker.get_audio_duration.return_value = 2.0
+
+    def generate(*, audio: str, output_path: str, **options: object) -> SimpleNamespace:
+        Path(f"{output_path}.txt").touch()
+        is_failing_chunk = audio == str(paths[failing_chunk])
+        text = "First missing tail" if is_failing_chunk else "First"
+        unaligned_words = [{"word": "missing"}, {"word": "tail"}] if is_failing_chunk else []
+        return SimpleNamespace(
+            text=text,
+            segments=[{
+                "text": text, "start": 0.0, "end": 2.0,
+                "words": [{"word": "First", "start": 0.25, "end": 1.0}],
+            }],
+            unaligned_words=unaligned_words,
+        )
+
+    monkeypatch.setattr("src.core.mlx_engine.generate_transcription", generate)
+    with pytest.raises(TranscriptionOutputError) as error:
+        engine.transcribe_file(str(upload), "en", response_format=response_format)
+    assert str(error.value) == (
+        "Cohere could not align 2 words with the audio, so the transcript and its timing "
+        "are incomplete. Try another model such as paraformer."
+    )
+    assert list(tmp_path.iterdir()) == [upload]
+
+
 def test_rejects_a_loop_in_the_second_chunk_and_cleans_all_artifacts(
     runtime: tuple[MlxAudioEngine, MagicMock], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
