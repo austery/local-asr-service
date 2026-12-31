@@ -240,6 +240,12 @@ class TranscriptionService:
         if isinstance(language, str):
             coerced["language"] = language
 
+        if "unlinked_speakers" in result:
+            unlinked = result["unlinked_speakers"]
+            if not isinstance(unlinked, list) or not all(isinstance(label, str) for label in unlinked):
+                raise TypeError("Expected transcription result 'unlinked_speakers' to be a list of strings")
+            coerced["unlinked_speakers"] = unlinked
+
         return coerced
 
 

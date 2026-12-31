@@ -83,8 +83,8 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 | --- | --- | --- |
 | Mandarin meetings and podcasts | `paraformer` (default) | FunASR with CAM++ speaker labels |
 | English, Chinese or mixed speech | `qwen3-asr` | MLX transcription without speaker labels |
-| English conversations up to 30 minutes | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=en`. |
-| Mandarin conversations up to 3,100 seconds | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=zh`. Slower than Paraformer and needs more memory. Long recordings can fail with HTTP 422. Then use `paraformer`. |
+| English conversations up to 5 hours | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=en`. The gateway splits above 1,800 seconds. Two people can share one label. |
+| Mandarin conversations up to 5 hours | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=zh`. The gateway splits above 3,100 seconds. Slower than Paraformer and needs more memory. Long recordings can fail with HTTP 422. Then use `paraformer`. |
 | `qwen3-asr` repetition-loop fallback | `cohere-transcribe-2b` | Experimental, explicit opt-in only. PureSubs uses it for this retry. Unaligned words or untimed text return HTTP 422 across all formats. No speaker labels. |
 
 See [model limits and revisions](MODELS.md) before processing a long recording.

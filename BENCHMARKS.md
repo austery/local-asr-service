@@ -95,8 +95,8 @@ the tested inputs and do not establish a general ranking.
 - **English.** MOSS returned four speakers on ES2004a. Against 2,578 words
   it scored **15.7% WER / 10.9% cpWER**. Removing fillers from both sides
   left 2,467 reference words and **13.9% / 9.3%**. The counts match the
-  [earlier English experiment](#english-meetings). ES2004b exceeds the
-  endpoint's 30-minute MOSS limit.
+  [earlier English experiment](#english-meetings). ES2004b was longer than
+  the 30 minutes that the endpoint accepted then.
 
 **The same text can have different speaker labels.** We also ran
 R8007_M8010 alone three times per interpreter, with a fresh worker for
@@ -267,7 +267,8 @@ Sherpa used English embeddings at threshold 0.90 without a supplied speaker
 count. On ES2004b, Qwen and MOSS differed by just 0.1 percentage point on
 text and 11 points with speaker attribution. The Sherpa combinations are
 experimental. The current MOSS endpoint requires explicit selection and
-English and accepts at most 30 minutes. ES2004b ran outside that HTTP limit.
+English or Mandarin. ES2004b ran outside HTTP, because the gateway had no MOSS
+at that time. The gateway now takes up to 5 hours, in [parts](docs/SPEC-020-MOSS-Long-Recordings.md).
 
 ### Clean studio interview
 
@@ -332,6 +333,6 @@ for the fixtures, repeat counts and limitations.
    both first-request and resident-worker scores.
 2. **Other workloads.** Add a code-switching test, a word-timing reference for
    Cohere and longer inputs for models that accept them. Measure timeouts
-   and omissions separately. Keep MOSS within 30 minutes.
+   and omissions separately.
 3. **Cross-device checks.** Repeat the [demo](examples/README.md) on another
    chip and memory size. Keep first-use downloads separate from cached loads.

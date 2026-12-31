@@ -10,7 +10,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 from src.core.base_engine import render_srt, render_webvtt
 
@@ -40,8 +40,22 @@ ENGLISH_OUTPUT = MossOutputRules("en", 30.0, 0.0)
 MANDARIN_OUTPUT = MossOutputRules("zh", 15.0, 0.5, float_slack=1e-6)
 
 
+class MossSegment(TypedDict):
+    start: float
+    end: float
+    speaker: str
+    text: str
+
+
+class MossPayload(TypedDict):
+    text: str
+    segments: list[MossSegment]
+    duration: float
+    language: str
+
+
 class MossTranscript(NamedTuple):
-    payload: dict[str, object]
+    payload: MossPayload
     covered_end: float
 
 
@@ -62,7 +76,7 @@ class _Segment:
     speaker: str
     text: str
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> MossSegment:
         return {"start": self.start, "end": self.end, "speaker": self.speaker, "text": self.text}
 
 

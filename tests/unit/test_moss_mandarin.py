@@ -150,10 +150,10 @@ def test_mandarin_accepts_exactly_3100_seconds(runtime: Runtime) -> None:
     assert _run(runtime)["duration"] == 3100.0
 
 
-@pytest.mark.parametrize("duration", [3100.001, 0.0, float("nan")])
+@pytest.mark.parametrize("duration", [18000.001, 0.0, float("nan")])
 def test_mandarin_rejects_other_durations_before_inference(runtime: Runtime, duration: float) -> None:
     runtime.set_duration(duration)
-    with pytest.raises(TranscriptionDurationError, match="3100 seconds"):
+    with pytest.raises(TranscriptionDurationError, match="18000 seconds"):
         _run(runtime)
     runtime.generate.assert_not_called()
     assert runtime.mlx.calls == []
@@ -739,8 +739,11 @@ def test_both_passes_run_under_the_same_worker_alarm(runtime: Runtime, audible_t
     ({"language": "en", "duration_seconds": 1800.0}, 900.0),
     ({"language": "zh", "duration_seconds": 60.0}, 900.0),
     ({"language": "zh", "duration_seconds": 3069.2}, 3069.2),
+    ({"language": "en", "duration_seconds": 1800.001}, 1800.001),
+    ({"language": "en", "duration_seconds": 18000.0}, 5700.0),
+    ({"language": "zh", "duration_seconds": 18000.0}, 5700.0),
 ])
-def test_deadline_grows_only_for_mandarin(params: dict[str, object], expected: float) -> None:
+def test_deadline_grows_for_mandarin_and_split_english(params: dict[str, object], expected: float) -> None:
     with patch("src.workers.model_worker.signal.setitimer") as timer:
         with model_worker._inference_deadline(MOSS_MODEL_ID, params):
             pass
@@ -769,7 +772,7 @@ from queue import Queue
 from unittest.mock import Mock, patch
 from src.workers import model_worker
 
-model_worker.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
+model_worker.model_registry.MOSS_INFERENCE_TIMEOUT_SECONDS = 0.05
 jobs = Queue()
 jobs.put(model_worker.WorkerJob("job", "a.wav", {{"language": "zh", "duration_seconds": {duration}}}))
 jobs.put(None)
