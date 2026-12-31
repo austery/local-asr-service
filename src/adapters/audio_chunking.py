@@ -295,23 +295,25 @@ class AudioChunkingService:
         )
 
     def _normalize_audio(self, input_path: str) -> AudioNormalizationResult:
-        """
-        归一化音频到最优格式 (WAV PCM 16kHz Mono)
-        - 单声道（语音不需要立体声）
-        - 16kHz 采样率（Whisper 标准）
-        - PCM s16le 编码（无损，解码极快）
-        """
+        output_path = str(Path(input_path).with_suffix(".normalized.wav"))
+        return self.normalize_audio(input_path, output_path, self.sample_rate)
+
+    @staticmethod
+    def normalize_audio(
+        input_path: str, output_path: str, sample_rate: int,
+    ) -> AudioNormalizationResult:
+        """Reuse a matching mono WAV or write one to the caller's output path."""
         input_p = Path(input_path)
 
         # Fast path: use Python's wave module to check WAV format (no subprocess)
         if input_p.suffix.lower() == ".wav":
             try:
                 with wave.open(input_path, "rb") as wf:
-                    if wf.getnchannels() == 1 and wf.getframerate() == self.sample_rate:
+                    if wf.getnchannels() == 1 and wf.getframerate() == sample_rate:
                         duration = wf.getnframes() / wf.getframerate()
                         file_size = input_p.stat().st_size
                         print(
-                            f"   ✨ Audio is already {self.sample_rate}Hz mono WAV. Skipping normalization."
+                            f"   ✨ Audio is already {sample_rate}Hz mono WAV. Skipping normalization."
                         )
                         return AudioNormalizationResult(
                             normalized_path=input_path,
@@ -321,9 +323,8 @@ class AudioChunkingService:
             except (wave.Error, EOFError):
                 pass  # Let ffmpeg try to read the audio.
 
-        output_path = str(input_p.with_suffix(".normalized.wav"))
         try:
-            timeout = _ffmpeg_timeout(self._get_audio_duration(input_path))
+            timeout = _ffmpeg_timeout(probe_audio_duration(input_path))
         except (RuntimeError, OSError):
             # Some inputs can be decoded even when ffprobe cannot determine their duration.
             timeout = _NORMALIZATION_FALLBACK_TIMEOUT_SECONDS
@@ -337,7 +338,7 @@ class AudioChunkingService:
             "-ac",
             "1",  # Mono
             "-ar",
-            str(self.sample_rate),  # 16kHz
+            str(sample_rate),
             "-c:a",
             "pcm_s16le",  # WAV standard format
             "-y",  # Overwrite
@@ -359,7 +360,7 @@ class AudioChunkingService:
             raise TranscriptionInputError("Could not decode the uploaded audio.") from e
 
         file_size = Path(output_path).stat().st_size
-        duration = self._get_audio_duration(output_path)
+        duration = probe_audio_duration(output_path)
         return AudioNormalizationResult(
             normalized_path=output_path,
             file_size_bytes=file_size,

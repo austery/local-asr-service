@@ -325,7 +325,7 @@ class TestSplitPointAlignment:
 class TestSRTFormat:
     """测试 FunASR 引擎的 SRT 格式输出"""
 
-    def test_format_as_srt(self):
+    def test_format_as_srt(self, tmp_path):
         """验证 SRT 格式输出正确"""
         from src.core.funasr_engine import FunASREngine
 
@@ -338,7 +338,11 @@ class TestSRTFormat:
         ]
 
         engine.model.generate.return_value = [{"text": "speech", "sentence_info": sentence_info}]
-        result = engine.transcribe_file("test.wav", output_format="srt")
+        path = str(tmp_path / "test.wav")
+        with wave.open(path, "wb") as audio:
+            audio.setparams((1, 2, 16_000, 0, "NONE", ""))
+            audio.writeframes(b"\0\0" * 1600)
+        result = engine.transcribe_file(path, output_format="srt")
 
         assert "1\n" in result
         assert "00:00:05,000 --> 00:00:20,000" in result

@@ -501,7 +501,9 @@ def _paraformer_subtitle_response(sentences, response_format, text="speech"):
     engine.model.generate.return_value = [{"text": text, "sentence_info": sentences}]
 
     async def submit(file, params, **kwargs):
-        return ExecutionResult(engine.transcribe_file(file.filename, **params), "paraformer")
+        with patch("src.core.funasr_engine.AudioChunkingService.normalize_audio") as normalize:
+            normalize.return_value.normalized_path = file.filename
+            return ExecutionResult(engine.transcribe_file(file.filename, **params), "paraformer")
 
     service.submit = AsyncMock(side_effect=submit)
     with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:

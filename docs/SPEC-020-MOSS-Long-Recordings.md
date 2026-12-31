@@ -145,11 +145,9 @@ with its tests, so that the repository has one matcher.
   another label. Every split result has the field, even if empty. It lists only labels in the
   returned segments, in order of appearance. The field is absent for one-pass results and other
   models. Text and subtitles do not carry it.
-- **Format.** The caller sends the downloaded file as it is: WebM/Opus, M4A or MP3, any sample rate, mono or stereo.
-  It does not compress it again. The gateway does any conversion. MOSS and Qwen decode to 16 kHz mono themselves.
-  Paraformer reads WebM and M4A through ffmpeg as 16 kHz mono, but loads an MP3 at its own rate and channels: about
-  6 GiB for 5 hours of 44.1 kHz stereo. A separate small change gives Paraformer a 16 kHz mono WAV from the existing
-  ffmpeg helper, before callers send long original files to it.
+- **Format.** Send the original WebM/Opus, M4A or MP3 at any sample rate, mono or stereo.
+  MOSS and Qwen decode to 16 kHz mono. For Paraformer, the gateway passes a 16 kHz mono WAV
+  through unchanged. It uses ffmpeg to convert other inputs to a temporary WAV in that format.
 - **Unknown length.** A WebM without a duration in its header gets 400 on MOSS, as today. Copying it into a new
   WebM with `ffmpeg -c copy` adds the duration without a loss.
 - **File size.** 5 hours are about 275 MiB at 128 kbit/s and 687 MiB at 320 kbit/s. The code default of 200 MiB stays.

@@ -1,11 +1,14 @@
 import gc
 import math
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import assert_never
 
 import torch
 from funasr import AutoModel
 
+from src.adapters.audio_chunking import AudioChunkingService
 from src.core.base_engine import (
     TranscriptionOutputError,
     is_builtin_number,
@@ -133,15 +136,20 @@ class FunASREngine:
         # 从 kwargs 提取 FunASR 特定参数
         use_itn = kwargs.get("use_itn", True)
 
-        # 调用 FunASR 推理
-        res = self.model.generate(
-            input=file_path,
-            cache={},
-            use_itn=use_itn,  # 逆文本标准化 (一百 -> 100)
-            batch_size_s=60,  # 批处理大小 (60秒音频切片)
-            merge_vad=True,  # 自动合并短句
-            merge_length_s=15,
-        )
+        # FunASR can load the entire recording at its original rate and channel count.
+        # The service removes the upload directory even when this process is killed.
+        with TemporaryDirectory(prefix="funasr_input_", dir=Path(file_path).parent) as directory:
+            audio = AudioChunkingService.normalize_audio(
+                file_path, str(Path(directory) / "audio.wav"), sample_rate=16_000,
+            )
+            res = self.model.generate(
+                input=audio.normalized_path,
+                cache={},
+                use_itn=use_itn,  # 逆文本标准化 (一百 -> 100)
+                batch_size_s=60,  # 批处理大小 (60秒音频切片)
+                merge_vad=True,  # 自动合并短句
+                merge_length_s=15,
+            )
 
         # 解析结果
         result_data = res[0] if res else {}
