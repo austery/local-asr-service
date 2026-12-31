@@ -9,7 +9,6 @@
 Reference: puresubs/AudioChunkingService.ts
 """
 
-import errno
 import logging
 import math
 import re
@@ -295,37 +294,40 @@ class AudioChunkingService:
             normalized.normalized_path, cuts, normalized.duration_seconds
         )
 
-    def _normalize_audio(self, input_path: str) -> AudioNormalizationResult:
-        output_path = str(Path(input_path).with_suffix(".normalized.wav"))
-        return self.normalize_audio(input_path, output_path, self.sample_rate)
+    def normalize_audio(self, input_path: str, output_path: str) -> str:
+        """Return a 16 kHz mono WAV: the input if it is one, else a new file at `output_path`."""
+        return self._normalize_audio(input_path, output_path).normalized_path
 
-    @staticmethod
-    def normalize_audio(
-        input_path: str, output_path: str, sample_rate: int,
-    ) -> AudioNormalizationResult:
-        """Reuse a matching mono WAV or write one to the caller's output path."""
+    def _normalize_audio(self, input_path: str, output_path: str | None = None) -> AudioNormalizationResult:
+        """
+        归一化音频到最优格式 (WAV PCM 16kHz Mono)
+        - 单声道（语音不需要立体声）
+        - 16kHz 采样率（Whisper 标准）
+        - PCM s16le 编码（无损，解码极快）
+        """
         input_p = Path(input_path)
 
         # Fast path: use Python's wave module to check WAV format (no subprocess)
         if input_p.suffix.lower() == ".wav":
             try:
                 with wave.open(input_path, "rb") as wf:
-                    if wf.getnchannels() == 1 and wf.getframerate() == sample_rate:
+                    if wf.getnchannels() == 1 and wf.getframerate() == self.sample_rate:
                         duration = wf.getnframes() / wf.getframerate()
                         file_size = input_p.stat().st_size
                         print(
-                            f"   ✨ Audio is already {sample_rate}Hz mono WAV. Skipping normalization."
+                            f"   ✨ Audio is already {self.sample_rate}Hz mono WAV. Skipping normalization."
                         )
                         return AudioNormalizationResult(
                             normalized_path=input_path,
                             file_size_bytes=file_size,
                             duration_seconds=duration,
                         )
-            except (wave.Error, EOFError, RuntimeError):
-                pass  # Let ffmpeg try to read the audio. A wrong chunk length raises RuntimeError.
+            except (wave.Error, EOFError):
+                pass  # Let ffmpeg try to read the audio.
 
+        output_path = output_path or str(input_p.with_suffix(".normalized.wav"))
         try:
-            timeout = _ffmpeg_timeout(probe_audio_duration(input_path))
+            timeout = _ffmpeg_timeout(self._get_audio_duration(input_path))
         except (RuntimeError, OSError):
             # Some inputs can be decoded even when ffprobe cannot determine their duration.
             timeout = _NORMALIZATION_FALLBACK_TIMEOUT_SECONDS
@@ -336,10 +338,12 @@ class AudioChunkingService:
             "ffmpeg",
             "-i",
             input_path,
+            "-v",
+            "error",  # Keep the title of the recording out of the log.
             "-ac",
             "1",  # Mono
             "-ar",
-            str(sample_rate),
+            str(self.sample_rate),  # 16kHz
             "-c:a",
             "pcm_s16le",  # WAV standard format
             "-y",  # Overwrite
@@ -356,13 +360,12 @@ class AudioChunkingService:
             )
         except subprocess.CalledProcessError as e:
             logger.warning("Audio normalization failed (exit %s): %s", e.returncode, e.stderr)
-            # ffmpeg exits with the low byte of -ENOSPC. A full disk is not a fault of the recording.
-            if e.returncode < 0 or e.returncode == 256 - errno.ENOSPC:
+            if e.returncode < 0:
                 raise RuntimeError(f"Audio normalization failed: {e.stderr}") from e
             raise TranscriptionInputError("Could not decode the uploaded audio.") from e
 
         file_size = Path(output_path).stat().st_size
-        duration = probe_audio_duration(output_path)
+        duration = self._get_audio_duration(output_path)
         return AudioNormalizationResult(
             normalized_path=output_path,
             file_size_bytes=file_size,
