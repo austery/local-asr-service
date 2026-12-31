@@ -211,10 +211,6 @@ def _check_mlx_call_signatures(
     )
 
 
-if __name__ == "__main__":
-    _check_mlx_call_signatures()
-
-
 def test_cohere_reports_unaligned_words_on_stt_output() -> None:
     # src/adapters/cohere_output.py treats a missing unaligned_words field as "all aligned".
     # Fail here if mlx-audio renames or drops the field, so that guard cannot silently stop working.
@@ -233,3 +229,7 @@ def test_cohere_reports_unaligned_words_on_stt_output() -> None:
         and any(keyword.arg == "unaligned_words" for keyword in node.keywords)
         for node in ast.walk(cohere)
     )
+
+
+if __name__ == "__main__":
+    _check_mlx_call_signatures()

@@ -113,10 +113,13 @@ def normalize_cohere_chunks(
             [_normalize_segment(segment, offset) for segment in raw_segments]
             if isinstance(raw_segments, list) else []
         )
-        if any(segment["text"] and not segment["words"] for segment in chunk_segments):
-            # Upstream can drop every timed word of a window without listing them as unaligned.
+        spoken = any(any(char.isalnum() for char in segment["text"]) for segment in chunk_segments)
+        if spoken and not any(segment["words"] for segment in chunk_segments):
+            # Upstream can lose every timed word of a chunk without listing them as unaligned.
+            # Checked per chunk: per segment would reject words assigned to a neighbouring segment
+            # and punctuation-only segments, which have no alignable characters.
             raise TranscriptionOutputError(
-                "Cohere returned a transcript segment without word timestamps, so its word timing "
+                "Cohere returned transcript text without word timestamps, so its word timing "
                 "is incomplete. Try another model such as paraformer."
             )
         segments.extend(chunk_segments)

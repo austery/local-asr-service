@@ -108,7 +108,7 @@ repetition-loop rejection with `response_format=verbose_json`.
   report the detected language.
 - Decoding uses verbatim mode and requests word timestamps relative to the
   recording. SRT and WebVTT build cues from aligned words. If any chunk
-  reports unaligned words, or a segment has text but no timed words, the
+  reports unaligned words, or a chunk has text but no timed words, the
   gateway returns HTTP 422 for every response
   format, including text and JSON. See the [subtitle coverage evidence](BENCHMARKS.md#cohere-subtitle-coverage).
 - The raw model benchmark measured about 5 GB peak MLX memory.

@@ -63,7 +63,27 @@ def test_rejects_a_text_segment_without_timed_words_in_a_later_chunk(words: obje
     with pytest.raises(TranscriptionOutputError) as error:
         normalize_cohere_chunks([timed, untimed], [0, 30], 31, "en")
     assert "private" not in str(error.value)
-    assert str(error.value).startswith("Cohere returned a transcript segment without word timestamps")
+    assert str(error.value).startswith("Cohere returned transcript text without word timestamps")
+
+
+@pytest.mark.parametrize("text", [".", "…", "?", "♪"])
+def test_accepts_a_punctuation_only_segment_without_words(text: str) -> None:
+    result = {"segments": [
+        {"text": "a", "start": 0, "end": 1, "words": [{"word": "a", "start": 0, "end": 1}]},
+        {"text": text, "start": 1, "end": 2, "words": []},
+    ], "unaligned_words": []}
+    assert len(normalize_cohere_chunks([result], [0], 2, "en")["segments"]) == 2
+    alone = {"segments": [{"text": text, "start": 0, "end": 1, "words": []}], "unaligned_words": []}
+    assert normalize_cohere_chunks([alone], [0], 2, "en")["segments"][0]["words"] == []
+
+
+def test_accepts_a_segment_whose_words_were_assigned_to_its_neighbour() -> None:
+    result = {"segments": [
+        {"text": "a", "start": 0, "end": 1, "words": [
+            {"word": "a", "start": 0, "end": 0.5}, {"word": "b", "start": 0.9, "end": 1.2}]},
+        {"text": "b", "start": 1, "end": 2, "words": []},
+    ], "unaligned_words": []}
+    assert len(normalize_cohere_chunks([result], [0], 2, "en")["segments"]) == 2
 
 
 def test_accepts_an_empty_text_segment_without_words() -> None:

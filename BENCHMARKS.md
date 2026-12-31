@@ -150,7 +150,7 @@ On a private 53-minute (3,207-second) Mandarin recording, MLX Audio reported
 2,370 unaligned words, and word timing stopped after about 2,570 seconds while
 the text still covered the recording. The gateway returned HTTP 200 at
 `7a95061`. It now returns HTTP 422 for every response format when any chunk
-reports unaligned words or a text segment has no timed words. Unit tests cover
+reports unaligned words or a chunk has text but no timed words. Unit tests cover
 this rule; the real-model check on that recording is pending.
 
 ## Mandarin meetings · December 26, 2026

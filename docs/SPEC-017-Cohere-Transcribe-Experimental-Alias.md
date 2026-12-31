@@ -18,7 +18,7 @@ The owner retained `cohere-transcribe-2b` as an explicit opt-in for the
 `qwen3-asr` repetition-loop fallback only. It is ineligible as a default.
 PureSubs uses `qwen-loop-fallback.ts` to retry with
 `response_format=verbose_json`. If any chunk reports unaligned words,
-or a text segment has no timed words, the gateway returns HTTP 422 for all
+or a chunk has text but no timed words, the gateway returns HTTP 422 for all
 response formats.
 
 The HTTP recheck at `7a95061` used `mlx-audio` 0.6.12 from `uv.lock`.
