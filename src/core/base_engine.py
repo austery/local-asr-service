@@ -68,6 +68,32 @@ def get_error_kind(exc: Exception) -> ErrorKind:
     return kind if isinstance(kind, ErrorKind) else ErrorKind.INTERNAL
 
 
+def describe_exception(exc: BaseException) -> str:
+    """Describe exception types and locations, omitting messages that may contain transcript text."""
+    descriptions: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None:
+        if id(current) in seen:
+            descriptions.append("[exception chain cycle]")
+            break
+        seen.add(id(current))
+
+        kind = type(current)
+        frames: list[str] = []
+        traceback = current.__traceback__
+        while traceback is not None:
+            code = traceback.tb_frame.f_code
+            frames.append(f"{code.co_filename}:{traceback.tb_lineno} in {code.co_name}")
+            traceback = traceback.tb_next
+        locations = " -> ".join(frames) + " (innermost)" if frames else "no traceback"
+        descriptions.append(f"{kind.__module__}.{kind.__qualname__} [{locations}]")
+
+        cause = current.__cause__
+        current = cause if cause is not None else current.__context__
+    return " <- ".join(descriptions)
+
+
 def parse_output_format(value: object) -> OutputFormat:
     """Return the output format for an accepted name. Match exactly and never guess."""
     if isinstance(value, str) and value in _OUTPUT_FORMAT_NAMES:

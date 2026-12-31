@@ -84,6 +84,42 @@ async def test_non_alarm_channel_failure_is_internal_for_all_waiters() -> None:
         await session.close()
 
 
+async def test_failed_disposal_log_omits_malformed_message_and_close_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    marker = "malformed-result-transcript-marker"
+    close_marker = "transport-close-marker"
+    transport = FakeTransport(CONFIG)
+    session = WorkerSession(lambda _: transport)
+
+    def fail_close() -> None:
+        raise OSError(close_marker)
+
+    await session.start(CONFIG)
+    try:
+        reader = session._reader
+        assert reader is not None
+        pending = session.enqueue(WorkerJob("running", "a.wav", {}))
+        with patch.object(transport, "close", side_effect=fail_close):
+            transport.messages.put(("RESULT", marker))
+            with pytest.raises(RuntimeError, match=marker):
+                await asyncio.wait_for(pending, 1)
+            await asyncio.wait_for(reader, 1)
+    finally:
+        await session.close()
+
+    output = caplog.text
+    assert "Worker disposal failed; retaining transport" in output
+    assert "builtins.OSError" in output
+    assert "builtins.RuntimeError" in output
+    assert "test_worker_session.py:" in output
+    assert "in fail_close" in output
+    assert "worker_session.py:" in output
+    assert "in _deliver" in output
+    assert marker not in output
+    assert close_marker not in output
+
+
 async def test_failed_send_does_not_take_deadline_attribution() -> None:
     transport = TerminalTransport(CONFIG)
     session = WorkerSession(lambda _: transport)

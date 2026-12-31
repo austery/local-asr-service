@@ -10,12 +10,13 @@ from httpx import Response
 from starlette.types import Message, Scope
 
 from src.adapters.cohere_output import normalize_cohere_chunks
-from src.core.base_engine import EngineCapabilities
+from src.core.base_engine import EngineCapabilities, ErrorKind
 from src.core.funasr_engine import FunASREngine
 from src.core.model_registry import COHERE_2B_MODEL_ALIAS, ModelSpec
 from src.main import app, cors_origins
 from src.services.execution import ExecutionPlan, ExecutionResult, TranscriptionResult
 from src.services.transcription import TranscriptionService
+from src.services.worker_session import WorkerRemoteError
 
 _PARAFORMER_RESULT = {
     "text": "Integration Test Result",
@@ -119,6 +120,45 @@ _PART_START = (
     b"Content-Type: audio/wav\r\n\r\n"
 )
 _PART_END = b"\r\n--test-boundary--\r\n"
+
+
+@pytest.mark.parametrize("chain", ["cause", "context", "suppressed"])
+def test_internal_worker_error_logs_types_and_locations(
+    chain: str, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str],
+) -> None:
+    marker = "api-transcript-marker"
+    cause_marker = "api-origin-marker"
+
+    async def fail_submission(*args: object, **kwargs: object) -> ExecutionResult:
+        try:
+            raise ValueError(cause_marker)
+        except ValueError as origin:
+            error = WorkerRemoteError(ErrorKind.INTERNAL, marker)
+            if chain == "cause":
+                raise error from origin
+            if chain == "suppressed":
+                raise error from None
+            raise error  # noqa: B904 - Exercise implicit exception chaining.
+
+    service = _make_mock_service(EngineCapabilities(), _NO_TIMESTAMP_RESULT)
+    service.submit.side_effect = fail_submission
+    with patch("src.main.TranscriptionService", return_value=service), TestClient(app) as client:
+        response = client.post(_UPLOAD_PATH, files={"file": ("test.wav", b"fake audio", "audio/wav")})
+
+    request_id = response.headers["X-Request-ID"]
+    assert response.status_code == 500
+    assert response.json() == {"detail": f"Internal server error occurred. (Request ID: {request_id})"}
+    assert request_id
+    stdout, stderr = capfd.readouterr()
+    output = caplog.text
+    assert f"[{request_id}] Transcription failed" in output
+    assert "src.services.worker_session.WorkerRemoteError" in output
+    assert "builtins.ValueError" in output
+    assert "test_api.py:" in output
+    assert "in fail_submission" in output
+    for captured in (output, stdout, stderr):
+        assert marker not in captured
+        assert cause_marker not in captured
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from typing import ClassVar, Literal
 
-from src.core.base_engine import ErrorKind
+from src.core.base_engine import ErrorKind, describe_exception
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig, WorkerTransport
 
@@ -154,9 +154,11 @@ class WorkerSession:
             # before reusing the slot; cleanup failure keeps the transport owned.
             try:
                 await finish_cleanup(asyncio.to_thread(transport.close))
-            except Exception:
+            except Exception as disposal_error:
                 # The next start/close retries disposal and exposes any failure.
-                logging.getLogger(__name__).exception("Worker disposal failed; retaining transport")
+                logging.getLogger(__name__).error(
+                    "Worker disposal failed; retaining transport: %s", describe_exception(disposal_error),
+                )
 
     def _deliver(self, message: object) -> None:
         if not isinstance(message, tuple) or len(message) < _RESULT_MESSAGE_SIZE:
