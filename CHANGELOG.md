@@ -4,6 +4,8 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Log exception types and code locations for failed transcriptions. Omit exception messages.
+
 - Return HTTP 422 for `cohere-transcribe-2b` in every response format when
   any chunk reports unaligned words or malformed alignment metadata, or a
   gateway chunk has spoken text (letters or digits) but no timed words.

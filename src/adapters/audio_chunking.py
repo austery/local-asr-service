@@ -284,7 +284,7 @@ class AudioChunkingService:
             except AudioToolTimeoutError:
                 raise
             except Exception as e:
-                print(f"   ⚠️  Failed at {threshold}: {e}")
+                print(f"   ⚠️  Failed at {threshold}: {type(e).__name__}")
                 continue
 
         # Each sample must belong to exactly one window.
@@ -484,7 +484,7 @@ class AudioChunkingService:
         except AudioToolTimeoutError:
             raise
         except Exception as e:
-            print(f"   ❌ Silence detection failed: {e}")
+            print(f"   ❌ Silence detection failed: {type(e).__name__}")
             return []
 
     def _try_silence_split(
