@@ -46,10 +46,29 @@ def test_chunk_and_segment_formats_and_recording_offsets(
 
 def test_joins_window_text_using_the_recording_language() -> None:
     result = {"text": "你好 世界", "segments": [
-        {"text": "你好", "start": 0, "end": 1},
-        {"text": "世界", "start": 1, "end": 2},
+        {"text": "你好", "start": 0, "end": 1, "words": [{"word": "你好", "start": 0, "end": 1}]},
+        {"text": "世界", "start": 1, "end": 2, "words": [{"word": "世界", "start": 1, "end": 2}]},
     ]}
     assert normalize_cohere_chunks([result], [0], 2, "auto")["text"] == "你好世界"
+
+
+@pytest.mark.parametrize("words", [[], None])
+def test_rejects_a_text_segment_without_timed_words_in_a_later_chunk(words: object) -> None:
+    timed = {"segments": [{"text": "a b", "start": 0, "end": 1, "words": [
+        {"word": "a", "start": 0, "end": 0.4}, {"word": "b", "start": 0.5, "end": 1}]}], "unaligned_words": []}
+    untimed_segment: dict[str, object] = {"text": "private words", "start": 0, "end": 1}
+    if words is not None:
+        untimed_segment["words"] = words
+    untimed = {"segments": [untimed_segment], "unaligned_words": []}
+    with pytest.raises(TranscriptionOutputError) as error:
+        normalize_cohere_chunks([timed, untimed], [0, 30], 31, "en")
+    assert "private" not in str(error.value)
+    assert str(error.value).startswith("Cohere returned a transcript segment without word timestamps")
+
+
+def test_accepts_an_empty_text_segment_without_words() -> None:
+    result = {"segments": [{"text": "  ", "start": 0, "end": 1, "words": []}], "unaligned_words": []}
+    assert normalize_cohere_chunks([result], [0], 2, "en")["segments"][0]["words"] == []
 
 
 @pytest.mark.parametrize("result", [

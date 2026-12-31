@@ -95,8 +95,8 @@ def _require_complete_alignment(result: object) -> None:
         raise TranscriptionOutputError("Cohere returned invalid unaligned_words metadata.")
     if unaligned_words:
         raise TranscriptionOutputError(
-            f"Cohere could not align {len(unaligned_words)} words with the audio, so the transcript "
-            "and its timing are incomplete. Try another model such as paraformer."
+            f"Cohere could not align {len(unaligned_words)} words with the audio. The transcript may "
+            "not match the audio and its word timing is incomplete. Try another model such as paraformer."
         )
 
 
@@ -113,6 +113,12 @@ def normalize_cohere_chunks(
             [_normalize_segment(segment, offset) for segment in raw_segments]
             if isinstance(raw_segments, list) else []
         )
+        if any(segment["text"] and not segment["words"] for segment in chunk_segments):
+            # Upstream can drop every timed word of a window without listing them as unaligned.
+            raise TranscriptionOutputError(
+                "Cohere returned a transcript segment without word timestamps, so its word timing "
+                "is incomplete. Try another model such as paraformer."
+            )
         segments.extend(chunk_segments)
         segment_texts = [segment["text"] for segment in chunk_segments if segment["text"]]
         if segment_texts:

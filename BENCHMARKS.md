@@ -146,9 +146,12 @@ from `uv.lock`. The error-rate comparisons use public audio references.
 | ES2004a | WER (verbatim / no fillers) | 19.55% / 16.58% | 16.45% / 14.47% |
 
 Neither model triggered the repetition-loop guard on these public samples.
-On a private 53-minute Mandarin recording, Cohere left 2,370 words unaligned
-from about 2,570 seconds. The gateway now returns HTTP 422 whenever any chunk
-reports unaligned words, for every response format.
+On a private 53-minute (3,207-second) Mandarin recording, MLX Audio reported
+2,370 unaligned words, and word timing stopped after about 2,570 seconds while
+the text still covered the recording. The gateway returned HTTP 200 at
+`7a95061`. It now returns HTTP 422 for every response format when any chunk
+reports unaligned words or a text segment has no timed words. Unit tests cover
+this rule; the real-model check on that recording is pending.
 
 ## Mandarin meetings · December 26, 2026
 

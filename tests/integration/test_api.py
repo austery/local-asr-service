@@ -562,8 +562,8 @@ def test_cohere_unaligned_words_return_422_for_verbose_json() -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"] == (
-        "Cohere could not align 2 words with the audio, so the transcript and its timing "
-        "are incomplete. Try another model such as paraformer."
+        "Cohere could not align 2 words with the audio. The transcript may not match the "
+        "audio and its word timing is incomplete. Try another model such as paraformer."
     )
 
 

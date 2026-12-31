@@ -18,7 +18,8 @@ The owner retained `cohere-transcribe-2b` as an explicit opt-in for the
 `qwen3-asr` repetition-loop fallback only. It is ineligible as a default.
 PureSubs uses `qwen-loop-fallback.ts` to retry with
 `response_format=verbose_json`. If any chunk reports unaligned words,
-the gateway returns HTTP 422 for all response formats.
+or a text segment has no timed words, the gateway returns HTTP 422 for all
+response formats.
 
 The HTTP recheck at `7a95061` used `mlx-audio` 0.6.12 from `uv.lock`.
 On R8009_M8018-excerpt, CER was 8.22% for Qwen and 11.40% for Cohere.
@@ -26,8 +27,9 @@ On ami-a-180, WER (verbatim / no fillers) was 15.61% / 15.03% for Qwen
 and 9.30% / 8.39% for Cohere. On ES2004a, it was 19.55% / 16.58% for
 Qwen and 16.45% / 14.47% for Cohere. Neither model triggered the loop guard
 on those public references. On a private 53-minute Mandarin recording,
-Cohere left 2,370 words unaligned from about 2,570 seconds. That output
-now returns HTTP 422. See the [subtitle coverage recheck](../BENCHMARKS.md#cohere-subtitle-coverage).
+MLX Audio reported 2,370 unaligned words, and word timing stopped after about
+2,570 of 3,207 seconds. The gateway returned HTTP 200 there; the new rule
+rejects that output with HTTP 422 (real-model confirmation pending). See the [subtitle coverage recheck](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ## 1. Decision question
 

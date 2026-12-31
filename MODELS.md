@@ -11,7 +11,7 @@
 |-------|-----------------|----------|:-----------:|-------|
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
-| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. Unaligned words return HTTP 422. |
+| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. Unaligned words or untimed text return HTTP 422. |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English up to 30 minutes, Mandarin up to 3,100 seconds |
 
 ## Language values
@@ -108,7 +108,8 @@ repetition-loop rejection with `response_format=verbose_json`.
   report the detected language.
 - Decoding uses verbatim mode and requests word timestamps relative to the
   recording. SRT and WebVTT build cues from aligned words. If any chunk
-  reports unaligned words, the gateway returns HTTP 422 for every response
+  reports unaligned words, or a segment has text but no timed words, the
+  gateway returns HTTP 422 for every response
   format, including text and JSON. See the [subtitle coverage evidence](BENCHMARKS.md#cohere-subtitle-coverage).
 - The raw model benchmark measured about 5 GB peak MLX memory.
   See the [SPEC-017 evidence and gateway acceptance plan](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md).

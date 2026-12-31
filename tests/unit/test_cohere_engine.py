@@ -140,8 +140,8 @@ def test_rejects_unaligned_words_and_cleans_artifacts(
     with pytest.raises(TranscriptionOutputError) as error:
         engine.transcribe_file(str(upload), "en", response_format=response_format)
     assert str(error.value) == (
-        "Cohere could not align 2 words with the audio, so the transcript and its timing "
-        "are incomplete. Try another model such as paraformer."
+        "Cohere could not align 2 words with the audio. The transcript may not match the "
+        "audio and its word timing is incomplete. Try another model such as paraformer."
     )
     assert list(tmp_path.iterdir()) == [upload]
 
