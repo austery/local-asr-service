@@ -119,7 +119,8 @@ not learn about parts.
      first at the same time. The kept side wins.
    - Words are repeated: part of a turn that comes back, or a whole turn that the parts date to different sides of the cut.
      Speech inside a segment of a minute or more is uneven, so its words are looked for in the wrong place, and sentences that are
-     there come back. One of 29 real joins repeated 29 s in this way (section 7).
+     there come back. Two transcripts of a long segment can also differ in more than 10 scattered words. Two of 39 real joins
+     repeated 29 s and 40 s in these ways (section 7).
    - Words that no transcript has stay missing.
 
    The log gives the restored segments and seconds of every join.
@@ -265,7 +266,8 @@ Every join of the acceptance recordings. "Linked" and "new" count labels of the 
 
 **It also showed a needless repeat of 29 s.** One part had a turn of 115 s in a single segment. The rule guessed the place of its words
 from even speech, guessed wrong, and brought two sentences back that were already there. Of the other 28 joins of saved and
-accepted recordings, 22 have none and six have at most 3.8 s. Two ways to avoid it were tried on 29 joins and not used, because they can hide
+accepted recordings, 22 have none and six have at most 3.8 s. The recording over 4 hours has ten joins at other places. One of them
+repeated a segment of 40 s with 216 words, because 13 words spread over it were written differently in the other part. Two ways to avoid it were tried on 29 joins and not used, because they can hide
 real losses. The search in the whole segment missed 10 of 114 sentences cut out on purpose, against 1 today. A search a tenth
 further missed no more, but then a reply that repeats and contradicts an earlier sentence was taken for that sentence. A visible repeat is
 better than an invisible loss.
@@ -278,7 +280,7 @@ Results of 2026-12-30:
 | --- | --- |
 | V5, 51 min in one pass, equals its saved output | Passed: all 771 segments, 16 min, peak 10.5 GiB. A first run sent the MP3 instead of the saved WAV and differed (764 segments), because upstream decodes MP3 slightly differently |
 | Two saved recordings, 98 and 132 min, equal the experiment's parts joined by this code | Passed: 1,603 and 1,718 segments, 20 and 26 min, no retry. Both went up as the original MP3. The code adds 14 segments (6.4 s) and 4 segments (1.6 s) to the experiment's own join and changes nothing else |
-| Over 4 hours inside the deadline, on an idle Mac | PENDING_LONG |
+| Over 4 hours inside the deadline, on an idle Mac | Passed on the second file: 4 h 39 min in 53 min, limit 95 min. 11 parts, no retry, peak 7.93 GiB |
 | 80 s of WebM/Opus, M4A and MP3 on MOSS, Paraformer and Qwen | Passed, nine times 200 |
 | Peak at most 14 GiB, more than 6 GiB available, every job inside its deadline | Passed, highest peak 10.69 GiB, lowest available 25 GiB |
 | Worker killed during part 2, and during a short job | Passed: 500, no files left, the next request works |
@@ -297,6 +299,10 @@ Approved on 2026-12-30: the boundary change in ADR-006, the 5-hour limit, the fi
 the unused matcher. The same day the owner asked for one rule in both languages, with file size as the only other limit.
 
 Also approved that day: English is built now and enabled only after the acceptance in section 7, which it passed.
+
+**Rather repeat than lose**, decided the same day. Any later change of the rule that brings speech back must first show that it loses
+no more than before. Repeats are left to the caller, whose language model step can remove them. It must not remove similar
+sentences at another time or by another person, because the second can contradict the first.
 
 Open: merging, deployment, and the `.env` upload limit, each on its own.
 
