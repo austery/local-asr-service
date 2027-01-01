@@ -322,10 +322,10 @@ Approved on 2026-12-29:
 1. Acceptance rule 1 as written in section 6, without repeating the eleven recordings.
 2. The reduced part 2.
 
+Merged and deployed on 2026-12-29. PureSubs routes Mandarin to MOSS with the automatic fallback.
+
 Open:
 
-- Merging and deployment, each on its own. PureSubs must have the automatic fallback in place
-  before it sends Mandarin to MOSS.
 - Lossless input from PureSubs. It waits until this change is in use.
 - What happens to Paraformer after acceptance. It is the fallback here, so it should not be
   retired while option (a) is in use.

@@ -198,10 +198,8 @@ FunASR and MLX share one resident subprocess and its serial queue.
 `_spawn_lock`, with no general resident-job deadline. A stuck or
 memory-exhausting job can affect other aliases that share the worker, including
 the PureSubs default `paraformer`. This leaves containment unproven for shared
-worker engines. MOSS has a 900 s alarm for one-pass English. The alarm uses
-the audio length for Mandarin and split English, between 900 s and 5,700 s.
-If it fires, the worker
-exits. The timed-out request returns 504 and queued requests return 503. The parent imports
+worker engines. Only MOSS has an [alarm](../../MODELS.md#bounded-moss-opt-in).
+If it fires, the worker exits. The timed-out request returns 504 and queued requests return 503. The parent imports
 `src/adapters/media_probe.py` to check the MOSS upload duration before startup
 or enqueue.
 
@@ -209,7 +207,8 @@ PureSubs sends `moss-transcribe-diarize` for recordings with several speakers an
 resubmits rejected ones to its fallback models. Its repository holds the current
 routing. The gateway takes the original upload in both languages, splits long
 recordings inside one job and joins the result. The [model reference](../../MODELS.md#bounded-moss-opt-in)
-has the limits. The optional JSON field `unlinked_speakers` is part of the contract.
+has the limits. The optional JSON field `unlinked_speakers` is part of the contract, so a
+change to it touches Structure.
 It names speaker labels that could not be linked across parts. See
 [SPEC-020](../SPEC-020-MOSS-Long-Recordings.md).
 
@@ -306,7 +305,7 @@ Other paths still marked **Unknown**:
   this file and anything under `docs/agents/`, ADRs (`docs/ADR-*.md`), accepted
   specs (`docs/SPEC-*.md`), and the plans that `AGENTS.md` or `MODELS.md` treat
   as contracts or acceptance criteria.
-- **Acceptance and roadmap records.** `docs/2026-*-upgrade.md` (cited by
+- **Acceptance and roadmap records.** `docs/20*-upgrade.md` (cited by
   `CHANGELOG.md` as upgrade evidence; `docs/2026-11-01-funasr-1419-upgrade.md`
   records the owner's acceptance basis),
   the historical September 2026 MOSS plans under `docs/plans/`, and

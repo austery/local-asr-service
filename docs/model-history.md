@@ -20,18 +20,16 @@ model-selection reports are kept in a separate
 
 ## Removed aliases
 
-### qwen3-asr-mini (Qwen3-ASR-1.7B-4bit) — Removed 2026-02-25
+### qwen3-asr-mini (Qwen3-ASR-1.7B-4bit), removed 2026-02-25
 
-- **Short audio**: 36.3x RTF (60s) — looked promising
-- **Long audio**: 9.3x RTF (23min) — 4× degradation due to autoregressive token dependencies
-- **Verdict**: Inferior to `paraformer` for the primary use case. `qwen3-asr` (8-bit) retained for English short clips with lower memory than paraformer.
+It looked fast on 60 s of audio but was slower than the 8-bit model on a 23-minute
+recording, so it had no use of its own.
 
-### parakeet (parakeet-tdt-0.6b-v2) — Removed 2026-02-25
+### parakeet (parakeet-tdt-0.6b-v2), removed 2026-02-25
 
-- **Short audio**: 121.7x RTF (60s) — fastest model tested
-- **Long audio**: ❌ Metal OOM crash on >5min audio
-- **Root cause**: MLX Metal memory budget exceeded on full-length sequences; chunking threshold (50min) too high for this model
-- **Verdict**: Cannot be used in production until OOM is fixed. Re-evaluate if chunking is implemented per-engine.
+The fastest model on 60 s of audio. It ran out of Metal memory on recordings over
+5 minutes, because the 50-minute split threshold was too high for it. A new trial
+would need a split length per engine.
 
 ## Paraformer and SenseVoice
 
@@ -40,8 +38,6 @@ SenseVoice Small was retired on 2026-12-08.
 | Dimension | SEACO-Paraformer | SenseVoiceSmall (retired) |
 |-----------|--------------------------|-----------------|
 | Architecture | Non-autoregressive encoder-decoder + CIF | Non-autoregressive encoder-only |
-| Mandarin CER | **1.95%** | 2.96% |
-| Mixed CER | 9.65% | **6.71%** |
 | Timestamps | ✅ | ❌ |
 | Speaker diarization | ✅ (with CAM++) | ❌ |
 | Emotion tags | ❌ | ✅ (`<\|HAPPY\|>` etc.) |
@@ -74,28 +70,24 @@ Early interpretation:
   expected for a familiar long
   Mandarin conversation; mixed English terms were imperfect but
   recognizable.
-- `paraformer` remains the structurally safest long-form meeting path when
-  timestamp density, SRT correctness, and diarization matter.
-- `qwen3-asr` can produce usable long-form text when given the runtime's expected
-  language value, but its long-audio segment granularity is too coarse for SRT or
-  downstream speaker/timeline workflows in this probe.
+- `paraformer` was the safest choice then for timestamps, SRT and speaker labels.
+- `qwen3-asr` gave usable text, but its segments were too long for SRT in this probe.
 
-### Short Audio (60s, two-speaker English conversation, 2026-02-25)
+### First speed comparison, 2026-02-25
 
-| Model | RTF | Realtime | Notes |
-|-------|-----|----------|-------|
-| `paraformer` | 0.13 | 7.6x | Slower on short clips |
-| `sensevoice-small` (retired) | ~0.067 | ~15x | No timestamps |
-| `qwen3-asr` | 0.028 | 36.3x | Good on short clips |
+Speed in multiples of real time, on an M1 Max, without model loading. From
+[SPEC-008](_archive/SPEC-008-Dynamic-Model-Switching.md), section 12.2.
 
-### Long Audio (23min, bilingual conversation, 2026-02-25)
+| Model | 60 s, mixed Chinese and English | 29 min, English | 23 min, mixed |
+| --- | ---: | ---: | ---: |
+| `sensevoice-small` | 58.9 | 79.1 | 83.3 |
+| `paraformer` | 49.4 | 65.3 | 64.9 |
+| `qwen3-asr` (8-bit) | 26.2 | 15.3 | 13.0 |
+| `qwen3-asr-mini` (4-bit) | 36.3 | 21.5 | 9.3 |
+| `parakeet` | 121.7 | out of memory | out of memory |
 
-| Model | RTF | Realtime | Notes |
-|-------|-----|----------|-------|
-| `paraformer` | **0.015** | **65.3x** | 🏆 Best — FunASR batch processing scales with length |
-| `qwen3-asr` | 0.107 | 9.3x | Autoregressive degradation on long sequences |
-
-**Key insight**: Short-audio benchmarks are misleading. Always test with ≥10min samples for production decisions.
+Short clips were misleading: the MLX models slowed down on long audio and the FunASR
+models did not.
 
 ### Qwen3-ASR with forced alignment and Sortformer
 

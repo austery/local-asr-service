@@ -233,7 +233,7 @@ limit then cut its peak on a 51-minute interview from 17.45 to 10.54 GiB with id
 output. One listener compared three interviews without a reference and preferred MOSS on
 two, one of them only sampled. The gateway has accepted Mandarin on MOSS since
 2026-12-29 ([design and acceptance](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md)) and
-recordings up to 5 hours since 2026-12-30 ([results](docs/SPEC-020-MOSS-Long-Recordings.md#7-verification)).
+split long recordings since 2026-12-30 ([results](docs/SPEC-020-MOSS-Long-Recordings.md#7-verification)).
 Paraformer is the fallback. dots is a tracked candidate with a
 [deferred design](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md).
 
@@ -269,7 +269,7 @@ count. On ES2004b, Qwen and MOSS differed by just 0.1 percentage point on
 text and 11 points with speaker attribution. The Sherpa combinations are
 experimental. The current MOSS endpoint requires explicit selection and
 English or Mandarin. ES2004b ran outside HTTP, because the gateway had no MOSS
-at that time. The gateway now takes up to 5 hours, in [parts](docs/SPEC-020-MOSS-Long-Recordings.md).
+at that time. The gateway now splits it into [parts](docs/SPEC-020-MOSS-Long-Recordings.md).
 
 ### Clean studio interview
 

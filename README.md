@@ -83,7 +83,7 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 | --- | --- | --- |
 | One speaker, including dictation | `qwen3-asr` | Text in English, Chinese and other languages. No speaker labels |
 | Several speakers, Mandarin or English | `moss-transcribe-diarize` | Speaker labels, also on recordings of several hours. Pass `language=zh` or `language=en`. Slower, and it can reject a recording with HTTP 422 |
-| Mandarin with several speakers, as a fast option or after a MOSS rejection | `paraformer` | Speaker labels with more errors than MOSS. Used when neither the request nor the configuration names a model |
+| Mandarin with several speakers, as a fast option or after a MOSS rejection | `paraformer` | Speaker labels with more errors than MOSS. It is the startup model when none is configured |
 | A retry after `qwen3-asr` rejects its own repetition loop | `cohere-transcribe-2b` | Experimental. No speaker labels |
 
 Send the model with every request. The [model reference](MODELS.md) is the one
@@ -101,7 +101,9 @@ All results come from one M4 Pro with 64 GiB. Lower error is better.
 
 A 4 min 51 s Mandarin excerpt took Paraformer a median of **16.50 s** per
 request with the model loaded, and 33.88 s for the first request.
-See the [Mandarin comparison](docs/2026-12-28-moss-dots-mandarin-round4.md) and
+The Mandarin comparison ran outside the gateway. It scores two MOSS outputs that
+the gateway then rejected for a 0.04 s step back in time, which it now accepts.
+See [that comparison](docs/2026-12-28-moss-dots-mandarin-round4.md) and
 the [individual runs](BENCHMARKS.md) for versions, memory use, failures and limits.
 
 [Reproduce the measurements](docs/reproduce.md) with public corpus inputs,

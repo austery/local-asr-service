@@ -14,7 +14,7 @@ runtime versions from [`uv.lock`](uv.lock). When one of these changes, see
 |-------|-----------------|----------|:-----------:|-------|
 | `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused, with CAM++ speaker labels. Startup model when none is configured |
 | `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Transcription of one speaker. See [language values](#language-values) |
-| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. Unaligned words or untimed text return HTTP 422. |
+| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. [Incomplete word times](#cohere-transcribe-2b-opt-in-experimental) return HTTP 422. |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English and Mandarin up to 5 hours |
 
 ## Which model to use
@@ -28,7 +28,8 @@ runtime versions from [`uv.lock`](uv.lock). When one of these changes, see
 | A `qwen3-asr` repetition-loop rejection | `cohere-transcribe-2b` | Used only for this retry |
 
 Send the model on every request. `paraformer` is only the startup model when
-none is configured, and requests without a model depend on what is loaded.
+none is configured. A request without a model uses the last selected model, even if
+its worker has exited. MOSS and Cohere are exceptions, described below.
 
 Other tested models are in the [model history](docs/model-history.md).
 
@@ -51,8 +52,8 @@ The [registry](src/core/model_registry.py) pins each Hugging Face model to a
 commit, in the `*_MODEL_REVISION` constants.
 
 SEACO Paraformer, FSMN VAD, CT-Punc, and CAM++ still use the
-ModelScope `master` branch, which cannot be pinned. The
-[manifest](docs/agents/model-manifest.json) records the known-good files.
+ModelScope `master` branch, because
+[they cannot be pinned to a commit](docs/agents/model-dependencies.md#models-in-use).
 
 ## Bounded MOSS (Opt-in)
 
@@ -77,7 +78,8 @@ Startup configuration rejects both MOSS identifiers.
   duration probe fails, the request returns HTTP 400. Both checks run before
   worker startup or enqueue. Send the original file. The gateway decodes
   recordings above the one-pass limit to PCM once, then transcribes overlapping
-  parts with a 1 GiB cache limit and joins them by time and text.
+  parts with a 1 GiB cache limit and joins them by time and text. The file must also fit
+  the [upload limit](docs/operations.md#configuration).
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and the timed-out request returns HTTP 504 without `Retry-After`. Queued
   requests return HTTP 503 with `Retry-After: 5`.
@@ -85,12 +87,13 @@ Startup configuration rejects both MOSS identifiers.
   the token budget is gone. In each of two acceptance rounds one of eleven
   Mandarin recordings failed this way with HTTP 422. A long silence after something
   that sounds like an ending can also stop MOSS in the middle. No partial
-  transcript is returned. Always have a fallback.
+  transcript is returned. A client must resubmit to a fallback automatically before
+  it sends recordings to MOSS ([ADR-004](docs/ADR-004-MOSS-Mandarin-Multi-Speaker.md)).
 - The longest Mandarin test in one pass, 51 minutes, peaked at 11.84 GiB over HTTP
   and took up to 18 minutes. Do not run such a recording while another large model
   is loaded on a 64 GiB Mac. The one test of it beside a 22 GiB language model was
   stopped when less than 6 GiB was available.
-- Split recordings of 98 minutes to 4 h 39 min peaked at 7.67 to 8.18 GiB on an idle
+- Split recordings of 98 minutes to 4 h 39 min (the longest joined from three programmes) peaked at 7.67 to 8.18 GiB on an idle
   Mac ([results](docs/SPEC-020-MOSS-Long-Recordings.md#7-verification)). They were not
   tested beside another large model.
 - After a 422, 500 or 504, resubmit Mandarin to `paraformer` and English to `qwen3-asr`,
@@ -112,7 +115,8 @@ Startup configuration rejects both MOSS identifiers.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
   The same deadline covers both runs. In split jobs this check applies to each
-  part. A rejected part gets one moved retry. Near a join, part of
+  part. A rejected part gets one moved retry. If that fails too, the HTTP 422 names the
+  time range and the reason. A model error during the confirmation run returns HTTP 500. Near a join, part of
   a turn can appear twice, because the join prefers that to losing words. Short
   replies and single words there can still be lost. Two people can share one
   label, as in a recording without a split.

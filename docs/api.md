@@ -97,8 +97,8 @@ server rejects subtitle export with HTTP 422. Paraformer does the same when
 speech has no usable sentence times. Use `verbose_json` or `text` to inspect the
 transcript.
 
-Cohere returns HTTP 422 in every format when it cannot time all its words.
-See the [coverage check](../BENCHMARKS.md#cohere-subtitle-coverage).
+Cohere returns HTTP 422 in every format when the model reports words it could not
+time, or a chunk has text but no timed words. See the [coverage check](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ```sh
 curl --noproxy 127.0.0.1 --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \

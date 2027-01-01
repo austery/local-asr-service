@@ -153,8 +153,8 @@ Audio normalization failures keep the ffmpeg error output.
 
 `MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
 extra 64 KiB in the request body for multipart fields and framing. Raise the
-limit for long recordings. The default holds 5 hours only up to about 93 kbit/s,
-and 5 hours of 16 kHz mono WAV needs about 550. The server returns
+limit for long recordings. The default of 200 MiB holds 5 hours only up to
+about 93 kbit/s, and 5 hours of 16-bit, 16 kHz mono WAV needs about 550 MiB. The server returns
 HTTP 413 before reading a body whose `Content-Length` exceeds that total. It
 also counts the bytes it reads and stops before passing an over-limit chunk to
 the multipart parser. The file itself must still fit within the configured limit.
@@ -184,7 +184,7 @@ Use an owner-only directory ending in `.noindex` outside Git checkouts.
 The suffix keeps files out of macOS Spotlight. Files are named
 `runs-YYYY-MM.jsonl` by UTC month. At startup, the gateway deletes matching
 owner-owned files older than the retention window. To turn recording off,
-unset `RUN_RECORDS` and restart. Delete unwanted record files manually.
+set `RUN_RECORDS=false` and restart. Delete unwanted record files manually.
 Benchmark copies in `$ASR_BENCH_ROOT/run-records.noindex` have no automatic retention.
 
 Job timings use seconds. `asr.load_s` covers closing and starting the worker and loading the model.

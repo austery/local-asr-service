@@ -23,7 +23,8 @@ startup model, the service can load others, which the check does not cover.
 | `CohereLabs/cohere-transcribe-2.0` | Hugging Face | `cohere-transcribe-2b` | `mlx-audio` | [Registry](../../src/core/model_registry.py) |
 
 The registry pins Hugging Face models to a commit. FunASR loads its models
-from the ModelScope `master` branch, which cannot be pinned to a commit. The
+from the ModelScope `master` branch. ModelScope accepts branches and tags but no
+commits, and no tag matched the files in use on 2026-11-29. The
 manifest records the known-good files. The check compares them with the file
 sizes, hashes and commits that ModelScope returns.
 
@@ -38,15 +39,17 @@ records, ADRs and the changelog keep the values of their day, so leave them alon
 
 | Change | Edit |
 | --- | --- |
-| Runtime package version | `pyproject.toml` and `uv.lock`. Add an upgrade record `docs/YYYY-MM-DD-<name>-upgrade.md` and a [changelog](../../CHANGELOG.md) line |
+| Runtime package version | `uv.lock`, and `pyproject.toml` if the minimum changes. Add an upgrade record `docs/YYYY-MM-DD-<name>-upgrade.md` and a [changelog](../../CHANGELOG.md) line |
 | Hugging Face weights, same model | The revision constant in the [registry](../../src/core/model_registry.py), the changelog, and the license row in [third-party notices](../../THIRD_PARTY_NOTICES.md#models) after checking the new revision |
+| Another model behind the same alias | The ID and revision in the registry, a matching default in [config.py](../../src/config.py), the model reference, the table above, third-party notices and the changelog |
 | ModelScope weights | The [manifest](model-manifest.json) and the changelog |
 | A limit or language of a model | The registry, the model's section in the [model reference](../../MODELS.md) and the changelog |
 | Which model to recommend | [Which model to use](../../MODELS.md#which-model-to-use) and the short table in the [README](../../README.md#choose-a-model) |
 | Alias added or retired | All of the recommendation row, plus the registry, the other tables in the model reference, the table above, the [sample registry](benchmark-suites.json), third-party notices and the changelog. Move a retired model's results to the [model history](../model-history.md). Check [PureSubs](impact-radius.md#structure-paths), which stores aliases |
 
 CI fails if an alias is missing from the model reference or if the table above
-differs from the registry. Nothing checks the other rows. The
+differs from the registry, and it checks the format of the sample registry. The rest
+depends on this table. The
 [playbook](benchmark-playbook.md#how-much-to-run) sets how much audio to test.
 
 ## Run the check

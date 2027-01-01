@@ -73,6 +73,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_engine.py` | CI unit |
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_cif_timestamps.py` | CI unit |
+| `tests/unit/test_funasr_input.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
 | `tests/unit/test_job_metrics.py` | CI unit. Checks IPC filtering and waiter cleanup, load ownership, MLX and FunASR measurements, and nonblocking duration probes. |
 | `tests/unit/test_latency_example.py` | CI unit. Checks audio preparation off the event loop, the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
