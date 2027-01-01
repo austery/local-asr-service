@@ -108,6 +108,8 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_upstream_monthly.py` | CI unit. Uses fake commands and a temporary local Git origin to check export isolation, reports and issue handling. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
+| `tests/unit/test_upgrade_scoring.py` | CI unit. Uses synthetic Mandarin segments and metric rows to check scoring arithmetic, verdict edges, and recorded variation identity. |
+| `tests/unit/test_upgrade_test.py` | CI unit. Uses synthetic A/B folders, fake host checks and fake process groups to verify replay, privacy, preflight, and process cleanup. |
 | `tests/unit/test_upstream_surface.py` | CI unit by path, with one Mac-only case. It checks installed FunASR and MLX call signatures without inference. `test_mlx_call_signatures_from_source` reads the installed `mlx_audio` source with `ast` and binds the service's arguments, so Linux CI catches renamed symbols, moved re-exports and changed parameters without loading the native MLX library. `test_mlx_call_signatures` imports the real modules in a subprocess and skips unless the host is Darwin arm64. Run it on the owner's Mac for mlx-audio or mlx upgrades (SPEC-010 §5a). |
 | `tests/integration/test_guard_cors.py` | CI integration. Uses in-process ASGI to check preflight on the production app. |
 | `tests/unit/test_guard_model_alias.py` | CI unit. Requires a retirement error for the stored PureSubs alias `sensevoice-small`. |
@@ -251,6 +253,73 @@ Each fault below produced one failure in the named case and one pass after resto
 | Background duration probe never awaited | `test_job_metrics.py::test_blocking_probe_does_not_delay_submission_or_completion[False]` | Awaited the probe before enqueue and in cleanup in separate mutations. The first job stalled before reaching the worker or before returning its result, respectively. |
 | Failed run never reusable | `test_compare_records.py::test_failed_runs_are_never_reusable[500]` | Removed the success check. The failed run with matching hashes became reusable. |
 | Open records directory with `create=False` | `test_compare_records.py::test_missing_directory_is_not_created` | Used the default create behavior. The script created the missing directory and returned 0. |
+
+### Paraformer upgrade command
+
+The named model-free tests failed with each fault injected in memory and passed
+with the checkout code.
+
+| Guard | Failing test with the fault | Injected fault |
+| --- | --- | --- |
+| CER and cpCER fail boundary | `test_rate_boundaries` | Raised the D − V failure limit. |
+| CER and cpCER pass boundary | `test_rate_boundaries` | Removed V from the pass condition. |
+| DER review boundary | `test_rate_boundaries` | Raised the D − V review limit. |
+| Speaker distance | `test_speaker_distance` | Used the maximum distance for the REVIEW boundary. |
+| Missed speech | `test_missed_totals_and_nonoverlapping_spans` | Raised the allowed total omission time. |
+| Silence endpoints | `test_silence_edges` | Required both endpoints to be inside the span. |
+| Sentence across silence | `test_silence_edges` | Moved the right edge of the crossing check. |
+| Missing variation | `test_missing_variation_never_passes` | Allowed absent variation to pass. |
+| Recorded package name | `test_recorded_identity_and_values[package]` | Ignored the package name. |
+| Recorded Python identity | `test_recorded_identity_and_values[python]` | Ignored the Python version. |
+| Recorded package versions | `test_recorded_identity_and_values[baseline]`, `[torch]` | Ignored package version pins. |
+| Recorded hash identity | `test_recorded_identity_and_values[sha256]`, `[reference_sha256]` | Bypassed the audio and reference pins. |
+| Recorded run count | `test_recorded_identity_and_values[short]` | Allowed one recorded run. |
+| Recorded metric bounds | `test_recorded_identity_and_values[negative]` | Accepted a negative metric. |
+| Recorded omission list | `test_recorded_identity_and_values[bad-list]` | Accepted an empty string in place of the list. |
+| Missing recording | `test_completeness` | Skipped missing recordings without marking the side incomplete. |
+| Runner error | `test_completeness` | Ignored the runner error field. |
+| Empty segments | `test_completeness` | Substituted a synthetic segment for empty output. |
+| Audio hash | `test_changed_hash` | Accepted changed audio bytes. |
+| Reference hash | `test_changed_hash` | Accepted changed reference bytes. |
+| Expected FunASR version | `test_bad_evidence[version-2]` | Bypassed the observed-version check. |
+| Missing package proof | `test_bad_evidence[missing-1]` | Allowed absent proof to pass. |
+| Changed wheel file | `test_bad_evidence[changed-2]` | Ignored the changed-file list. |
+| Foreign package import | `test_bad_evidence[foreign-2]` | Removed the import path containment check. |
+| Wheel file count | `test_bad_evidence[zero-files-2]` | Accepted proof with zero checked files. |
+| Candidate-only package | `test_bad_evidence[extra-1]` | Ignored packages found only on the candidate side. |
+| Shared package versions | `test_bad_evidence[shared-1]` | Ignored version changes in shared packages. |
+| Duplicate JSON keys | `test_bad_evidence[duplicate-1]` | Allowed a later key to overwrite an earlier key. |
+| Upstream verdict | `test_upstream_verdict` | Forced the upstream verdict to PASS. |
+| CER reference required | `test_pass_needs_a_cer_recording` | Allowed silence-only and reference-free selections to pass. |
+| Non-finite JSON values | `test_nonfinite_unused_metadata_and_unreadable_json` | Accepted NaN in an otherwise unused input field. |
+| Recording order | `test_control_selection_compares_recording_identity[None]` | Compared manifest order. |
+| Recording hash | `test_control_selection_compares_recording_identity[hash]` | Ignored the hash in the step comparison. |
+| Recording duration | `test_control_selection_compares_recording_identity[duration]` | Ignored duration in the step comparison. |
+| Duplicate recording | `test_control_selection_compares_recording_identity[duplicate]` | Compared sets that discard duplicates. |
+| Missing selected recording | `test_control_selection_compares_recording_identity[missing]` | Allowed a strict subset of the selection. |
+| Equal inputs on both sides | `test_input_key_order_and_selection` | Bypassed side input equality. |
+| Dry run | `test_dry_run_and_refusal` | Let a clear dry run launch a step. |
+| Paraformer target | `test_dry_run_and_refusal` | Skipped FunASR target validation. |
+| Different versions for run | `test_run_refuses_installed_version` | Allowed the installed version as the main target. |
+| Different versions for score | `test_score_same_version_main_needs_review` | Omitted the same-version REVIEW rule. |
+| Process group escalation | `test_owned_group_escalates_on_timeout` | Sent SIGTERM in place of SIGKILL. |
+| Process group with zombies only | `test_group_of_zombies_counts_as_stopped` | Handled only `ProcessLookupError`. |
+| Process wait exceptions | `test_group_cleanup_on_wait_exception` | Skipped shutdown when the wait raised. |
+| Unselected recordings | `test_bad_evidence[unknown-clip-1]` | Ignored a recording outside the selection. |
+| Transcript privacy | `test_completeness` | Copied a raw runner error into the report. |
+| Available memory | `test_resource_minimums` | Reduced the required memory from 16 GiB to 15 GiB. |
+| Free disk space | `test_resource_minimums` | Reduced the required disk space from 15 GiB to 14 GiB. |
+| Output worktree boundary | `test_output_requires_empty_directory_outside_worktrees` | Allowed output inside a Git worktree. |
+| Empty output | `test_output_requires_empty_directory_outside_worktrees` | Accepted a directory containing earlier output. |
+| Owner-only output | `test_output_requires_empty_directory_outside_worktrees` | Created output with mode 0755 and left it unchanged. |
+| Replay output boundary | `test_score_output_cannot_be_inside_input` | Allowed score output inside an input step. |
+| Report mode redaction | `test_report_redacts_unexpected_mode_and_package_label` | Copied an unvalidated mode into the report. |
+| Accuracy-only performance | `test_port_50700_and_performance_mode[True]` | Re-enabled the load-time threshold in accuracy-only mode. |
+| Normal port preflight | `test_port_50700_and_performance_mode[False]` | Removed the service check before cache access. |
+| Ports of the normal command | `test_ab_command_passes_service_ports[False]` | Passed no port to the normal A/B. |
+| Control environment | `test_control_environment_must_match_main` | Ignored other packages or another Python in the control. |
+| Completion report | `test_step_report_is_published_after_markdown` | Published JSON before Markdown, leaving a completion report on interruption. |
+| Review after interruption | `test_run_interruption_keeps_review_report` | Allowed the step timeout to escape without a review report. |
 
 ## Evidence records
 

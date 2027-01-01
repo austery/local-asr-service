@@ -4,6 +4,8 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Add a Paraformer FunASR upgrade command with reference scoring, same-version controls, and private reports.
+
 - Upgrade FunASR to 1.5.0. Paraformer skips segments without speech and finds
   fewer extra speakers. See the
   [real-audio comparison](docs/2027-01-01-funasr-150-upgrade.md).

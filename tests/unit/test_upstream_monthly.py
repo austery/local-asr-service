@@ -243,11 +243,16 @@ def test_candidate_issue_and_reports(fake: FakeRun) -> None:
         "`old` → `next` (`2026-11-30`)",
         "`weights.bin` (weights/config)",
         "`config.json` (weights/config)",
-        "A/B needs the service stopped; it runs only after Lei approves. Ask Claude in the project to run the A/B.",
+        "Stop the service for an A/B if the selected row calls for a stopped-service run.",
+        "Run the A/B after Lei approves.",
         "This issue lists upstream metadata only. Decision policy: "
         "docs/SPEC-010-Dependency-Management-And-Dependabot.md §5a; procedure: docs/agents/upstream-ab.md.",
     ):
         assert text in body
+    for field in ("Do we need it:", "Code it touches:", "Row of the upgrade table:"):
+        assert body.count(field) == 3
+    assert body.count("https://github.com/austery/local-asr-service/blob/main/"
+                      "docs/agents/benchmark-playbook.md#upgrades-of-runtime-packages-and-weights") == 1
     assert "README.md" not in body
     assert json.loads((fake.logs / f"{DAY}.json").read_text())["items"] == fake.items
     assert (fake.logs / f"{DAY}.md").read_text() == "# Upstream changes\n"
