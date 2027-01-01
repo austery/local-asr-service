@@ -68,8 +68,12 @@ the two versions. The version number and the release notes are not enough.
 | The new version has nothing that we need | Skip the upgrade |
 | It does not touch code that we use | Unit tests only. The service keeps running |
 | It touches one or two places in transcription | One recording for each changed behavior and one real meeting, about 10 minutes |
-| New weights, or a large change in inference code | The full tier, at a time that the owner chooses |
+| New weights, or a large change in inference code | The full tier, when the Mac is idle and at a time that the owner chooses |
 
+- **Real-model rows:** the last two rows compare the old and the new version on the same
+  recordings. Use [`upstream_ab.py`](upstream-ab.md). It does not accept every package. For
+  the others, such as PyTorch, follow the [model A/B procedure](model-ab-evaluation.md) with
+  one environment for each version. The choice of the row stays the same.
 - **Do not skip** a security fix, or a version that another needed upgrade depends on.
   Choose one of the other rows for it.
 - **Unclear effect:** choose the next larger test. This comes first, for every model.
@@ -77,9 +81,9 @@ the two versions. The version number and the release notes are not enough.
   rows fit, choose the smaller test.
 - **Shared packages:** if the lock-file difference changes a package that inference shares,
   such as PyTorch, and the row says unit tests only, also run one short recording and compare
-  it with a saved output. `upstream_ab.py` does not accept these packages, so follow the
-  [model A/B procedure](model-ab-evaluation.md) in a separate environment. That run loads a
-  model, so it needs the owner's approval.
+  it with a saved output, in a separate environment. That run loads a model, so it needs
+  the owner's approval. If the package changes how our models compute, this is not enough:
+  choose one of the last two rows.
 - **Cost:** count the service downtime and the preparation too, not only the run time.
 - **A difference in a small run:** extend the run only when you cannot explain the difference
   from the code or a reference. For upgrades this replaces step 3 above, but its limits for
