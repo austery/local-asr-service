@@ -313,7 +313,7 @@ def missed_rule(new: dict[str, Row], old: list[dict[str, Row]], source: str) -> 
         added = [(a, b) for a, b in after if not any(x < b and y > a for x, y in before)]
         if added:
             spans[name] = added
-    verdict = "REVIEW" if total > max(previous) + EPS else "PASS"
+    verdict = "REVIEW" if spans or total > max(previous) + EPS else "PASS"
     details: Row = dict(
         new=total, old=previous, d=total - previous[0], v=max(previous) - min(previous)
     )

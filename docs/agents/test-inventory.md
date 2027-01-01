@@ -265,7 +265,8 @@ with the checkout code.
 | CER and cpCER pass boundary | `test_rate_boundaries` | Removed V from the pass condition. |
 | DER review boundary | `test_rate_boundaries` | Raised the D − V review limit. |
 | Speaker distance | `test_speaker_distance` | Used the maximum distance for the REVIEW boundary. |
-| Missed speech | `test_missed_totals_and_nonoverlapping_spans` | Raised the allowed total omission time. |
+| Missed speech total | `test_new_omission_needs_review_without_a_higher_total` | Ignored a higher total omission time. |
+| New omission | `test_new_omission_needs_review_without_a_higher_total` | Compared only the total omission time. |
 | Silence endpoints | `test_silence_edges` | Required both endpoints to be inside the span. |
 | Sentence across silence | `test_silence_edges` | Moved the right edge of the crossing check. |
 | Missing variation | `test_missing_variation_never_passes` | Allowed absent variation to pass. |

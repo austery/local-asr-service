@@ -102,6 +102,7 @@ Replay a saved A/B with `score --main DIR [--control DIR] --data DIR [--out DIR]
 Pass the upstream A/B directories, such as `OUT/main` and `OUT/control`.
 Replay verifies input hashes again. An incomplete step or older output without
 wheel proof requires REVIEW. PASS requires at least one recording judged by CER.
+An omission that no old run has requires REVIEW, even if the total omission time did not rise.
 The upgrade reports contain metrics and verdicts. The upstream A/B logs and raw
 results can contain transcripts. Keep them inside the private output directory.
 

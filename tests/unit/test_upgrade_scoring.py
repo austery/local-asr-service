@@ -57,6 +57,22 @@ def test_missed_totals_and_nonoverlapping_spans() -> None:
     assert result["new_omissions"] == {"b": [(0, 6)]}
 
 
+@pytest.mark.parametrize(("new", "want", "added"), [
+    ([(20, 26)], "REVIEW", [(20, 26)]),  # Equal total: one old omission gone, one new.
+    ([(20, 22)], "REVIEW", [(20, 22)]),  # Smaller total, but a new omission.
+    ([(0, 8)], "REVIEW", None),  # No new place, but a longer omission.
+    ([(1, 6)], "PASS", None),
+    ([], "PASS", None),
+])
+def test_new_omission_needs_review_without_a_higher_total(
+    new: list[tuple[int, int]], want: str, added: list[tuple[int, int]] | None
+) -> None:
+    old = [{"a": scoring.metrics(sample(omissions=[(0, 6)]))} for _ in range(3)]
+    result = scoring.missed_rule({"a": scoring.metrics(sample(omissions=new))}, old, "control")
+    assert result["verdict"] == want
+    assert result["new_omissions"] == ({"a": added} if added else {})
+
+
 def test_metric_order_normalization_permutation_and_omission() -> None:
     ref = scoring.segments([dict(start=30, end=40, speaker="B", text="甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸"),
                             dict(start=0, end=10, speaker="A", text="ＡＢＣ１２３，defgh[噪声]")])
