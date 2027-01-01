@@ -90,7 +90,8 @@ make it structure.
 - `src/main.py`: the `/health` response keys. PureSubs setup docs check
   `curl http://localhost:50700/health` (`LOCAL_WORKER_SETUP.md`).
 - Transcription run record format in [SPEC-021](../SPEC-021-Run-Records.md#2-record-format)
-  and its implementation in `src/services/run_records.py` (schema, privacy filters and storage).
+  and its implementation in `src/services/run_records.py` (schema, privacy filters and storage)
+  and `src/services/job_metrics.py` (accepted worker metric names).
 - Response normalization: `src/services/execution.py` (`TranscriptionResultDict`,
   `TranscriptionResult`) and `src/services/transcription.py`
   (`_coerce_transcription_result`, an allowlist that keeps only `text`,
@@ -117,7 +118,7 @@ make it structure.
   `~/.cache/huggingface/hub/`.
 - Worker IPC: `src/workers/model_worker.py` (the `WorkerJob` dataclass and the
   result tuples), `src/workers/transport.py` (framing), and the parent-side
-  decoder in `src/services/worker_session.py` (`READY`, `IDLE_EXIT`, result and
+  decoder in `src/services/worker_session.py` (`READY`, `IDLE_EXIT`, `METRICS`, result and
   typed-error tuple sizes). Parent and child must agree on them.
   `transport.py` uses a bare `multiprocessing.Process`, so on macOS Python's
   default `spawn` start method applies, and a worker started after a code change on disk runs new

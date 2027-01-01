@@ -142,7 +142,9 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Current configuration uses this checkout, Python environment and settings. Commit {commit or 'unknown'}.")
     print("Speed and memory comparisons always require rerunning both models on an idle Mac.")
-    rows = [("Audio SHA-256", "Model", "Language", "Format", "Timestamp", "Answer", "Run (ID @ UTC)", "Detail")]
+    rows: list[tuple[str, ...]] = [
+        ("Audio SHA-256", "Model", "Language", "Format", "Timestamp", "Answer", "Run (ID @ UTC)", "Detail"),
+    ]
     for group, (priority, timestamp, run_id, detail) in sorted(best.items(), key=lambda item: tuple(map(str, item[0]))):
         result = (_ANSWERS[-priority], f"{run_id} @ {timestamp or '-'}", detail)
         rows.append(tuple("-" if value is None else str(value) for value in group + result))

@@ -234,8 +234,8 @@ The gateway has no paid path. The retired Deepgram names are covered in
 
 ### Run record metrics and benchmark comparison
 
-The two new unit modules cover 42 cases. The ASGI record tests add three outcomes, and the two
-existing deadline and replacement cases now also check metrics across the real process transport.
+The two unit modules cover 49 cases. The ASGI record tests add three outcomes, and the separate
+`alarm_metrics` case checks metrics across the real process transport. All MLX counters and generation are fakes.
 Each fault below produced one failure in the named case and one pass after restoration.
 
 | Guard | Test | Fault and observed result |
@@ -244,7 +244,10 @@ Each fault below produced one failure in the named case and one pass after resto
 | Worker metric name filter | `test_job_metrics.py::test_malformed_metrics_are_dropped[name]` | Accepted unlisted numeric metric names. The unknown key entered the request's metrics. |
 | Worker metric type filter | `test_job_metrics.py::test_malformed_metrics_are_dropped[bool]` | Accepted `int` subclasses. A Boolean entered the inference time field. |
 | Worker opt-in gate | `test_job_metrics.py::test_worker_messages_are_unchanged_without_opt_in` | Enabled collection on every job. Both the default and legacy job sent extra messages. |
+| Service sets `WorkerJob.collect_metrics` from the recording opt-in | `test_job_metrics.py::test_submit_sets_collect_metrics[off]` and `[on]` | Forced the flag on and off in separate runs. Each mismatched the request's recording mode. |
 | Largest MLX allocator peak across chunks | `test_job_metrics.py::test_mlx_keeps_largest_chunk_peak_and_resets_for_next_job` | Kept the last chunk peak. It reported 9 bytes instead of 42. The test uses mocked MLX counters and generation. |
+| MOSS generation uses the peak-tracking wrapper | `test_job_metrics.py::test_moss_keeps_largest_peak_across_tail_confirmation` | Called `generate_transcription` directly. The engine peak stayed at 0 instead of 42 across two calls. |
+| Cohere generation uses the peak-tracking wrapper | `test_job_metrics.py::test_cohere_keeps_largest_peak_across_chunks` | Called `generate_transcription` directly. The engine peak stayed at 0 instead of 42 across two chunks. |
 | Memory reader exception guard | `test_job_metrics.py::test_failing_memory_reader_preserves_result` | Allowed the reader exception to propagate. The worker emitted `ERROR` and lost the successful `RESULT`. |
 | Background duration probe never awaited | `test_job_metrics.py::test_blocking_probe_does_not_delay_submission_or_completion[False]` | Awaited the probe before enqueue and in cleanup in separate mutations. The first job stalled before reaching the worker or before returning its result, respectively. |
 | Failed run never reusable | `test_compare_records.py::test_failed_runs_are_never_reusable[500]` | Removed the success check. The failed run with matching hashes became reusable. |

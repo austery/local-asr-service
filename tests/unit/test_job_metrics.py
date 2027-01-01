@@ -194,8 +194,71 @@ def test_mlx_keeps_largest_chunk_peak_and_resets_for_next_job(monkeypatch: pytes
                            "language": "English"}
 
 
+def test_moss_keeps_largest_peak_across_tail_confirmation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from src.adapters.audio_chunking import DecodedAudioTail
+    from src.core import mlx_engine
+    from src.core.model_registry import MOSS_MODEL_ID
+    from tests.unit.test_moss_mandarin import FakeMlx, _result
+
+    engine = mlx_engine.MlxAudioEngine(MOSS_MODEL_ID)
+    engine.model = object()
+    engine.job_peak_memory = 0
+    mx = FakeMlx()
+    monkeypatch.setattr(mx, "get_peak_memory", Mock(side_effect=[42, 9]), raising=False)
+    monkeypatch.setattr(mlx_engine, "mx", mx)
+    monkeypatch.setattr(engine.chunking_service, "get_audio_duration", Mock(return_value=260.0))
+    monkeypatch.setattr(mlx_engine, "decode_audio_tail", Mock(return_value=DecodedAudioTail(220.0, 220.0)))
+    generate = Mock(side_effect=[_result((215.0, 220.0, "S01", "你好。")), _result((175.0, 180.0, "S01", "你好。"))])
+    monkeypatch.setattr(mlx_engine, "generate_transcription", generate)
+
+    engine.transcribe_file(str(tmp_path / "upload.wav"), "zh")
+
+    assert generate.call_count == 2
+    assert engine.job_peak_memory == 42
+
+
+def test_cohere_keeps_largest_peak_across_chunks(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from src.core import mlx_engine
+    from src.core.model_registry import COHERE_2B_MODEL_ID
+
+    engine = mlx_engine.MlxAudioEngine(COHERE_2B_MODEL_ID)
+    engine.model = object()
+    engine.job_peak_memory = 0
+    upload = str(tmp_path / "upload.wav")
+    chunks = [AudioChunk(upload, 0.0), AudioChunk(str(tmp_path / "second.wav"), 30.0)]
+    monkeypatch.setattr(engine.chunking_service, "process_audio_with_offsets", Mock(return_value=chunks))
+    monkeypatch.setattr(engine.chunking_service, "get_audio_duration", Mock(return_value=2.0))
+    generate = Mock(side_effect=[SimpleNamespace(text="First."), SimpleNamespace(text="Second.")])
+    monkeypatch.setattr(mlx_engine, "generate_transcription", generate)
+    monkeypatch.setattr(mlx_engine, "mx", SimpleNamespace(get_peak_memory=Mock(side_effect=[42, 9])))
+
+    engine.transcribe_file(upload, "en")
+
+    assert generate.call_count == 2
+    assert engine.job_peak_memory == 42
+
+
 def _upload() -> UploadFile:
     return UploadFile(file=BytesIO(b"synthetic"), filename="fake.wav")
+
+
+@pytest.mark.parametrize("recording", [False, True], ids=["off", "on"])
+async def test_submit_sets_collect_metrics(monkeypatch: pytest.MonkeyPatch, recording: bool) -> None:
+    harness = WorkerHarness()
+    service = harness.service()
+    monkeypatch.setattr(transcription, "_recordable_duration", lambda _: None)
+    submit_options = {"metrics": JobMetrics()} if recording else {}
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            submitted = tasks.create_task(service.submit(_upload(), {}, "job", **submit_options))
+            transport = await harness.next_transport()
+            job = await transport.next_job()
+            assert isinstance(job, WorkerJob)
+            assert job.collect_metrics is recording
+            transport.messages.put(("RESULT", job.uid, "ok"))
+            await asyncio.wait_for(submitted, 1)
+    finally:
+        await service.stop_worker()
 
 
 @pytest.mark.parametrize("switch", [False, True])

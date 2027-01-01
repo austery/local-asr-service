@@ -177,7 +177,7 @@ queue time.
 `input.duration_s` comes from `ffprobe`. MOSS requests already run it, and that value is reused. For the other models the
 gateway starts it in a thread when the job is admitted and never waits for it: not before the job is queued, and
 not when the job ends. A job that ends before the probe, a MOSS upload that is refused for its duration, and an upload
-without a readable duration have no value.
+without a readable duration have no value. If `ffprobe` hangs, a normal exit of the gateway can wait up to 30 s for it.
 
 | `asr.memory.method` | Engine | `asr.memory.peak_bytes` |
 | --- | --- | --- |
