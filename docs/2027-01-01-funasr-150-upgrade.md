@@ -95,7 +95,7 @@ These recordings are private. Text change compares the two machine transcripts.
 | Recording | Text change | Speakers, 1.4.29 → 1.5.0 | Assessment |
 | --- | ---: | --- | --- |
 | Interview, 51 minutes | 0.2% | 4 → 3 | The fourth speaker had two fragments, 0.5 s in total. The owner said that the episode has three people, after listening to samples of it. |
-| Several speakers, 300 s, and a 299.5 s trim | 0.8% | 4 → 3 | The fourth speaker was false, by the owner's listening. One passage of 4.9 s moved to another speaker. |
+| Several speakers, 300 s, and a 299.5 s trim | 0.8% | 4 → 3 | One passage of 4.9 s moved to another speaker. The owner reported no new speaker in this passage. |
 | One speaker, 3 s of silence first | 0.4% | 2 → 1 | One speaker is correct. |
 | One speaker, 60 s and a 59.5 s trim | 0.0% | 1 → 1 | No change. |
 
@@ -111,7 +111,7 @@ Each row is a recording whose speaker count fell. Times come from the stored seg
 | Real pause | 10.5 s | 0.0 s | 10.5 s | 4, reference |
 | Interview, 51 minutes | 0.5 s | 0.0 s | 0.5 s | 3, owner |
 | One speaker, 3 s of silence first | 0.2 s | 0.0 s | 0.2 s | 1, single-speaker recording |
-| Several speakers, 300 s and its trim | 4.9 s | 4.9 s | 0.0 s | No fourth speaker, owner |
+| Several speakers, 300 s and its trim | 4.9 s | 4.9 s | 0.0 s | No new speaker reported, owner |
 
 In the recordings with a reference, 1.5.0 did not merge two real speakers that 1.4.29 had
 kept apart. Each remaining label still overlaps most with the same real speaker as before. The time that
@@ -141,9 +141,9 @@ passage at 189.17–194.02 s to a fourth speaker, and 1.5.0 gives it to the pers
 before it.
 
 The owner listened to this passage on 2027-01-01. It is mostly blank with a little voice while
-two people hand over, and the owner reported no new person. The fourth speaker of 1.4.29 was
-therefore false. Which of the two people the short sound belongs to was not determined, so
-this does not confirm the speaker that 1.5.0 chose.
+two people hand over. The owner reported no new speaker in this passage, so nothing supports
+the fourth speaker of 1.4.29. The owner did not identify whose voice it was, so this does not
+confirm the speaker that 1.5.0 chose.
 
 ## Limits
 
