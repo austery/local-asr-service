@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 69 modules, including 58 unit-test modules. The initial
+The suite has 71 modules, including 60 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -49,10 +49,10 @@ or in-process clients, loads no model and needs no network. See
 | `tests/integration/test_logging.py` | CI integration (C). Fresh module startup and a real spawn child use a fake engine and no listening socket. |
 | `tests/integration/test_model_api.py` | CI integration (C) |
 | `tests/integration/test_request_execution.py` | CI integration (C) |
-| `tests/integration/test_run_record_requests.py` | CI integration (C). Exercises recording through the real ASGI stack with fake service results and a startup probe with no listening socket. |
+| `tests/integration/test_run_record_requests.py` | CI integration (C). Exercises recording through the real ASGI stack with fake service results, a startup probe with no listening socket, and metrics on success, engine error, and MOSS alarm. |
 | `tests/integration/test_security_integration.py` | CI integration (C) |
 | `tests/reliability/test_concurrency.py` | CI integration (C) |
-| `tests/reliability/test_worker_session_process.py` | CI worker lifetime |
+| `tests/reliability/test_worker_session_process.py` | CI worker lifetime. Covers alarm and crash recovery with default jobs and a separate alarm case with metrics enabled. |
 | `tests/unit/test_adapters.py` | CI unit |
 | `tests/unit/test_apple_speech_worker_source_contracts.py` | CI unit. Reads Swift source for the standalone CLI. |
 | `tests/unit/test_architecture_fitness.py` | CI unit |
@@ -63,6 +63,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_cohere_engine.py` | CI unit with fake MLX inference, including all output formats and chunk cleanup on alignment failure |
 | `tests/unit/test_cohere_output.py` | CI unit, model-free output, timestamp and alignment validation |
 | `tests/unit/test_cohere_requests.py` | CI unit with fake worker transport and in-process HTTP |
+| `tests/unit/test_compare_records.py` | CI unit. Checks reuse decisions, selected run IDs and timestamps, tie-breaking, schema skips, directory errors, and unchanged file and directory metadata. |
 | `tests/unit/test_config_factory.py` | CI unit |
 | `tests/unit/test_diarization_metrics.py` | CI unit |
 | `tests/unit/test_diarization_poc.py` | CI unit |
@@ -73,6 +74,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_funasr_speaker_attribution.py` | CI unit |
 | `tests/unit/test_funasr_cif_timestamps.py` | CI unit |
 | `tests/unit/test_idle_offload.py` | CI unit |
+| `tests/unit/test_job_metrics.py` | CI unit. Checks IPC filtering and waiter cleanup, load ownership, MLX and FunASR measurements, and nonblocking duration probes. |
 | `tests/unit/test_latency_example.py` | CI unit. Checks audio preparation off the event loop, the dedicated server, worker identity, RSS sampling, timing bounds and the first request versus three repeats. |
 | `tests/unit/test_local_examples.py` | CI unit. Uses fake speech and HTTP responses to check loopback, private output, model selection and subtitle export. |
 | `tests/unit/test_longform_offline_tools.py` | CI unit |
@@ -229,6 +231,27 @@ The gateway has no paid path. The retired Deepgram names are covered in
 | Directory and file `O_NOFOLLOW` (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_refuses_unsafe_directories[symlink]`, `tests/unit/test_run_records.py::test_refuses_unsafe_monthly_file[symlink]` | Removing either flag allowed its symlink. One failure per mutation and one pass after each restoration. |
 | Upload hashing waits until after submission (`src/api/routes.py`) | `tests/integration/test_run_record_requests.py::test_recording_hash_cannot_delay_submission` | Moving the hash before submission let the later Qwen request switch the model before the passthrough request was admitted. Both responses reported Qwen. One failure, one restored pass. |
 | Five chunking settings in the design hash (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_chunking_setting_changes_only_design_part` (one case per setting) | Omitted each setting separately. Changing that setting then changed neither the design hash nor the configuration ID. Five failures and five restored passes. |
+
+### Run record metrics and benchmark comparison
+
+The two unit modules cover 49 cases. The ASGI record tests add three outcomes, and the separate
+`alarm_metrics` case checks metrics across the real process transport. All MLX counters and generation are fakes.
+Each fault below produced one failure in the named case and one pass after restoration.
+
+| Guard | Test | Fault and observed result |
+| --- | --- | --- |
+| METRICS handling before raising IPC checks | `test_job_metrics.py::test_malformed_metrics_are_dropped[short]` | Moved the METRICS branch below the length and UID checks. A short message raised and the waiter lost its result. |
+| Worker metric name filter | `test_job_metrics.py::test_malformed_metrics_are_dropped[name]` | Accepted unlisted numeric metric names. The unknown key entered the request's metrics. |
+| Worker metric type filter | `test_job_metrics.py::test_malformed_metrics_are_dropped[bool]` | Accepted `int` subclasses. A Boolean entered the inference time field. |
+| Worker opt-in gate | `test_job_metrics.py::test_worker_messages_are_unchanged_without_opt_in` | Enabled collection on every job. Both the default and legacy job sent extra messages. |
+| Service sets `WorkerJob.collect_metrics` from the recording opt-in | `test_job_metrics.py::test_submit_sets_collect_metrics[off]` and `[on]` | Forced the flag on and off in separate runs. Each mismatched the request's recording mode. |
+| Largest MLX allocator peak across chunks | `test_job_metrics.py::test_mlx_keeps_largest_chunk_peak_and_resets_for_next_job` | Kept the last chunk peak. It reported 9 bytes instead of 42. The test uses mocked MLX counters and generation. |
+| MOSS generation uses the peak-tracking wrapper | `test_job_metrics.py::test_moss_keeps_largest_peak_across_tail_confirmation` | Called `generate_transcription` directly. The engine peak stayed at 0 instead of 42 across two calls. |
+| Cohere generation uses the peak-tracking wrapper | `test_job_metrics.py::test_cohere_keeps_largest_peak_across_chunks` | Called `generate_transcription` directly. The engine peak stayed at 0 instead of 42 across two chunks. |
+| Memory reader exception guard | `test_job_metrics.py::test_failing_memory_reader_preserves_result` | Allowed the reader exception to propagate. The worker emitted `ERROR` and lost the successful `RESULT`. |
+| Background duration probe never awaited | `test_job_metrics.py::test_blocking_probe_does_not_delay_submission_or_completion[False]` | Awaited the probe before enqueue and in cleanup in separate mutations. The first job stalled before reaching the worker or before returning its result, respectively. |
+| Failed run never reusable | `test_compare_records.py::test_failed_runs_are_never_reusable[500]` | Removed the success check. The failed run with matching hashes became reusable. |
+| Open records directory with `create=False` | `test_compare_records.py::test_missing_directory_is_not_created` | Used the default create behavior. The script created the missing directory and returned 0. |
 
 ## Evidence records
 

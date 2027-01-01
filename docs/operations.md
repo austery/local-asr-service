@@ -184,6 +184,30 @@ owner-owned files older than the retention window. To turn recording off,
 unset `RUN_RECORDS` and restart. Delete unwanted record files manually.
 Benchmark copies in `$ASR_BENCH_ROOT/run-records.noindex` have no automatic retention.
 
+Job timings use seconds. `asr.load_s` covers closing and starting the worker and loading the model.
+Only the request that causes a start or switch gets this time, even if startup fails. `asr.queue_s`
+covers the wait from the saved, checked upload to the worker's start message, less that request's load
+time. It includes waiting for another request to load a model. `asr.inference_s` covers the engine call,
+including audio preparation, splitting, and joining. An engine error keeps the available measurements.
+A worker stopped by the MOSS alarm leaves the gateway's times, with inference and memory fields omitted.
+
+`input.duration_s` comes from `ffprobe` on the upload. MOSS reuses its admission check. For other
+models the gateway records the duration only if the background probe has completed by job end.
+
+`asr.memory.peak_bytes` with `mlx_peak_per_job` is the maximum MLX allocator peak across the job's
+generation calls, including resident model weights. With `process_peak_rss` it is the FunASR worker's
+process-wide resident-memory high-water mark since startup. `asr.memory.process_jobs` accompanies
+a reported FunASR peak and method. A count of one covers one job plus model load. Process RSS can miss GPU allocations.
+
+Run `uv run python -m benchmarks.compare_records` to compare stored benchmark configurations with the
+current checkout, Python environment, and settings. Pass an optional path to another `.noindex`
+records directory. The script reads the files in place and reports the best answer for each audio,
+model, language, format, and timestamp option. Answers are `reusable`, `only the commit differs`,
+`rerun`, or `unknown`. The table shows the selected request ID and UTC timestamp, favoring the newest
+run when answers tie. The script skips and counts records without `schema_version: 1`. A missing, refused, or
+unreadable directory produces a one-line diagnostic and exit status 1. For speed and memory comparisons,
+rerun both models on an idle Mac. See [SPEC-021](SPEC-021-Run-Records.md#10-comparing-stored-benchmark-records).
+
 ## Memory and worker lifetime
 
 Run a single Uvicorn worker. A new server selects an alias without loading

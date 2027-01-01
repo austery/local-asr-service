@@ -13,7 +13,7 @@ import tempfile
 import time
 import wave
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -418,11 +418,25 @@ class MlxAudioEngine:
     实现 ASREngine Protocol。
     """
 
+    job_peak_memory: int | None = None
+
     def __init__(self, model_id: str = QWEN3_ASR_MODEL_ID):
         self.model_id = model_id
         self.model = None
         self.chunking_service = AudioChunkingService()
         print(f"⚙️ MLX Engine initialized. Model: {self.model_id}")
+
+    def _generate(self, **options: object) -> object:
+        try:
+            result: object = generate_transcription(**options)
+            return result
+        finally:
+            if self.job_peak_memory is not None and mx is not None:
+                # mlx_audio resets the allocator peak on each generate call.
+                with suppress(Exception):
+                    peak = mx.get_peak_memory()
+                    if type(peak) is int:
+                        self.job_peak_memory = max(self.job_peak_memory, peak)
 
     def load(self) -> None:
         """
@@ -476,7 +490,7 @@ class MlxAudioEngine:
             duration = last_chunk.start_seconds + self.chunking_service.get_audio_duration(last_chunk.path)
             with tempfile.TemporaryDirectory(prefix="mlx_output_", dir=Path(file_path).parent) as output_dir:
                 for index, chunk in enumerate(chunks):
-                    result = generate_transcription(
+                    result = self._generate(
                         model=self.model,
                         audio=chunk.path,
                         output_path=str(Path(output_dir) / f"transcript_{index}"),
@@ -544,7 +558,7 @@ class MlxAudioEngine:
                     chunk_path = chunk.path
                     print(f"🎙️ Transcribing chunk {i + 1}/{len(chunks)} (format: {output_format})...")
                     try:
-                        result = generate_transcription(
+                        result = self._generate(
                             model=self.model,
                             audio=chunk_path,
                             output_path=str(Path(output_dir) / f"transcript_{i}"),
@@ -600,7 +614,7 @@ class MlxAudioEngine:
             tempfile.TemporaryDirectory(prefix="moss_output_", dir=Path(file_path).parent) as output_dir,
         ):
             def generate(audio: str, output_path: Path) -> object:
-                return generate_transcription(
+                return self._generate(
                     model=self.model,
                     audio=audio,
                     output_path=str(output_path),

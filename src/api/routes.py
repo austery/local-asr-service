@@ -312,6 +312,8 @@ async def create_transcription(
         effective_format = parse_output_format(requested_format)
         if record is not None:
             record.settings["format"] = effective_format
+            record.attributes["asr.output.format"] = effective_format
+            record.attributes["asr.output.with_timestamp"] = with_timestamp
         logger.info(
             "[%s] Processing file: %s (%.2fMB, format=%s, requested_model=%s)",
             request_id, file.filename, file_size_mb, effective_format,
@@ -328,6 +330,7 @@ async def create_transcription(
             params,
             request_id=request_id,
             model_spec=resolved_spec,
+            **({"metrics": record.metrics} if record is not None else {}),
         )
         if record is not None:
             hash_pending = False
@@ -424,7 +427,6 @@ async def create_transcription(
             with record.guard():
                 segments = response.segments or []
                 metrics = {
-                    "input.duration_s": response.duration,
                     "asr.output.last_end_s": max((segment.end for segment in segments if math.isfinite(segment.end)), default=None),
                     "asr.output.speakers": len({segment.speaker for segment in segments if segment.speaker is not None}) or None,
                 }

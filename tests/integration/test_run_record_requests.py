@@ -24,11 +24,14 @@ from src import main
 from src.api import routes
 from src.core.base_engine import ErrorKind
 from src.core.model_registry import MOSS_MODEL_ID, MOSS_MODEL_REVISION, lookup
+from src.services import job_metrics, transcription
 from src.services.execution import ExecutionResult
+from src.services.job_metrics import JobMetrics
 from src.services.run_records import RunRecorder
 from src.services.transcription import TranscriptionService
 from src.services.worker_session import WorkerSession
 from src.workers.model_worker import WorkerJob
+from src.workers.transport import WorkerAlarmError, WorkerConfig
 from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +55,7 @@ _COMPONENTS = (
 
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    async def submit(file, params, *, request_id, model_spec):
+    async def submit(file, params, *, request_id, model_spec, metrics: JobMetrics | None = None):
         assert await file.read() == _AUDIO
         return ExecutionResult({"text": _TEXT}, model_spec.alias if model_spec else "paraformer")
 
@@ -106,7 +109,7 @@ def test_success_records_the_response(
     cache = tmp_path / "cache"
     monkeypatch.setenv("MODELSCOPE_CACHE", str(cache))
 
-    async def submit(file, params, *, request_id, model_spec):
+    async def submit(file, params, *, request_id, model_spec, metrics: JobMetrics):
         assert await file.read() == _AUDIO
         _paraformer_weights(cache)
         if output_format == "vtt":
@@ -119,7 +122,8 @@ def test_success_records_the_response(
             {"text": _TEXT, "speaker": "S01", "end": 4.0},
         ]}
         if model == MOSS_MODEL_ID:
-            payload["duration"] = 6.2
+            payload["duration"] = 7.5
+            metrics.values["input.duration_s"] = 6.2
         return ExecutionResult(payload, expected_model)
 
     service.submit.side_effect = submit
@@ -149,6 +153,8 @@ def test_success_records_the_response(
     assert attrs["output.sha256"] == hashlib.sha256(text.encode()).hexdigest()
     assert attrs["asr.output.chars"] == len(text)
     assert attrs["asr.language"] == language.lower()
+    assert attrs["asr.output.format"] == ("json" if output_format == "verbose_json" else output_format)
+    assert attrs["asr.output.with_timestamp"] is False
     assert attrs["gen_ai.request.model"] == ("whisper-1" if model == "whisper-1" else expected_model)
     assert attrs["gen_ai.response.model"] == expected_model
     assert attrs["run.duration_s"] >= 0
@@ -230,6 +236,8 @@ def test_presubmit_rejections_use_status(
 ) -> None:
     monkeypatch.setattr(routes, "MAX_UPLOAD_SIZE_MB", 1)
     monkeypatch.setattr(routes, "ALLOW_CUSTOM_MODELS", False)
+    parse_format = Mock(wraps=routes.parse_output_format)
+    monkeypatch.setattr(routes, "parse_output_format", parse_format)
     data = {
         "retired": {"model": "apple-speech"},
         "unknown": {"model": _UNKNOWN},
@@ -243,12 +251,17 @@ def test_presubmit_rejections_use_status(
     with TestClient(main.app) as client:
         response = client.post(_URL, files=files, data=data, headers=headers)
     assert response.status_code == status
+    if case == "format":
+        parse_format.assert_called_once_with("bad-format")
+    else:
+        parse_format.assert_not_called()
     service.submit.assert_not_awaited()
     attrs = _one(records)["attributes"]
     assert attrs["error.type"] == str(status)
     assert attrs["http.response.status_code"] == status
     assert ("input.sha256" in attrs) == (case == "format")
     assert "output.sha256" not in attrs
+    assert "asr.output.format" not in attrs and "asr.output.with_timestamp" not in attrs
 
 
 @pytest.mark.parametrize("hash_fails", [False, True])
@@ -329,6 +342,92 @@ async def test_recording_hash_cannot_delay_submission(
     lines = next(records.glob("runs-*.jsonl")).read_text().splitlines()
     assert len(lines) == 2
     assert all(json.loads(line)["attributes"]["input.sha256"] == hashlib.sha256(_AUDIO).hexdigest() for line in lines)
+
+
+@pytest.mark.parametrize(("outcome", "expected_status"), [("success", 200), ("error", 500), ("alarm", 504)])
+async def test_admitted_metrics_reach_the_run_record(
+    records: Path, monkeypatch: pytest.MonkeyPatch, outcome: str, expected_status: int,
+) -> None:
+    now = 100.0
+
+    class AlarmTransport(FakeTransport):
+        def start(self) -> None:
+            nonlocal now
+            now = 104.0
+            super().start()
+
+        def receive(self) -> object:
+            message = super().receive()
+            if isinstance(message, WorkerAlarmError):
+                raise message
+            return message
+
+    transports: asyncio.Queue[FakeTransport] = asyncio.Queue()
+
+    def factory(config: WorkerConfig) -> FakeTransport:
+        transport = AlarmTransport(config)
+        transports.put_nowait(transport)
+        return transport
+
+    session = WorkerSession(factory)
+    monkeypatch.setattr(main, "TranscriptionService", partial(TranscriptionService, worker_session=session))
+    monkeypatch.setattr(main, "get_model_id", lambda: "paraformer")
+    monkeypatch.setattr(job_metrics, "monotonic", lambda: now)
+    monkeypatch.setattr(transcription, "monotonic", lambda: now)
+    validated_duration = Mock(return_value=3.5)
+    extra_probe = Mock(side_effect=AssertionError("MOSS duration was already checked"))
+    monkeypatch.setattr("src.services.execution.probe_audio_duration", validated_duration)
+    monkeypatch.setattr(transcription, "probe_audio_duration", extra_probe)
+
+    async with main.app.router.lifespan_context(main.app):
+        async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+            data = {"model": MOSS_MODEL_ID, "language": "en", "with_timestamp": "true"}
+            files = {"file": (_FILENAME, _AUDIO, "audio/wav")}
+            waiting = None
+            async with asyncio.TaskGroup() as requests:
+                running = requests.create_task(client.post(_URL, files=files, data=data))
+                transport = await asyncio.wait_for(transports.get(), 1)
+                job = await transport.next_job()
+                assert job.collect_metrics and job.params["duration_seconds"] == 3.5
+                if outcome == "alarm":
+                    waiting = requests.create_task(client.post(_URL, files=files, data=data))
+                    assert (await transport.next_job()).collect_metrics
+                now = 108.0
+                transport.messages.put(("METRICS", job.uid, {}))
+                if outcome == "alarm":
+                    transport.messages.put(WorkerAlarmError("worker alarm"))
+                else:
+                    transport.messages.put(("METRICS", job.uid, {
+                        "asr.inference_s": 1.5, "asr.memory.method": "mlx_peak_per_job", "asr.memory.peak_bytes": 64,
+                    }))
+                    if outcome == "error":
+                        transport.messages.put(("ERROR", job.uid, "internal", "engine failed"))
+                    else:
+                        transport.messages.put(("RESULT", job.uid, {"text": _TEXT, "duration": 1.0}))
+
+    runs = [json.loads(line)["attributes"] for line in next(records.glob("runs-*.jsonl")).read_text().splitlines()]
+    by_id = {attrs["request.id"]: attrs for attrs in runs}
+    response = running.result()
+    assert response.status_code == expected_status
+    attrs = by_id[response.headers["X-Request-ID"]]
+    assert attrs["http.response.status_code"] == expected_status
+    assert attrs["asr.queue_s"] == attrs["asr.load_s"] == 4.0
+    assert attrs["asr.output.with_timestamp"] is True
+    assert attrs["input.duration_s"] == 3.5
+    if waiting is None:
+        validated_duration.assert_called_once()
+        assert attrs["asr.inference_s"] == 1.5
+        assert attrs["asr.memory.method"] == "mlx_peak_per_job" and attrs["asr.memory.peak_bytes"] == 64
+    else:
+        assert validated_duration.call_count == 2
+        assert "asr.inference_s" not in attrs and not any(key.startswith("asr.memory.") for key in attrs)
+        assert attrs["error.type"] == "deadline_exceeded"
+        assert waiting.result().status_code == 503
+        queued = by_id[waiting.result().headers["X-Request-ID"]]
+        assert queued["http.response.status_code"] == 503 and queued["error.type"] == "worker_unavailable"
+        assert not {"asr.queue_s", "asr.load_s", "asr.inference_s"} & queued.keys()
+    extra_probe.assert_not_called()
+    assert session._metrics == {}
 
 
 async def test_cancelled_asgi_task_still_records(
