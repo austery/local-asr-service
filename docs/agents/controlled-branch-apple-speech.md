@@ -69,7 +69,7 @@ Containment mechanisms in the code:
 | Apple queue full | Apple callers (HTTP 503) | Separate counter; resident `MAX_QUEUE_SIZE` unaffected | `test_submit_apple_speech_rejects_when_apple_queue_is_full`, `test_pending_apple_speech_requests_do_not_fill_the_local_model_queue` |
 | First `load()` blocks | Apple callers waiting on `_apple_speech_load_lock` | Runs in a thread, so the event loop stays free | `test_first_apple_speech_load_does_not_block_the_event_loop` |
 | Temp file leak on error | Disk | `finally` removes the temp dir | `test_submit_apple_speech_cleans_temp_dir_on_error` |
-| Memory use | The machine, shared with the resident worker | Not established; see Gaps | `MODELS.md` benchmark: 88.9 MB peak process-tree RSS |
+| Memory use | The machine, shared with the resident worker | Not established; see Gaps | [Model history](../model-history.md) benchmark: 88.9 MB peak process-tree RSS |
 
 ## Gaps
 
@@ -80,7 +80,7 @@ These stop an acceptance until they are closed or the owner accepts them.
    rests on reading the code. Passing unit tests do not establish it (policy:
    tests alone do not establish an unexamined boundary).
 2. **Memory is measured as process-tree RSS only.** The 88.9 MB figure in
-   `MODELS.md` counts the server's process tree. Apple's speech framework may
+   the [model history](../model-history.md) counts the server's process tree. Apple's speech framework may
    use memory in system services outside that tree. I have not verified this.
    Explicit Apple requests run while a FunASR job can hold about 20 GB, so
    this matters on a 64 GiB machine.

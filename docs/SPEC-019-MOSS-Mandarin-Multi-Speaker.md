@@ -1,7 +1,7 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash
+status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash. Merged and in service since 2026-12-29 (PR 153)
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:

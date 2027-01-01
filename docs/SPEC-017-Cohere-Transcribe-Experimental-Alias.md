@@ -1,7 +1,7 @@
 ---
 specId: SPEC-017
 title: Experimental Cohere Transcribe 2.0 alias
-status: Implemented (awaiting merge)
+status: Implemented (PR 125). Since PR 187 a result without complete word times returns HTTP 422
 priority: P2
 creationDate: 2026-12-08
 relatedSpecs:

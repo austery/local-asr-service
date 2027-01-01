@@ -1,7 +1,7 @@
 ---
 specId: SPEC-021
 title: Run records
-status: Design approved by the owner on 2026-12-31. PR 192 implemented sections 2 to 7. The second PR adds sections 9 and 10
+status: Design approved by the owner on 2026-12-31. PR 192 implemented sections 2 to 7. PR 193 added sections 9 and 10
 priority: P1
 creationDate: 2026-12-31
 relatedSpecs:

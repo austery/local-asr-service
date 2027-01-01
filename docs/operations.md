@@ -85,11 +85,12 @@ revision can move. Compare local files with the
 ```
 
 For English, the demo uses the Qwen checkpoint pinned in the
-[registry](../src/core/model_registry.py).
+[registry](../src/core/model_registry.py). The command reads the ID and revision from there.
 
 ```sh
-uv run --locked hf download mlx-community/Qwen3-ASR-1.7B-8bit \
-  --revision a8379a2e2f9e313c9292cdf1af4055ab56d50d55 --max-workers 1
+pin=$(uv run --locked python -c \
+  'from src.core.model_registry import QWEN3_ASR_MODEL_ID as i, QWEN3_ASR_MODEL_REVISION as r; print(i, r)')
+uv run --locked hf download "${pin% *}" --revision "${pin#* }" --max-workers 1
 ```
 
 On our first install, the Mandarin recognizer was still downloading after
@@ -151,7 +152,9 @@ Model load failures keep their full exception messages.
 Audio normalization failures keep the ffmpeg error output.
 
 `MAX_UPLOAD_SIZE_MB` limits the audio file size in MiB. The server allows an
-extra 64 KiB in the request body for multipart fields and framing. It returns
+extra 64 KiB in the request body for multipart fields and framing. Raise the
+limit for long recordings. The default holds 5 hours only up to about 93 kbit/s,
+and 5 hours of 16 kHz mono WAV needs about 550. The server returns
 HTTP 413 before reading a body whose `Content-Length` exceeds that total. It
 also counts the bytes it reads and stops before passing an over-limit chunk to
 the multipart parser. The file itself must still fit within the configured limit.
@@ -249,8 +252,8 @@ looks low.
 | 403 or 413 | Check browser origin and upload limits. Avoid opening all origins to work around a port mismatch. |
 | 422 | Inspect the detail for missing fields, duration violations or rejected model output. Check for repetitions or missing speech before accepting a retry. |
 | 503 | Respect `Retry-After: 5` for a full queue, a model switch, an idle exit or jobs queued when a MOSS alarm fires. |
-| 504 | MOSS inference reached its deadline. For a Mandarin MOSS timeout, use `paraformer` once other local jobs are finished. |
+| 504 | MOSS inference reached its deadline. Use the [fallback model](../MODELS.md#which-model-to-use) once other local jobs are finished. |
 | 500 | Match the request ID with the local log. Check model load, file decoding and memory pressure. Share only a redacted excerpt. |
 
-For a model upgrade, see the [FunASR regression evidence](2026-12-06-funasr-1429-upgrade.md)
-and [benchmark playbook](agents/benchmark-playbook.md).
+For a model or runtime upgrade, see [what to edit](agents/model-dependencies.md#what-to-edit-when-something-changes)
+and the [benchmark playbook](agents/benchmark-playbook.md).

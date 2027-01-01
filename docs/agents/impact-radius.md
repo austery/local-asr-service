@@ -146,7 +146,8 @@ make it structure.
 - Architecture decision records: `docs/ADR-*.md` (today `ADR-001.md`,
   `ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md`,
   `ADR-003-Cloud-Diarization-Experimental-Baseline.md`,
-  `ADR-004-MOSS-Mandarin-Multi-Speaker.md`, `ADR-005-Language-Codes.md` and
+  `ADR-004-MOSS-Mandarin-Multi-Speaker.md`, `ADR-005-Language-Codes.md`,
+  `ADR-006-MOSS-Long-Recordings.md` and
   `ADR-007-Audio-And-Transcript-Privacy.md`). New ADRs go in
   `docs/` with the same `ADR-<number>-<title>.md` name. A new ADR needs the
   owner's approval (`~/Documents/global-skills/agents/DOC-LIFECYCLE.md`, "Task
@@ -204,16 +205,12 @@ exits. The timed-out request returns 504 and queued requests return 503. The par
 `src/adapters/media_probe.py` to check the MOSS upload duration before startup
 or enqueue.
 
-PureSubs does not store `moss-transcribe-diarize` today. Its planned routing
-sends this alias for channels with two or more speakers: English, and Mandarin
-after the live acceptance in [SPEC-019](../SPEC-019-MOSS-Mandarin-Multi-Speaker.md).
-The restored alias uses the same model ID and speaker field. The gateway limits
-each request to 18,000 s. Mandarin above 3,100 s and English above 1,800 s
-stay one job while the gateway splits the audio and joins the result.
-The optional JSON field `unlinked_speakers` is a Structure change. It lets
-PureSubs identify speaker labels that could not be linked across parts.
-After deployment, PureSubs can send the original upload in both languages
-and use its existing fallbacks. It keeps its English split until then. See
+PureSubs sends `moss-transcribe-diarize` for recordings with several speakers and
+resubmits rejected ones to its fallback models. Its repository holds the current
+routing. The gateway takes the original upload in both languages, splits long
+recordings inside one job and joins the result. The [model reference](../../MODELS.md#bounded-moss-opt-in)
+has the limits. The optional JSON field `unlinked_speakers` is part of the contract.
+It names speaker labels that could not be linked across parts. See
 [SPEC-020](../SPEC-020-MOSS-Long-Recordings.md).
 
 The Apple Speech HTTP entry is retired. The standalone Swift CLI and
@@ -228,7 +225,7 @@ PureSubs can still send the stored
 | Radius | In this repository |
 | --- | --- |
 | **Trunk** | **Request execution and admission:** `src/services/transcription.py`, `src/services/execution.py`, `src/services/worker_session.py`. Transcription requests that pass route validation enter `TranscriptionService.submit` for admission and dispatch. Jobs run through `WorkerSession`. The health and model discovery handlers run separately (`src/main.py`, `src/api/routes.py`). **Worker process and IPC:** `src/workers/model_worker.py`, `src/workers/transport.py`. A hang or leak can block resident requests and shutdown (history: the 2026-04-03 shutdown hang). **HTTP layer and startup:** `src/api/routes.py` serves the transcription and model endpoints. `src/main.py` serves health and starts and stops the service. **Shared contracts:** `src/core/base_engine.py` (`ASREngine`, `EngineCapabilities`, `TranscriptionInputError`), imported by `api`, `services`, every engine and the registries. `src/core/model_registry.py`, imported by `api`, `services`, `main`, `mlx_engine` and `factory`. `src/core/factory.py` constructs FunASR and MLX engines for the resident worker. **Configuration:** `src/config.py`, which loads `.env` and is imported by `api`, `main`, `adapters` (`audio_chunking`) and `core` (`factory`) (`MODEL_IDLE_TIMEOUT_SEC`, `MAX_QUEUE_SIZE`). **The FunASR engine** `src/core/funasr_engine.py`: the production default. |
-| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr` and `moss-transcribe-diarize`. Qwen3-ASR and MOSS jobs both run on the shared resident worker. Qwen3-ASR has no per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike. When it fires, the worker exits and only jobs already queued on the MOSS worker fail with 503. The shared MLX engine imports `src/adapters/moss_output.py` and `src/adapters/moss_join.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
+| **Trunk** | **The MLX engine path:** `src/core/mlx_engine.py` and `src/adapters/audio_chunking.py` support `qwen3-asr`, `moss-transcribe-diarize` and `cohere-transcribe-2b`. Their jobs all run on the shared resident worker. Only MOSS has a per-job deadline, so a hang, a repetition loop or a memory spike in one Qwen3-ASR job blocks queued jobs for every alias, including the default `paraformer`. The MOSS alarm does not bound a MOSS memory spike. When it fires, the worker exits and only jobs already queued on the MOSS worker fail with 503. The shared MLX engine imports `src/adapters/moss_output.py` and `src/adapters/moss_join.py`. The MOSS alarm bounds only MOSS inference by terminating the worker. Reclassify these paths as a controlled Branch only after prerequisite 4 (engine containment) holds and its evidence shows that queued jobs continue after an MLX job fails. The owner chose Trunk over Unknown for the shared MLX path on 2026-12-02 |
 | **Trunk** | Python runs the empty `src/workers/__init__.py` when importing the shared worker package, so an import-time error there can break startup |
 | **Branch** | None mapped. FunASR and MLX share the worker queue and lack the containment evidence a controlled Branch needs. `src/adapters/text.py` joins transcript text on that worker and is a Structure path |
 | **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures, helpers, configuration and baselines unchanged (see the offline test-only lane in `AGENTS.md`). `.env.example`, which no code reads. `docs/_archive/` and the `docs/plans/` files that no other document cites as a contract, design, scope, roadmap, decision or acceptance record (check with `rg <file name>` before relying on this). Documentation that states no rule: typo or link fixes in `README.md`, and `MODELS.md` prose that names no alias (`tests/unit/test_architecture_fitness.py` reads `MODELS.md`) |
@@ -332,9 +329,9 @@ Other paths still marked **Unknown**:
 - **Private upstream symbols.** Any patch that depends on a private upstream
   symbol.
 
-The real-model A/B harness and the approved audio clips live outside the
-repository (local, Git-ignored `pr-reviews/`). A path rule cannot protect them;
-see Prerequisites.
+The A/B harness is [`scripts/upstream_ab.py`](../../scripts/upstream_ab.py), and the
+[clip list](upstream-ab-clips.json) records the hashes of the approved clips. The audio
+itself is private and stays outside the repository.
 
 ## Upstream dependencies
 
@@ -349,19 +346,16 @@ Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect 
   deliberate change.
 - Pinning a previously unpinned model revision touches Structure because the
   revision selects the model snapshot. The MLX loader uses the registry's
-  commit pins for Qwen3-ASR and MOSS. The production FunASR models still
+  commit pins for its Hugging Face models. The production FunASR models still
   resolve through ModelScope `master`.
 - A patch that depends on a private upstream symbol is an Always stop item.
-- Locked runtime versions on 2026-11-29 ([`uv.lock`](../../uv.lock)): `funasr`
-  1.4.19, `mlx` and `mlx-metal` 0.32.5, `mlx-audio` 0.6.8, `torch` 2.13.0 and
-  `torchaudio` 2.11.0.
+- [`uv.lock`](../../uv.lock) holds the current runtime versions.
 
-The `ImportError` guard in `src/core/mlx_engine.py:15–20` silently sets both
+The `ImportError` guard at the top of `src/core/mlx_engine.py` silently sets both
 `load_model` and `generate_transcription` to `None` if either import fails.
 The module still imports, and tests that replace those functions can pass.
 The resident worker fails during MLX model load when it tries to call the
-missing loader (`src/core/mlx_engine.py:170–178`,
-`src/workers/model_worker.py:174–179`).
+missing loader (`MlxAudioEngine.load`).
 
 The canary `tests/unit/test_upstream_surface.py` checks the FunASR and
 mlx-audio call signatures without loading models. The
@@ -467,7 +461,7 @@ named guard tests, not whole test directories.
 | 2 | Agents and the owner have different GitHub identities | Holds for the agent flow | #85, #86, #87 and #89 were authored and merged by `app/austery-code-agent`, with approvals from `austery`. Caveats: #82 was merged by `austery`, and a session that uses the local `gh` login still acts as the owner (PR #91 was created that way). `ci.yml` still runs from the PR itself, so a PR can change the check that judges it; item 3 is the defense |
 | 3 | Structure and verifier paths are checked by a rule the PR cannot change | Holds in configuration | The 2026-11-22 settings showed `require_code_owner_review: true` and stale-review dismissal on push. `.github/` and `docs/agents/` are covered. CODEOWNERS also covers `scripts/check_doc_links.py` and `.gitignore`. On 2026-12-16 it was narrowed to Structure and Always-stop paths: whole `tests/unit/`, `tests/integration/` and `docs/_archive/` entries became named guard tests and cited archive records, and `src/workers/__init__.py` (Trunk, not Structure) is no longer code-owned. Editing an existing assertion in a test that is not code-owned is caught by review, not by GitHub |
 | 4 | Engine containment exists | Does not hold | The service awaits the resident job Future with no general deadline. See the Radius section for the code paths |
-| 5 | The acceptance harness is reproducible from the repository | Does not hold | `pr-reviews/` is Git-ignored (`.gitignore`). The A/B scripts and approved clip hashes needed to reproduce the run are outside the tracked repository |
+| 5 | The acceptance harness is reproducible from the repository | Did not hold then | Since PR 102 the repository tracks the A/B script and the clip hashes. The clips are private, so only the owner can repeat a run on them |
 | 6 | The Unknown paths above are resolved | Does not hold | The MLX paths are classified Trunk until item 4 holds. The retired paths still lack runtime evidence about external job producers. The other Unknown paths remain listed in the Radius section |
 
 What this means for the classes in "Review depth":

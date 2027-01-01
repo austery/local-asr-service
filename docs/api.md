@@ -34,7 +34,7 @@ data out of client IDs. See [Transcription run records](operations.md#transcript
 | --- | --- |
 | `file` | Required nonempty media. Use WAV, MP3, M4A/MP4, FLAC, Ogg or WebM with an audio MIME type. For `application/octet-stream` the extension is checked. |
 | `model` | Use an alias from [the registry](../MODELS.md) or its registered ID. Unregistered paths are disabled by default except the configured startup model. |
-| `language` | A code such as `en`, `zh` or `ja`. Default `auto`. An empty value counts as omitted. Qwen3-ASR accepts 31 codes and Cohere 14, both also `auto`. MOSS requires `en` or `zh`. Paraformer ignores this field. The other models return 400 for an unsupported language. See [Language values](../MODELS.md#language-values). |
+| `language` | A code such as `en`, `zh` or `ja`. Default `auto`. An empty value counts as omitted. Each model accepts its own set, and MOSS has no `auto`. Paraformer ignores this field. The other models return 400 for an unsupported language. See [Language values](../MODELS.md#language-values). |
 | `response_format` | Default `json`. Accepts `json`, `verbose_json`, `text`, `txt`, `srt` and `vtt`, in lower case. Any other value returns 400 for every model. An empty value counts as omitted. Overrides the older `output_format` field, which accepts the same values. |
 | `with_timestamp` | Default `false`. Request time prefixes in formatted text where supported. |
 
@@ -62,12 +62,12 @@ alias, `text` for the transcript and `segments` for timed output. Segment `start
 and `end` are seconds. `duration` can be null. Speaker labels apply within one
 file only. Cohere segments carry `words` instead of `speaker`.
 
-MOSS accepts up to 18,000 s in Mandarin and English. Send one original
-upload. The gateway splits Mandarin above 3,100 s and English above 1,800 s. A split JSON
-result includes `unlinked_speakers`, a list of returned labels in order of
-appearance. These labels first appeared after the first part and could
-not be linked to an earlier one. The list can be empty. The field is
-omitted for one-pass results, other models, text and subtitles.
+For MOSS, send one original upload. The gateway splits a long recording itself
+([limits](../MODELS.md#bounded-moss-opt-in)). A split JSON result includes
+`unlinked_speakers`, a list of returned labels in order of appearance. These
+labels first appeared after the first part and could not be linked to an earlier
+one. The list can be empty. The field is omitted for one-pass results, other
+models, text and subtitles.
 
 ### Extract plain text
 
@@ -85,26 +85,20 @@ curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:50701/v1/audio/transcriptions \
 `srt` returns a plain SRT document and `vtt` returns WebVTT, for every model with
 timestamps. A nonempty SRT document ends with one newline. The command prints
 subtitles to stdout.
-MOSS can fail on a long recording with HTTP 422, or with HTTP 504 at its
-deadline. It returns no partial transcript. For Mandarin, an uncovered tail
-over 15 s can pass if at most 15 s is audible or if one run on a shorter clip
-confirms the end within 2 s. The check keeps the first transcript. Otherwise,
-or when the tail cannot be decoded, the request returns HTTP 422. A model error during
-that run returns HTTP 500, as in the first run. For split jobs, the gateway
-checks each part against its PCM audio. An invalid part gets one retry, then
-HTTP 422 with its time range and reason if it still fails. A decode more
-than 2 s short of the probed duration also returns 422. Then send a Mandarin file
-to `paraformer`, or an English one to `qwen3-asr`, which gives no speakers, once no
-other local job is in flight. See
-[the MOSS limits](../MODELS.md#bounded-moss-opt-in).
+
+MOSS checks its own output and can reject a recording with HTTP 422, or stop at
+its deadline with HTTP 504. It returns no partial transcript in any format. Then
+send the file to the [fallback model](../MODELS.md#which-model-to-use), once no other
+local job is in flight. The [model reference](../MODELS.md#bounded-moss-opt-in)
+describes the checks.
+
 If Qwen returns speech text without any valid cue times for a chunk, the
 server rejects subtitle export with HTTP 422. Paraformer does the same when
 speech has no usable sentence times. Use `verbose_json` or `text` to inspect the
 transcript.
 
-With experimental Cohere, missing word times can leave large gaps even
-when subtitle export succeeds. Compare cue text with `verbose_json`.
-See the [Mandarin failure case](../BENCHMARKS.md#cohere-subtitle-coverage).
+Cohere returns HTTP 422 in every format when it cannot time all its words.
+See the [coverage check](../BENCHMARKS.md#cohere-subtitle-coverage).
 
 ```sh
 curl --noproxy 127.0.0.1 --fail-with-body -sS http://127.0.0.1:50701/v1/audio/transcriptions \

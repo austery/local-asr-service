@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Implemented for both languages, not merged, accepted on real recordings in both languages (section 7). Simplified on 2026-12-30 after seven review rounds
+status: Implemented for both languages (PR 186), in service since 2026-12-30, accepted on real recordings in both languages (section 7). Simplified on 2026-12-30 after seven review rounds
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
