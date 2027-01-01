@@ -1,7 +1,7 @@
 ---
 specId: SPEC-021
 title: Run records
-status: Design approved by the owner on 2026-12-31. PR 1 implements sections 2 to 7
+status: Design approved by the owner on 2026-12-31. PR 192 implemented sections 2 to 7. The second PR adds sections 9 and 10
 priority: P1
 creationDate: 2026-12-31
 relatedSpecs:
@@ -19,8 +19,7 @@ applies. A record identifies the input, the configuration and the output by hash
 
 Recording is off by default. When it is off, requests take the same path as before.
 
-Not in PR 1: the split into queue, load and inference time, memory, worker IPC changes, and the
-script that decides which old results can be reused.
+Times and memory are in section 9. The script that decides which old results can be reused is in section 10.
 
 ## 2. Record format
 
@@ -43,7 +42,7 @@ An unknown value is omitted, never guessed or written as null.
 | `run.kind` | `benchmark` when the client ID starts with `bench.`, otherwise `production` |
 | `run.id`, `run.repeat` | From a client ID `bench.<run>.<case>.<repeat>`: `<run>` and the integer `<repeat>` |
 | `input.sha256` | SHA-256 of the uploaded bytes, for a file that passes the type and size checks and a model that resolves. Omitted for a cancelled request |
-| `input.duration_s` | The duration in the result. Today only MOSS JSON results have one |
+| `input.duration_s` | The duration that `ffprobe` reads from the upload, for every model, also when an admitted job fails (section 9) |
 | `asr.language` | The requested language in lower case, only if the gateway knows the value or it is `auto` |
 | `gen_ai.request.model` | The requested registry alias, or `whisper-1`. Omitted for an empty value |
 | `gen_ai.response.model` | The alias that produced the result. Success only |
@@ -53,6 +52,9 @@ An unknown value is omitted, never guessed or written as null.
 | `run.duration_s` | Wall time from the arrival of the request to the response status |
 | `http.response.status_code` | Omitted when no response was produced |
 | `error.type` | Section 5. Omitted on success |
+| `asr.queue_s`, `asr.load_s`, `asr.inference_s` | Times of an admitted job (section 9) |
+| `asr.memory.*` | Peak memory and how it was measured (section 9) |
+| `asr.output.format`, `asr.output.with_timestamp` | The effective output format (`json`, `txt`, `srt`, `vtt`) and timestamp option. Recorded only when the route reaches format parsing after the file checks and model resolution, and parsing succeeds. Both are part of the prompt hash |
 | `output.sha256`, `asr.output.chars` | SHA-256 and length of the transcript text in the response, or of the subtitle document |
 | `asr.output.last_end_s` | Latest segment end. JSON results with segments only |
 | `asr.output.speakers` | Number of different speaker labels. JSON results with at least one label only |
@@ -151,3 +153,64 @@ the gateway does not record, the runner says so and continues.
 
 PureSubs needs no change: the only addition to the HTTP contract is an optional request header.
 To turn the feature off, remove `RUN_RECORDS` and restart. Record files stay until they are deleted by hand.
+
+## 9. Times and memory
+
+The gateway collects these values only when recording is on. A missing or malformed value is omitted. It
+never fails or delays a job and never changes the response.
+
+| Attribute | Covers | Measured in |
+| --- | --- | --- |
+| `asr.load_s` | Stopping the old worker, starting the new one, and loading the model, until the worker is ready or the start fails. Only on the job that caused it | Gateway |
+| `asr.queue_s` | From the moment the upload is saved and checked until the worker takes the job, without `asr.load_s`. It includes waiting while another job loads a model | Gateway |
+| `asr.inference_s` | The engine call, including audio preparation, splitting and joining | Worker |
+
+The three do not overlap, apart from the short delay of the message below. The rest of `run.duration_s` is the
+upload, the checks, the hash and the response. The worker sends a message when it takes a job, and the gateway reads its own clock when
+that message arrives. So no clock is compared between processes. The result reader polls every 10 ms,
+which limits the precision of `asr.queue_s`.
+
+A job that fails in the engine keeps all three. When the MOSS alarm stops the worker, the job keeps the
+queue and load times, and has no inference time and no memory. A job that never reached the worker has no
+queue time.
+
+`input.duration_s` comes from `ffprobe`. MOSS requests already run it, and that value is reused. For the other models the
+gateway starts it in a thread when the job is admitted and never waits for it: not before the job is queued, and
+not when the job ends. A job that ends before the probe, a MOSS upload that is refused for its duration, and an upload
+without a readable duration have no value.
+
+| `asr.memory.method` | Engine | `asr.memory.peak_bytes` |
+| --- | --- | --- |
+| `mlx_peak_per_job` | MLX | Peak of the MLX allocator during this job, including the loaded weights. `mlx_audio` resets its counter on every generate call, and one job can make many, so the engine keeps the largest value of the job. It is not the memory of the whole process |
+| `process_peak_rss` | FunASR | Highest resident memory of the worker **since it started**, not of this job. `asr.memory.process_jobs` is the number of jobs this worker had taken, including this one. The count is present only with a positive peak and its method. Only a record with `1` describes a single job, including the model load. Memory that PyTorch allocates on the GPU can be missing |
+
+**Worker messages.** With recording on, the job carries `collect_metrics`. The worker then sends
+`("METRICS", uid, {})` when it takes the job and `("METRICS", uid, values)` before the result or error
+message. `values` holds only numbers and the fixed method names above. The gateway accepts only the known
+names with a valid type. With recording off, the messages are the same as before. Result and error
+messages do not change in either case. Gateway and worker ship together, and a restart restores a matched pair.
+
+`schema_version` stays 1. The second PR adds optional attributes, and a reader must already accept that any
+attribute is missing. No record of the older format exists outside tests, so the new source of `input.duration_s`
+affects no stored data.
+
+## 10. Comparing stored benchmark records
+
+`benchmarks/compare_records.py` reads `$ASR_BENCH_ROOT/run-records.noindex/` and changes nothing. For each audio
+hash, model, language, output format and timestamp option it compares the stored runs with the current configuration:
+
+| Answer | Meaning |
+| --- | --- |
+| `reusable` | The run succeeded, all configuration hashes are equal, and both commits are equal and without local changes |
+| `only the commit differs` | The hashes are equal, but the commit is not, or one side has local changes. It prints the range to inspect |
+| `rerun` | A configuration hash differs. It names the parts |
+| `unknown` | The run failed, or a needed hash or value is missing on one side |
+
+Each group reports its best run in this order. Runs with the same answer are ranked by timestamp, newest first.
+The table shows the selected run's `request.client_id` (falling back to `request.id`) and its UTC timestamp.
+A `reusable` run must have `run.config_id`, a run ID, and a timestamp. The reader skips and counts records
+whose `schema_version` is missing or differs from integer `1`. If the directory is missing, refused, or
+unreadable, the script prints a one-line diagnostic and exits with status 1.
+"Current configuration" means the checkout, Python environment and settings in which the script runs, not a
+running gateway. The script prints this, and the commit. It also states that conclusions about speed and memory always
+need both models rerun on an idle Mac, whatever the table says.

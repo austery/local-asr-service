@@ -5,6 +5,7 @@ Queues using a simple IPC protocol:
 
   ("READY", None)          — engine loaded, ready for jobs
   ("LOAD_ERROR", str)      — engine.load() failed; process exits with code 1
+  ("METRICS", uid, values) — optional start marker or job measurements
   ("RESULT", uid, result)  — job succeeded
   ("ERROR", uid, kind, message) — job failed; kind is an ErrorKind string value
   ("IDLE_EXIT", None)      — idle timeout reached; process exits with code 0
@@ -13,13 +14,15 @@ from __future__ import annotations
 
 import logging
 import queue
+import resource
 import signal
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from multiprocessing import Queue
-from typing import TYPE_CHECKING, Any, Literal
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from src.config import LOG_FILE, LOG_LEVEL, open_log_file
 from src.core import describe_exception, get_error_kind, model_registry
@@ -36,12 +39,18 @@ _LOG_DATE_FORMAT = "%H:%M:%S"
 
 # The last two fields carry the ErrorKind value and exception message as plain strings.
 type _WorkerErrorMessage = tuple[Literal["ERROR"], str, str, str]
+type _Metrics = dict[str, float | int | str]
 _WorkerMessage = (
     tuple[Literal["READY", "IDLE_EXIT"], None]
     | tuple[Literal["LOAD_ERROR"], str]
     | tuple[Literal["RESULT"], str, object]
+    | tuple[Literal["METRICS"], str, _Metrics]
     | _WorkerErrorMessage
 )
+
+
+class _MlxJobPeak(Protocol):
+    job_peak_memory: int | None
 
 
 def _moss_timeout(params: dict[str, object]) -> float:
@@ -77,6 +86,7 @@ class WorkerJob:
     requested_model_spec_alias: str | None = field(default=None)
     requested_aligner_alias: str | None = field(default=None)
     requested_diarizer_alias: str | None = field(default=None)
+    collect_metrics: bool = False
 
 
 def create_engine(engine_type: str, model_id: str) -> ASREngine:
@@ -160,15 +170,64 @@ def _get_or_create_aligner(
     return aligner
 
 
-def _transcribe_with_deadline(engine: ASREngine, job: WorkerJob, model_id: str) -> object:
+def _transcribe_with_deadline(
+    engine: ASREngine, job: WorkerJob, model_id: str, metrics: _Metrics | None = None,
+) -> object:
     with _inference_deadline(model_id, job.params):
-        return engine.transcribe_file(
-            job.temp_file_path,
-            language=job.params.get("language", "auto"),
-            output_format=job.params.get("output_format", "txt"),
-            with_timestamp=job.params.get("with_timestamp", False),
-            use_itn=job.params.get("use_itn", True),
-        )
+        started = None
+        if metrics is not None:
+            with suppress(Exception):
+                started = monotonic()
+        try:
+            return engine.transcribe_file(
+                job.temp_file_path,
+                language=job.params.get("language", "auto"),
+                output_format=job.params.get("output_format", "txt"),
+                with_timestamp=job.params.get("with_timestamp", False),
+                use_itn=job.params.get("use_itn", True),
+            )
+        finally:
+            if metrics is not None and started is not None:
+                with suppress(Exception):
+                    metrics["asr.inference_s"] = monotonic() - started
+
+
+def _send_metrics(results: Queue[_WorkerMessage], uid: str, values: _Metrics) -> None:
+    with suppress(Exception):
+        _put_result(results, ("METRICS", uid, values))
+
+
+def _memory_metrics(engine: ASREngine, engine_type: str, jobs: int, values: _Metrics) -> None:
+    if engine_type == "mlx":
+        peak = getattr(engine, "job_peak_memory", None)
+        cast(_MlxJobPeak, engine).job_peak_memory = None
+        method = "mlx_peak_per_job"
+    elif engine_type == "funasr":
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        method = "process_peak_rss"
+    else:
+        return
+    if type(peak) is int and peak > 0:
+        values.update({"asr.memory.peak_bytes": peak, "asr.memory.method": method})
+        if engine_type == "funasr":
+            values["asr.memory.process_jobs"] = jobs
+
+
+def _transcribe_recorded(
+    engine: ASREngine, job: WorkerJob, config: tuple[str, str], jobs: int, results: Queue[_WorkerMessage],
+) -> object:
+    engine_type, model_id = config
+    _send_metrics(results, job.uid, {})
+    if engine_type == "mlx":
+        with suppress(Exception):
+            cast(_MlxJobPeak, engine).job_peak_memory = 0
+    values: _Metrics = {}
+    try:
+        return _transcribe_with_deadline(engine, job, model_id, values)
+    finally:
+        with suppress(Exception):
+            _memory_metrics(engine, engine_type, jobs, values)
+        _send_metrics(results, job.uid, values)
 
 
 def run_worker(
@@ -237,6 +296,8 @@ def _run_worker(
     get_timeout: float | None = idle_timeout if idle_timeout > 0 else None
     aligners: dict[str, AlignmentPort] = {}
     diarizers: dict[str, DiarizationPort] = {}
+    config = (engine_type, model_id)
+    jobs_taken = 0
 
     try:
         try:
@@ -262,6 +323,7 @@ def _run_worker(
                         logger.warning("engine.release() failed during shutdown: %s", describe_exception(exc))
                     sys.exit(0)
 
+                jobs_taken += 1
                 result: object
                 try:
                     if job.job_kind == "diarize":
@@ -287,7 +349,7 @@ def _run_worker(
                             language=language,
                         )
                     elif job.job_kind == "transcribe":
-                        result = _transcribe_with_deadline(engine, job, model_id)
+                        result = _dispatch_transcription(engine, job, config, jobs_taken, result_queue)
                     else:
                         raise ValueError(f"Unsupported job_kind: {job.job_kind}")
                     _put_result(result_queue, ("RESULT", job.uid, result))
@@ -300,3 +362,11 @@ def _run_worker(
     finally:
         aligners.clear()
         diarizers.clear()
+
+
+def _dispatch_transcription(
+    engine: ASREngine, job: WorkerJob, config: tuple[str, str], jobs: int, results: Queue[_WorkerMessage],
+) -> object:
+    if getattr(job, "collect_metrics", False):
+        return _transcribe_recorded(engine, job, config, jobs, results)
+    return _transcribe_with_deadline(engine, job, config[1])

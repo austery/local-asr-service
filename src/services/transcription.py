@@ -3,10 +3,15 @@ import logging
 import os
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from functools import cache
+from time import monotonic
 from typing import ClassVar
 
 from fastapi import UploadFile
 
+from src.adapters.media_probe import probe_audio_duration
 from src.core.base_engine import EngineCapabilities, ErrorKind
 from src.core.model_registry import ModelSpec
 from src.services.execution import (
@@ -15,9 +20,23 @@ from src.services.execution import (
     TranscriptionResult,
     TranscriptionResultDict,
 )
+from src.services.job_metrics import JobMetrics
 from src.services.worker_session import WorkerSession, finish_cleanup
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import WorkerConfig
+
+
+@cache
+def _duration_executor() -> ThreadPoolExecutor:
+    # Keep optional probes from occupying the pool used for worker cleanup and MOSS checks.
+    return ThreadPoolExecutor(max_workers=2, thread_name_prefix="asr-duration")
+
+
+def _recordable_duration(path: str) -> float | None:
+    # The exception can contain the upload path, even if nobody awaits the probe.
+    with suppress(Exception):
+        return probe_audio_duration(path)
+    return None
 
 
 class QueueFullError(RuntimeError):
@@ -110,6 +129,8 @@ class TranscriptionService:
         params: dict[str, object],
         request_id: str = "unknown",
         model_spec: ModelSpec | None = None,
+        *,
+        metrics: JobMetrics | None = None,
     ) -> ExecutionResult:
         if self._stopping:
             raise RuntimeError("Service is stopping")
@@ -125,6 +146,7 @@ class TranscriptionService:
         # for worker startup or the duration check count too.
         self._admitted += 1
         temp_dir: str | None = None
+        probe: asyncio.Future[float | None] | None = None
         try:
             temp_dir = tempfile.mkdtemp(prefix="asr_task_")
             file_ext = os.path.splitext(file.filename or "upload.wav")[1] or ".wav"
@@ -135,6 +157,13 @@ class TranscriptionService:
             if explicit_plan is not None and explicit_plan.is_moss:
                 # Let the bounded probe exit before deleting the upload on cancellation.
                 await finish_cleanup(self._probe_moss_upload(explicit_plan, temp_path, params))
+                if metrics is not None and isinstance(duration := params.get("duration_seconds"), float):
+                    metrics.values["input.duration_s"] = duration
+            elif metrics is not None:
+                with suppress(RuntimeError):
+                    probe = asyncio.get_running_loop().run_in_executor(
+                        _duration_executor(), _recordable_duration, temp_path,
+                    )
 
             return await self._submit_resident_job(
                 temp_file_path=temp_path,
@@ -142,8 +171,14 @@ class TranscriptionService:
                 request_id=request_id,
                 plan=explicit_plan,
                 admitted=True,
+                metrics=metrics,
             )
         finally:
+            if probe is not None:
+                if not probe.done():
+                    probe.cancel()
+                elif not probe.cancelled() and (duration := probe.result()) is not None and metrics is not None:
+                    metrics.values["input.duration_s"] = duration
             if temp_dir is not None:
                 shutil.rmtree(temp_dir, ignore_errors=True)
             self._admitted -= 1
@@ -162,7 +197,10 @@ class TranscriptionService:
         request_id: str,
         plan: ExecutionPlan | None,
         admitted: bool = False,
+        metrics: JobMetrics | None = None,
     ) -> ExecutionResult:
+        if metrics is not None:
+            metrics.queued_at = monotonic()
         if not admitted and self._resident_job_count() >= self._max_queue_size:
             raise QueueFullError()
         # Select passthrough under the same lock that protects model switches.
@@ -182,6 +220,7 @@ class TranscriptionService:
                 request_id=request_id,
                 plan=selected,
                 explicit=plan is not None,
+                metrics=metrics,
             )
         result = await future
         return ExecutionResult(self._coerce_transcription_result(result), selected.model)
@@ -198,13 +237,21 @@ class TranscriptionService:
         plan: ExecutionPlan,
         *,
         explicit: bool,
+        metrics: JobMetrics | None,
     ) -> asyncio.Future[object]:
         """Enqueue a transcription while the caller holds _spawn_lock."""
         model_spec = plan.spec
-        if model_spec != self._current_model_spec:
-            await self._switch_worker(model_spec)
-        elif not self.model_loaded:
-            await self._spawn_worker(model_spec)
+        switching = model_spec != self._current_model_spec
+        if switching or not self.model_loaded:
+            started = monotonic() if metrics is not None else None
+            try:
+                if switching:
+                    await self._switch_worker(model_spec)
+                else:
+                    await self._spawn_worker(model_spec)
+            finally:
+                if metrics is not None and started is not None:
+                    metrics.values["asr.load_s"] = monotonic() - started
 
         # Registration belongs to the ready session, after any old worker exits.
         return self._session.enqueue(WorkerJob(
@@ -213,7 +260,8 @@ class TranscriptionService:
             params=params,
             job_kind="transcribe",
             requested_model_spec_alias=model_spec.alias if explicit and model_spec is not None else None,
-        ))
+            collect_metrics=metrics is not None,
+        ), metrics=metrics)
 
     @staticmethod
     def _coerce_transcription_result(result: object) -> TranscriptionResult:

@@ -29,6 +29,7 @@ from src.core.model_registry import (
     moss_policy,
     normalize_qwen3_language,
 )
+from src.services.job_metrics import JobMetrics
 
 _ROOT = Path(__file__).resolve().parents[2]
 _LOG = logging.getLogger(__name__)
@@ -144,14 +145,8 @@ def _prune(directory: int, now: datetime, retention: int) -> None:
                 os.unlink(name, dir_fd=directory)
 
 
-class RunRecorder:
-    def __init__(self, path: Path, retention: str | int) -> None:
-        months = int(retention)
-        if months < 1:
-            raise ValueError("Run record retention must be positive")
-        self.path = path.expanduser()
-        with record_directory(self.path) as directory:
-            _prune(directory, datetime.now(UTC), months)
+class RunConfiguration:
+    def __init__(self) -> None:
         self.resource = {"service.name": "local-asr-service"}
         self.runtime = {"asr.runtime.python": platform.python_version()}
         with suppress(OSError, subprocess.SubprocessError, UnicodeError):
@@ -196,6 +191,17 @@ class RunRecorder:
             result["asr.model.revision"] = revision
         return result
 
+
+class RunRecorder(RunConfiguration):
+    def __init__(self, path: Path, retention: str | int) -> None:
+        months = int(retention)
+        if months < 1:
+            raise ValueError("Run record retention must be positive")
+        self.path = path.expanduser()
+        with record_directory(self.path) as directory:
+            _prune(directory, datetime.now(UTC), months)
+        super().__init__()
+
     def write(self, end: datetime, attributes: dict[str, object]) -> None:
         line = json.dumps({
             "timestamp": end.isoformat(), "event_name": "asr.job", "schema_version": 1,
@@ -208,6 +214,7 @@ class RunRecorder:
 class RunRecord:
     def __init__(self, client_id: str, request_id: str) -> None:
         self.started = time.monotonic()
+        self.metrics = JobMetrics()
         self.attributes: dict[str, object] = {"run.kind": "production", "request.id": request_id}
         self.settings: dict[str, object] = {}
         self.model: ModelSpec | None = None
@@ -264,6 +271,7 @@ class RunRecord:
                 self.model = self.executed or self.model
         else:
             self.attributes.setdefault("error.type", "internal")
+        self.attributes.update(self.metrics.values)
         if self.model is not None:
             with self.guard():
                 self.attributes.update(recorder.configuration(self.model, self.settings))

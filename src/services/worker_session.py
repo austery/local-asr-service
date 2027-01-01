@@ -8,6 +8,7 @@ from contextlib import suppress
 from typing import ClassVar, Literal
 
 from src.core.base_engine import ErrorKind, describe_exception
+from src.services.job_metrics import JobMetrics
 from src.workers.model_worker import WorkerJob
 from src.workers.transport import ProcessTransport, WorkerAlarmError, WorkerConfig, WorkerTransport
 
@@ -50,6 +51,7 @@ class WorkerSession:
         self._config: WorkerConfig | None = None
         self._reader: asyncio.Task[None] | None = None
         self._pending: dict[str, asyncio.Future[object]] = {}
+        self._metrics: dict[str, tuple[JobMetrics, asyncio.Future[object]]] = {}
         # Insertion order follows the serial queue even after a waiter cancels.
         self._sent: dict[str, None] = {}
         self._lifetime_lock = asyncio.Lock()
@@ -79,13 +81,15 @@ class WorkerSession:
             self._config = config
             self._reader = asyncio.create_task(self._read_results(transport))
 
-    def enqueue(self, job: WorkerJob) -> asyncio.Future[object]:
+    def enqueue(self, job: WorkerJob, metrics: JobMetrics | None = None) -> asyncio.Future[object]:
         if not self.alive or self._transport is None:
             raise RuntimeError("Worker is not ready")
         if job.uid in self._sent:
             raise RuntimeError(f"Duplicate in-flight request ID: {job.uid}")
         future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
         self._pending[job.uid] = future
+        if metrics is not None:
+            self._metrics[job.uid] = metrics, future
         future.add_done_callback(lambda done: self._forget(job.uid, done))
         try:
             self._transport.send(job)
@@ -161,6 +165,9 @@ class WorkerSession:
                 )
 
     def _deliver(self, message: object) -> None:
+        if isinstance(message, tuple | list) and message and message[0] == "METRICS":
+            self._deliver_metrics(message)
+            return
         if not isinstance(message, tuple) or len(message) < _RESULT_MESSAGE_SIZE:
             raise RuntimeError(f"Invalid worker result message: {message!r}")
         tag, uid = message[:2]
@@ -179,6 +186,7 @@ class WorkerSession:
         else:
             raise RuntimeError(f"Invalid worker result message: {message!r}")
         self._sent.pop(uid, None)
+        self._metrics.pop(uid, None)
         future = self._pending.pop(uid, None)
         if future is not None and not future.done():
             if error is None:
@@ -186,9 +194,21 @@ class WorkerSession:
             else:
                 future.set_exception(error)
 
+    def _deliver_metrics(self, message: tuple[object, ...] | list[object]) -> None:
+        if not isinstance(message, tuple) or len(message) != _RESULT_MESSAGE_SIZE:
+            return
+        _, uid, payload = message
+        if type(uid) is not str or type(payload) is not dict:
+            return
+        registration = self._metrics.get(uid)
+        if registration is not None and not registration[1].done():
+            with suppress(Exception):
+                registration[0].receive(payload)
+
     def _forget(self, uid: str, future: asyncio.Future[object]) -> None:
         if self._pending.get(uid) is future:
             self._pending.pop(uid)
+            self._metrics.pop(uid, None)
 
     def _fail_pending(self, error: Exception) -> None:
         if isinstance(error, WorkerAlarmError):
@@ -199,6 +219,7 @@ class WorkerSession:
                 future.set_exception(error)
         self._pending.clear()
         self._sent.clear()
+        self._metrics.clear()
 
     def _fail_timed_out_job(self, error: WorkerAlarmError) -> None:
         uid = next(iter(self._sent), None)

@@ -4,6 +4,8 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Record queue, worker load, inference time, and engine memory for opt-in run records. Read input
+  duration from the upload and compare saved benchmark configurations with `benchmarks.compare_records`.
 - Add opt-in local transcription run records with input, configuration and output
   hashes, request outcomes and benchmark correlation. See [SPEC-021](docs/SPEC-021-Run-Records.md).
 

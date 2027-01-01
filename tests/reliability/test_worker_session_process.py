@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.core.base_engine import get_error_kind
+from src.services.job_metrics import JobMetrics
 from src.services.worker_session import WorkerSession
 from src.workers import model_worker
 from src.workers.model_worker import WorkerJob
@@ -39,7 +40,7 @@ def test_real_process_and_feeder_reclamation(mode: str) -> None:
     assert "never retrieved" not in result.stderr
 
 
-@pytest.mark.parametrize("outcome", ["alarm", "kill"])
+@pytest.mark.parametrize("outcome", ["alarm", "kill", "alarm_metrics"])
 def test_real_process_deadline_and_replacement(outcome: str) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "tests.reliability.test_worker_session_process", outcome],
@@ -90,6 +91,9 @@ class _ExitRecordingTransport(ProcessTransport):
 
 
 async def _probe_deadline(outcome: str) -> None:
+    collect_metrics = outcome == "alarm_metrics"
+    if collect_metrics:
+        outcome = "alarm"
     config = WorkerConfig("mlx", model_worker.MOSS_MODEL_ID, 0)
     queued = multiprocessing.Event()
     transports: list[_ExitRecordingTransport] = []
@@ -104,8 +108,17 @@ async def _probe_deadline(outcome: str) -> None:
     session = WorkerSession(factory, startup_timeout=5)
     try:
         await session.start(config)
-        running = session.enqueue(WorkerJob("running", "probe.wav", {"language": "en"}))
-        waiting = session.enqueue(WorkerJob("queued", "probe.wav", {"language": "en"}))
+        if collect_metrics:
+            running_metrics, waiting_metrics = JobMetrics(queued_at=1.0), JobMetrics(queued_at=1.0)
+            running = session.enqueue(
+                WorkerJob("running", "probe.wav", {"language": "en"}, collect_metrics=True), running_metrics,
+            )
+            waiting = session.enqueue(
+                WorkerJob("queued", "probe.wav", {"language": "en"}, collect_metrics=True), waiting_metrics,
+            )
+        else:
+            running = session.enqueue(WorkerJob("running", "probe.wav", {"language": "en"}))
+            waiting = session.enqueue(WorkerJob("queued", "probe.wav", {"language": "en"}))
         queued.set()
         failures = await asyncio.wait_for(asyncio.gather(running, waiting, return_exceptions=True), 5)
         await session.start(config)
@@ -116,8 +129,19 @@ async def _probe_deadline(outcome: str) -> None:
         expected_kinds = ["deadline_exceeded", "worker_unavailable"] if outcome == "alarm" else ["internal", "internal"]
         assert [get_error_kind(error).value for error in failures] == expected_kinds, failures
         assert session.pending_count == 0
-        fresh = session.enqueue(WorkerJob("fresh", "probe.wav", {"language": "en"}))
+        if collect_metrics:
+            assert running_metrics.values == {"asr.queue_s": 1.0}
+            assert waiting_metrics.values == {} and session._metrics == {}
+            fresh_metrics = JobMetrics(queued_at=1.0)
+            fresh = session.enqueue(
+                WorkerJob("fresh", "probe.wav", {"language": "en"}, collect_metrics=True), fresh_metrics,
+            )
+        else:
+            fresh = session.enqueue(WorkerJob("fresh", "probe.wav", {"language": "en"}))
         assert await asyncio.wait_for(fresh, 5) == "fresh result"
+        if collect_metrics:
+            assert fresh_metrics.values.keys() == {"asr.queue_s", "asr.inference_s"}
+            assert fresh_metrics.values["asr.queue_s"] == 1.0 and session._metrics == {}
     finally:
         await session.close()
     assert replacement.exit_code == 0
@@ -128,4 +152,8 @@ async def _probe_deadline(outcome: str) -> None:
 
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
-    asyncio.run(_probe_deadline(sys.argv[1]))
+    if sys.argv[1] == "alarm_metrics":
+        with patch("src.services.job_metrics.monotonic", return_value=2.0):
+            asyncio.run(_probe_deadline(sys.argv[1]))
+    else:
+        asyncio.run(_probe_deadline(sys.argv[1]))
