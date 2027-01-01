@@ -10,7 +10,10 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from functools import partial
 from pathlib import Path
+from threading import Event, get_ident
+from typing import BinaryIO
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -23,6 +26,10 @@ from src.core.base_engine import ErrorKind
 from src.core.model_registry import MOSS_MODEL_ID, MOSS_MODEL_REVISION, lookup
 from src.services.execution import ExecutionResult
 from src.services.run_records import RunRecorder
+from src.services.transcription import TranscriptionService
+from src.services.worker_session import WorkerSession
+from src.workers.model_worker import WorkerJob
+from tests.helpers.worker_transport import FakeTransport, WorkerHarness
 
 _ROOT = Path(__file__).resolve().parents[2]
 _URL = "/v1/audio/transcriptions"
@@ -208,6 +215,7 @@ def test_service_errors_use_error_kind(records: Path, service: Mock, kind: Error
     assert attrs["error.type"] == kind.value
     assert attrs["http.response.status_code"] == status
     assert attrs["gen_ai.request.model"] == "qwen3-asr"
+    assert attrs["input.sha256"] == hashlib.sha256(_AUDIO).hexdigest()
     assert "run.config_id" in attrs
     assert "output.sha256" not in attrs and "gen_ai.response.model" not in attrs
 
@@ -243,7 +251,12 @@ def test_presubmit_rejections_use_status(
     assert "output.sha256" not in attrs
 
 
-def test_route_output_error_has_no_success_fields(records: Path, service: Mock) -> None:
+@pytest.mark.parametrize("hash_fails", [False, True])
+def test_route_output_error_has_no_success_fields(
+    records: Path, service: Mock, monkeypatch: pytest.MonkeyPatch, hash_fails: bool,
+) -> None:
+    hashing = Mock(side_effect=OSError(_ERROR) if hash_fails else routes.hash_upload)
+    monkeypatch.setattr(routes, "hash_upload", hashing)
     service.submit.side_effect = None
     service.submit.return_value = ExecutionResult(_TEXT, "paraformer")
     with TestClient(main.app) as client:
@@ -253,10 +266,77 @@ def test_route_output_error_has_no_success_fields(records: Path, service: Mock) 
     assert attrs["error.type"] == ErrorKind.INVALID_OUTPUT
     assert "output.sha256" not in attrs and "gen_ai.response.model" not in attrs
     assert "run.config_id" not in attrs
+    if hash_fails:
+        assert "input.sha256" not in attrs
+    else:
+        assert attrs["input.sha256"] == hashlib.sha256(_AUDIO).hexdigest()
+    hashing.assert_called_once()
 
 
-async def test_cancelled_asgi_task_still_records(records: Path, service: Mock) -> None:
+async def test_recording_hash_cannot_delay_submission(
+    records: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = WorkerHarness()
+    submissions: list[str] = []
+
+    def configure(transport: FakeTransport) -> None:
+        def complete(job: WorkerJob) -> None:
+            submissions.append(transport.config.model_id)
+            transport.messages.put(("RESULT", job.uid, {"text": _TEXT}))
+
+        transport.on_send = complete
+
+    harness.configure = configure
+    monkeypatch.setattr(main, "TranscriptionService", partial(
+        TranscriptionService, worker_session=WorkerSession(harness.factory),
+    ))
+    monkeypatch.setattr(main, "get_model_id", lambda: "paraformer")
+    monkeypatch.setenv("MODELSCOPE_CACHE", str(tmp_path / "missing-model-cache"))
+
+    loop = asyncio.get_running_loop()
+    loop_thread = get_ident()
+    hash_started = asyncio.Event()
+    release_hash = Event()
+    hash_threads: list[int] = []
+    hash_upload = routes.hash_upload
+
+    def gated_hash(file: BinaryIO) -> str:
+        hash_threads.append(get_ident())
+        if len(hash_threads) == 1:
+            loop.call_soon_threadsafe(hash_started.set)
+            if not release_hash.wait(timeout=5):
+                raise TimeoutError("First upload hash was not released")
+        return hash_upload(file)
+
+    monkeypatch.setattr(routes, "hash_upload", gated_hash)
+    files = {"file": (_FILENAME, _AUDIO, "audio/wav")}
+    async with main.app.router.lifespan_context(main.app):
+        async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+            async with asyncio.TaskGroup() as requests:
+                first = requests.create_task(client.post(_URL, files=files, data={"model": "whisper-1"}))
+                try:
+                    await asyncio.wait_for(hash_started.wait(), timeout=3)
+                    second = await asyncio.wait_for(
+                        client.post(_URL, files=files, data={"model": "qwen3-asr"}), timeout=3,
+                    )
+                finally:
+                    release_hash.set()
+
+    assert len(hash_threads) == 2 and loop_thread not in hash_threads
+    assert first.result().status_code == second.status_code == 200
+    assert (first.result().json()["model"], second.json()["model"]) == ("paraformer", "qwen3-asr")
+    assert submissions == [lookup("paraformer").model_id, lookup("qwen3-asr").model_id]
+    lines = next(records.glob("runs-*.jsonl")).read_text().splitlines()
+    assert len(lines) == 2
+    assert all(json.loads(line)["attributes"]["input.sha256"] == hashlib.sha256(_AUDIO).hexdigest() for line in lines)
+
+
+async def test_cancelled_asgi_task_still_records(
+    records: Path, service: Mock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     submitted = asyncio.Event()
+    hashing = Mock(wraps=routes.hash_upload)
+    monkeypatch.setattr(routes, "hash_upload", hashing)
 
     async def pending(*args, **kwargs):
         submitted.set()
@@ -275,6 +355,8 @@ async def test_cancelled_asgi_task_still_records(records: Path, service: Mock) -
     attrs = _one(records)["attributes"]
     assert attrs["error.type"] == "cancelled"
     assert "http.response.status_code" not in attrs
+    assert "input.sha256" not in attrs
+    hashing.assert_not_called()
 
 
 def test_unexpected_exception_is_reraised(
@@ -340,6 +422,7 @@ def test_recording_failure_is_invisible(
 @pytest.mark.parametrize("mode", ["import", "start", "zero", "nonnumeric"])
 def test_process_entry_point(tmp_path: Path, mode: str) -> None:
     directory = tmp_path / "records.noindex"
+    log_file = tmp_path / "service.log"
     bad_retention = {"zero": "0", "nonnumeric": "bogus"}.get(mode)
     old_file = directory / "runs-2000-01.jsonl"
     if bad_retention:
@@ -347,7 +430,7 @@ def test_process_entry_point(tmp_path: Path, mode: str) -> None:
         old_file.write_text("retention sentinel\n")
     env = {
         **os.environ, "HOME": str(tmp_path), "PYTHONPATH": os.pathsep.join((str(tmp_path), str(_ROOT))),
-        "PYTHON_DOTENV_DISABLED": "1", "LOG_FILE": "", "PORT": "0", "LOG_LEVEL": "WARNING",
+        "PYTHON_DOTENV_DISABLED": "1", "LOG_FILE": str(log_file), "PORT": "0", "LOG_LEVEL": "WARNING",
         "MODEL_ID": "paraformer", "RUN_RECORDS": "true", "RUN_RECORDS_DIR": str(directory),
         "RUN_RECORDS_RETENTION_MONTHS": bad_retention or "12",
     }
@@ -362,13 +445,22 @@ assert not hasattr(app.state, "run_records")
 """]
     else:
         (tmp_path / "sitecustomize.py").write_text("""
+import asyncio
 import uvicorn
 
-def run(app, **kwargs):
-    assert kwargs['port'] == 0
-    print(f"recorder={hasattr(app.state, 'run_records')}")
+def run(server):
+    assert server.config.port == 0
+    server.config.load()
+    async def probe():
+        lifespan = server.config.lifespan_class(server.config)
+        await lifespan.startup()
+        assert not lifespan.should_exit
+        server.started = True
+        print(f"recorder={hasattr(server.config.app.state, 'run_records')}")
+        await lifespan.shutdown()
+    asyncio.run(probe())
 
-uvicorn.run = run
+uvicorn.Server.run = run
 """)
         command = [sys.executable, "-m", "src.main"]
     result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15, check=False)
@@ -376,11 +468,15 @@ uvicorn.run = run
     assert not (tmp_path / "Library").exists()
     if mode == "import":
         assert not directory.exists()
+        assert not log_file.exists()
     elif bad_retention:
         assert "recorder=False" in result.stdout
         assert result.stderr.count("Run recording disabled (ValueError)") == 1
         assert str(directory) not in result.stderr
         assert old_file.read_text() == "retention sentinel\n"
+        content = log_file.read_text()
+        assert content.count("Run recording disabled (ValueError)") == 1
+        assert str(directory) not in content
     else:
         assert "recorder=True" in result.stdout
         assert directory.is_dir()

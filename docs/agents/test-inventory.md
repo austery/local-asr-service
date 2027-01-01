@@ -227,6 +227,8 @@ The gateway has no paid path. The retired Deepgram names are covered in
 | Full monthly filename match for pruning (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_prune_only_old_owned_monthly_files` | Searching for a substring deleted two near-miss names. One failure, one restored pass. |
 | Torn-line separator (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_torn_line_keeps_next_append_readable` | Removing the separator joined the next record to the torn line. One failure, one restored pass. |
 | Directory and file `O_NOFOLLOW` (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_refuses_unsafe_directories[symlink]`, `tests/unit/test_run_records.py::test_refuses_unsafe_monthly_file[symlink]` | Removing either flag allowed its symlink. One failure per mutation and one pass after each restoration. |
+| Upload hashing waits until after submission (`src/api/routes.py`) | `tests/integration/test_run_record_requests.py::test_recording_hash_cannot_delay_submission` | Moving the hash before submission let the later Qwen request switch the model before the passthrough request was admitted. Both responses reported Qwen. One failure, one restored pass. |
+| Five chunking settings in the design hash (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_chunking_setting_changes_only_design_part` (one case per setting) | Omitted each setting separately. Changing that setting then changed neither the design hash nor the configuration ID. Five failures and five restored passes. |
 
 ## Evidence records
 

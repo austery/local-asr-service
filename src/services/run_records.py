@@ -49,13 +49,11 @@ def _hash(value: object) -> str:
 
 
 def hash_upload(file: BinaryIO) -> str:
+    file.seek(0)
     digest = hashlib.sha256()
-    try:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-        return digest.hexdigest()
-    finally:
-        file.seek(0)
+    for chunk in iter(lambda: file.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _command(*args: str) -> str:
@@ -65,13 +63,13 @@ def _command(*args: str) -> str:
     ).strip()
 
 
-def _source_parts(root: Path, engine: str, prompts: dict[str, str]) -> list[str]:
-    core = root / "src/core"
+def _source_parts(root: Path, engine: str, prompts: dict[str, str]) -> Iterator[str]:
     adapters = root / "src/adapters"
-    engine_file = core / f"{engine}_engine.py"
-    paths = sorted(path for path in adapters.iterdir() if path.suffix == ".py") if engine == "mlx" else [adapters / "audio_chunking.py"]
-    parts = []
-    for path in [engine_file, core / "base_engine.py", *paths]:
+    engine_file = root / f"src/core/{engine}_engine.py"
+    paths = [adapters / "audio_chunking.py", adapters / "media_probe.py"]
+    if engine == "mlx":
+        paths = sorted(path for path in adapters.iterdir() if path.suffix == ".py")
+    for path in [engine_file, root / "src/core/base_engine.py", *paths]:
         tree = ast.parse(path.read_bytes())
         if path == engine_file and engine == "mlx":
             for node in tree.body:
@@ -81,8 +79,7 @@ def _source_parts(root: Path, engine: str, prompts: dict[str, str]) -> list[str]
                 if language and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                     prompts[language] = node.value.value
                     node.value = ast.Constant("")
-        parts.append(ast.dump(tree))
-    return parts
+        yield ast.dump(tree)
 
 
 def _paraformer_identity() -> dict[str, tuple[str, int]]:
@@ -170,7 +167,7 @@ class RunRecorder:
         self.design: dict[str, list[str]] = {}
         for engine in ("mlx", "funasr"):
             with suppress(OSError, ValueError, SyntaxError):
-                self.design[engine] = _source_parts(_ROOT, engine, self.prompts)
+                self.design[engine] = list(_source_parts(_ROOT, engine, self.prompts))
 
     def configuration(self, model: ModelSpec, settings: dict[str, object]) -> dict[str, str]:
         parts = {"runtime": _hash(self.runtime)}
@@ -184,15 +181,13 @@ class RunRecorder:
             with suppress(KeyError, ValueError):
                 prompt = ""
                 if moss:
-                    code = "en" if moss_policy(language) == MOSS_ENGLISH else "zh"
-                    prompt = self.prompts[code]
-                parts["prompt"] = _hash([prompt, settings])
+                    prompt = self.prompts["en" if moss_policy(language) == MOSS_ENGLISH else "zh"]
+                parts["prompt"] = _hash([prompt, settings, normalize_qwen3_language(language)])
         with suppress(KeyError, ValueError):
-            settings_policy = repr(moss_policy(language)) if moss else ""
             parts["design"] = _hash([
                 self.design[model.engine_type], config.MAX_AUDIO_DURATION_MINUTES,
                 config.SILENCE_THRESHOLD_SEC, config.SILENCE_NOISE_DB,
-                config.AUDIO_SAMPLE_RATE, config.AUDIO_BITRATE, settings_policy,
+                config.AUDIO_SAMPLE_RATE, config.AUDIO_BITRATE, repr(moss_policy(language)) if moss else "",
             ])
         result = {f"run.config.{name}": part for name, part in parts.items()}
         if parts.keys() >= {"model", "prompt", "runtime", "design"}:

@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from starlette.middleware.base import RequestResponseEndpoint
 from uvicorn.config import LOGGING_CONFIG
 
+from src import config
 from src.api.routes import router as api_router
 from src.api.upload_guard import UploadGuardMiddleware, is_transcription_upload
 
@@ -29,9 +30,6 @@ from src.config import (
     MAX_QUEUE_SIZE,
     MODEL_IDLE_TIMEOUT_SEC,
     PORT,
-    RUN_RECORDS,
-    RUN_RECORDS_DIR,
-    RUN_RECORDS_RETENTION_MONTHS,
     get_model_id,
     open_log_file,
 )
@@ -72,6 +70,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("🌱 System starting up...")
     logger.info("🔒 CORS allowed origins: %s", cors_origins)
     logger.warning("⚠️  Running with workers=1 (REQUIRED for Mac Silicon to prevent OOM)")
+    if getattr(app.state, "enable_run_records", False):
+        try:
+            app.state.run_records = RunRecorder(config.RUN_RECORDS_DIR, config.RUN_RECORDS_RETENTION_MONTHS)
+        except Exception as exc:
+            logger.warning("Run recording disabled (%s)", type(exc).__name__)
 
     # 1. 解析启动模型的 ModelSpec（用于 dynamic switching 的基准）
     startup_model_id = get_model_id()
@@ -168,6 +171,7 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     except asyncio.CancelledError:
         if record is not None:
             record.attributes["error.type"] = "cancelled"
+            record.attributes.pop("input.sha256", None)
         raise
     finally:
         if record is not None and recorder is not None:
@@ -196,11 +200,7 @@ async def health_check() -> dict[str, str]:
 
 
 if __name__ == "__main__":
-    if RUN_RECORDS:
-        try:
-            app.state.run_records = RunRecorder(RUN_RECORDS_DIR, RUN_RECORDS_RETENTION_MONTHS)
-        except Exception as exc:
-            logger.warning("Run recording disabled (%s)", type(exc).__name__)
+    app.state.enable_run_records = config.RUN_RECORDS
     log_config = deepcopy(LOGGING_CONFIG)
     if LOG_FILE is not None:
         log_config["formatters"]["service"] = {"format": _LOG_FORMAT, "datefmt": _LOG_DATE_FORMAT}

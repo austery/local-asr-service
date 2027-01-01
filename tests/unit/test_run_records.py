@@ -155,7 +155,8 @@ def test_source_parts_ignore_comments_and_separate_prompt_edits(
         recorder = RunRecorder(tmp_path / "records.noindex", 12)
         assert recorder.prompts[language] == text
         for_language = settings | {"language": language}
-        canonical = json.dumps([text, for_language], sort_keys=True, separators=(",", ":")).encode()
+        qwen_language = {"en": "English", "zh": "Chinese"}[language]
+        canonical = json.dumps([text, for_language, qwen_language], sort_keys=True, separators=(",", ":")).encode()
         assert recorder.configuration(model, for_language)["run.config.prompt"] == hashlib.sha256(canonical).hexdigest()
 
     assert snapshot(original + "\n# A comment.\n") == base
@@ -168,6 +169,66 @@ def test_source_parts_ignore_comments_and_separate_prompt_edits(
     (source / "core/base_engine.py").unlink()
     missing_design = snapshot(original)
     assert "run.config.design" not in missing_design and "run.config_id" not in missing_design
+
+
+def test_language_mapping_changes_only_prompt_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = RunRecorder(tmp_path / "records.noindex", 12)
+    model = lookup("qwen3-asr")
+    settings = {"language": "zh", "format": "json", "with_timestamp": False}
+    before = recorder.configuration(model, settings)
+    monkeypatch.setattr(run_records, "normalize_qwen3_language", lambda language: "Mandarin")
+
+    after = recorder.configuration(model, settings)
+
+    assert set(before) == set(after)
+    assert {key for key in before if before[key] != after[key]} == {"run.config.prompt", "run.config_id"}
+
+
+@pytest.mark.parametrize("setting", [
+    "MAX_AUDIO_DURATION_MINUTES", "SILENCE_THRESHOLD_SEC", "SILENCE_NOISE_DB", "AUDIO_SAMPLE_RATE", "AUDIO_BITRATE",
+])
+def test_chunking_setting_changes_only_design_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str,
+) -> None:
+    recorder = RunRecorder(tmp_path / "records.noindex", 12)
+    model = lookup("qwen3-asr")
+    settings = {"language": "auto", "format": "json", "with_timestamp": False}
+    before = recorder.configuration(model, settings)
+    value = getattr(run_records.config, setting)
+    monkeypatch.setattr(run_records.config, setting, value + 1 if isinstance(value, int | float) else "1" + value)
+
+    after = recorder.configuration(model, settings)
+
+    assert set(before) == set(after)
+    assert {key for key in before if before[key] != after[key]} == {"run.config.design", "run.config_id"}
+
+
+@pytest.mark.parametrize(("alias", "engine", "adapter"), [
+    ("qwen3-asr", "mlx", "moss_output.py"),
+    ("paraformer", "funasr", "media_probe.py"),
+])
+def test_adapter_edit_changes_only_design_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias: str, engine: str, adapter: str,
+) -> None:
+    source = tmp_path / "src"
+    (source / "core").mkdir(parents=True)
+    shutil.copytree(_ROOT / "src/adapters", source / "adapters", ignore=shutil.ignore_patterns("__pycache__"))
+    for name in (f"{engine}_engine.py", "base_engine.py"):
+        shutil.copyfile(_ROOT / "src/core" / name, source / "core" / name)
+    monkeypatch.setattr(run_records, "_ROOT", tmp_path)
+    monkeypatch.setattr(run_records, "_command", lambda *args: "fixed process fact")
+    monkeypatch.setattr(run_records, "_paraformer_identity", lambda: {"synthetic": ("digest", 1)})
+    records = tmp_path / "records.noindex"
+    model = lookup(alias)
+    settings = {"language": "auto", "format": "json", "with_timestamp": False}
+    before = RunRecorder(records, 12).configuration(model, settings)
+
+    path = source / "adapters" / adapter
+    path.write_text(path.read_text() + "\nCHANGED_CODE = 1\n")
+    after = RunRecorder(records, 12).configuration(model, settings)
+
+    assert set(before) == set(after)
+    assert {key for key in before if before[key] != after[key]} == {"run.config.design", "run.config_id"}
 
 
 def test_missing_paraformer_index_omits_only_affected_hashes(

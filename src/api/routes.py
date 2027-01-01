@@ -303,11 +303,11 @@ async def create_transcription(
     if record is not None:
         with record.guard():
             record.note_request(model, resolved_spec, language, with_timestamp)
-            record.attributes["input.sha256"] = await asyncio.to_thread(hash_upload, file.file)
 
     # 4. Resolve effective output format. The error table below maps an unknown value to 400.
     requested_format = response_format if response_format is not None else output_format
     service = request.app.state.service
+    hash_pending = True
     try:
         effective_format = parse_output_format(requested_format)
         if record is not None:
@@ -329,6 +329,10 @@ async def create_transcription(
             request_id=request_id,
             model_spec=resolved_spec,
         )
+        if record is not None:
+            hash_pending = False
+            with record.guard():
+                record.attributes["input.sha256"] = await asyncio.to_thread(hash_upload, file.file)
 
         result = execution.payload
         response_model = execution.model
@@ -418,23 +422,24 @@ async def create_transcription(
 
         if record is not None:
             with record.guard():
-                metrics: dict[str, object] = {}
-                if response.duration is not None:
-                    metrics["input.duration_s"] = response.duration
                 segments = response.segments or []
-                ends = [segment.end for segment in segments if math.isfinite(segment.end)]
-                speakers = {segment.speaker for segment in segments if segment.speaker is not None}
-                if ends:
-                    metrics["asr.output.last_end_s"] = max(ends)
-                if speakers:
-                    metrics["asr.output.speakers"] = len(speakers)
-                record.note_output(response_model, response.text, **metrics)
+                metrics = {
+                    "input.duration_s": response.duration,
+                    "asr.output.last_end_s": max((segment.end for segment in segments if math.isfinite(segment.end)), default=None),
+                    "asr.output.speakers": len({segment.speaker for segment in segments if segment.speaker is not None}) or None,
+                }
+                available = {key: value for key, value in metrics.items() if value is not None}
+                record.note_output(response_model, response.text, **available)
         return response
 
     except Exception as e:
         kind = get_error_kind(e)
-        if record is not None and "format" in record.settings:
-            record.attributes["error.type"] = kind.value
+        if record is not None:
+            if hash_pending:
+                with record.guard():
+                    record.attributes["input.sha256"] = await asyncio.to_thread(hash_upload, file.file)
+            if "format" in record.settings:
+                record.attributes["error.type"] = kind.value
         status, retry_after, detail = _ERROR_RESPONSES[kind]
         public_detail = str(e) if detail is None else detail
         if kind is ErrorKind.INTERNAL:

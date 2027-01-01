@@ -42,7 +42,7 @@ An unknown value is omitted, never guessed or written as null.
 | `request.client_id` | A valid `X-Client-Request-ID` (section 4) |
 | `run.kind` | `benchmark` when the client ID starts with `bench.`, otherwise `production` |
 | `run.id`, `run.repeat` | From a client ID `bench.<run>.<case>.<repeat>`: `<run>` and the integer `<repeat>` |
-| `input.sha256` | SHA-256 of the uploaded bytes, for a file that passes the type and size checks and a model that resolves |
+| `input.sha256` | SHA-256 of the uploaded bytes, for a file that passes the type and size checks and a model that resolves. Omitted for a cancelled request |
 | `input.duration_s` | The duration in the result. Today only MOSS JSON results have one |
 | `asr.language` | The requested language in lower case, only if the gateway knows the value or it is `auto` |
 | `gen_ai.request.model` | The requested registry alias, or `whisper-1`. Omitted for an empty value |
@@ -67,12 +67,14 @@ The caller is responsible for putting nothing private in the client ID.
 
 Each part is the SHA-256 of canonical JSON (sorted keys). `run.config_id` is the hash of the four parts.
 They are present when the request selects a registered model, also if it then fails, and on a success
-that used the current model. A failure that names no model has no configuration.
+that used the current model. A failure that names no model has no configuration. A part that cannot be
+computed is omitted, and `run.config_id` with it: for example the prompt part when the language or the
+output format is not a known value, and the design part when MOSS gets a language it does not support.
 
 | Part | Covers |
 | --- | --- |
 | `run.config.model` | Model ID and pinned revision. For Paraformer, the local identity below |
-| `run.config.prompt` | The engine's prompt text, the language, the output format and `with_timestamp` |
+| `run.config.prompt` | The engine's prompt text, the language as requested and as Qwen receives it, the output format and `with_timestamp` |
 | `run.config.runtime` | All `asr.runtime.*` values |
 | `run.config.design` | The engine and adapter source that shapes the output, without comments, formatting and prompts; the chunking settings; the MOSS limits for the language |
 
@@ -87,7 +89,8 @@ indexes and the size of each weight file, without reading the weights. If one is
 and `run.config_id` are omitted. The gateway reads them when the request ends, because a worker start can
 update the cache.
 
-Known limits: a weight file edited by hand with an unchanged size is not noticed. A new download
+Known limits: model aliases and language tables in the model registry are covered only through the
+values above. A weight file edited by hand with an unchanged size is not noticed. A new download
 can reorder an index and change the hash for the same weights. A worker that starts after a change on
 disk runs code that the process-start hash does not describe. Restart the gateway after an update.
 
@@ -133,8 +136,10 @@ never creates, writes or deletes a record file, even if `.env` enables recording
 
 **Recording never affects a transcription.** If the directory is unusable at startup, the gateway logs one
 warning and runs without records. If a record cannot be built or written, it logs one warning with
-the exception type and no message or path, and the response is unchanged. With recording on, hashing the
-upload in a thread delays the submission by a fraction of a second for the largest files.
+the exception type and no message or path, and the response is unchanged. The gateway hashes the upload
+in a thread after the service has finished with it, never before submission: a wait there would let a later
+request overtake and change the current model. The response of the largest files is a fraction of a
+second later.
 
 ## 7. Benchmarks
 
