@@ -102,7 +102,8 @@ All results come from one M4 Pro with 64 GiB. Lower error is better.
 A 4 min 51 s Mandarin excerpt took Paraformer a median of **16.50 s** per
 request with the model loaded, and 33.88 s for the first request.
 The Mandarin comparison ran outside the gateway. It scores two MOSS outputs that
-the gateway then rejected for a 0.04 s step back in time, which it now accepts.
+the gateway's validator then rejected for a 0.04 s step back in time, which it now
+accepts.
 See [that comparison](docs/2026-12-28-moss-dots-mandarin-round4.md) and
 the [individual runs](BENCHMARKS.md) for versions, memory use, failures and limits.
 

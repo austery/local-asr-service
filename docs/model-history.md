@@ -86,8 +86,8 @@ Speed in multiples of real time, on an M1 Max, without model loading. From
 | `qwen3-asr-mini` (4-bit) | 36.3 | 21.5 | 9.3 |
 | `parakeet` | 121.7 | out of memory | out of memory |
 
-Short clips were misleading: the MLX models slowed down on long audio and the FunASR
-models did not.
+Short clips were misleading: both Qwen models slowed down on long audio, Parakeet ran
+out of memory, and the FunASR models did not slow down.
 
 ### Qwen3-ASR with forced alignment and Sortformer
 

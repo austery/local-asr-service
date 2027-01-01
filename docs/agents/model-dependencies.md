@@ -41,7 +41,7 @@ records, ADRs and the changelog keep the values of their day, so leave them alon
 | --- | --- |
 | Runtime package version | `uv.lock`, and `pyproject.toml` if the minimum changes. Add an upgrade record `docs/YYYY-MM-DD-<name>-upgrade.md` and a [changelog](../../CHANGELOG.md) line |
 | Hugging Face weights, same model | The revision constant in the [registry](../../src/core/model_registry.py), the changelog, and the license row in [third-party notices](../../THIRD_PARTY_NOTICES.md#models) after checking the new revision |
-| Another model behind the same alias | The ID and revision in the registry, a matching default in [config.py](../../src/config.py), the model reference, the table above, third-party notices and the changelog |
+| Another model behind the same alias | The ID in the registry, its Hugging Face revision or the ModelScope [manifest](model-manifest.json), matching defaults in [config.py](../../src/config.py) and [funasr_engine.py](../../src/core/funasr_engine.py), the model reference, the table above, third-party notices and the changelog |
 | ModelScope weights | The [manifest](model-manifest.json) and the changelog |
 | A limit or language of a model | The registry, the model's section in the [model reference](../../MODELS.md) and the changelog |
 | Which model to recommend | [Which model to use](../../MODELS.md#which-model-to-use) and the short table in the [README](../../README.md#choose-a-model) |

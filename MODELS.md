@@ -87,8 +87,9 @@ Startup configuration rejects both MOSS identifiers.
   the token budget is gone. In each of two acceptance rounds one of eleven
   Mandarin recordings failed this way with HTTP 422. A long silence after something
   that sounds like an ending can also stop MOSS in the middle. No partial
-  transcript is returned. A client must resubmit to a fallback automatically before
-  it sends recordings to MOSS ([ADR-004](docs/ADR-004-MOSS-Mandarin-Multi-Speaker.md)).
+  transcript is returned. Set up automatic resubmission to a fallback before sending
+  Mandarin to MOSS ([ADR-004](docs/ADR-004-MOSS-Mandarin-Multi-Speaker.md)). English
+  needs a fallback too.
 - The longest Mandarin test in one pass, 51 minutes, peaked at 11.84 GiB over HTTP
   and took up to 18 minutes. Do not run such a recording while another large model
   is loaded on a 64 GiB Mac. The one test of it beside a 22 GiB language model was
@@ -115,9 +116,9 @@ Startup configuration rejects both MOSS identifiers.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
   The same deadline covers both runs. In split jobs this check applies to each
-  part. A rejected part gets one moved retry. If that fails too, the HTTP 422 names the
-  time range and the reason. A model error during the confirmation run returns HTTP 500. Near a join, part of
-  a turn can appear twice, because the join prefers that to losing words. Short
+  part. A rejected part gets one moved retry. If validation rejects it again,
+  HTTP 422 names the time range and the reason. A model error returns HTTP 500.
+  Near a join, part of a turn can appear twice, because the join prefers that to losing words. Short
   replies and single words there can still be lost. Two people can share one
   label, as in a recording without a split.
   The check can miss speech in the middle, in a short tail, or after a stop
