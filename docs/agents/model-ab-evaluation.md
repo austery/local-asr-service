@@ -11,11 +11,12 @@ this page is complete without access to the other one.
 
 For upstream runtime and weight upgrades, first choose the test in the
 [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights). If it
-compares both versions, use
+compares both versions of a package or model that the tool accepts, use
 [`scripts/upstream_ab.py`](../../scripts/upstream_ab.py) as described in the
 [upstream A/B guide](upstream-ab.md) and follow
 [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
-For other changes, first choose the [run size](benchmark-playbook.md#how-much-to-run). It decides
+For the other packages, such as PyTorch, use the procedure on this page with one
+environment for each version. For other changes, first choose the [run size](benchmark-playbook.md#how-much-to-run). It decides
 which recordings to run and whether a saved baseline can be used.
 
 ## 1. Freeze the comparison
