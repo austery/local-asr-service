@@ -4,6 +4,10 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Upgrade FunASR to 1.5.0. Paraformer skips segments without speech and finds
+  fewer extra speakers. See the
+  [real-audio comparison](docs/2027-01-01-funasr-150-upgrade.md).
+
 - Record queue, worker load, inference time, and engine memory for opt-in run records. Read input
   duration from the upload and compare saved benchmark configurations with `benchmarks.compare_records`.
 - Add opt-in local transcription run records with input, configuration and output
