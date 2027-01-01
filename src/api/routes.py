@@ -2,6 +2,7 @@
 API routes for speech transcription service.
 """
 
+import asyncio
 import logging
 import math
 import os
@@ -29,6 +30,7 @@ from src.core.model_registry import (
     list_all,
     lookup,
 )
+from src.services.run_records import RunRecord, hash_upload
 
 logger = logging.getLogger(__name__)
 
@@ -297,12 +299,19 @@ async def create_transcription(
 
     # 3. Resolve the requested model. Retired aliases fail before submission.
     resolved_spec = _resolve_model(model, getattr(request.app.state, "model_id", None))
+    record: RunRecord | None = getattr(request.state, "run_record", None)
+    if record is not None:
+        with record.guard():
+            record.note_request(model, resolved_spec, language, with_timestamp)
+            record.attributes["input.sha256"] = await asyncio.to_thread(hash_upload, file.file)
 
     # 4. Resolve effective output format. The error table below maps an unknown value to 400.
     requested_format = response_format if response_format is not None else output_format
     service = request.app.state.service
     try:
         effective_format = parse_output_format(requested_format)
+        if record is not None:
+            record.settings["format"] = effective_format
         logger.info(
             "[%s] Processing file: %s (%.2fMB, format=%s, requested_model=%s)",
             request_id, file.filename, file_size_mb, effective_format,
@@ -325,15 +334,17 @@ async def create_transcription(
         response_model = execution.model
         logger.info("[%s] Completed transcription with model=%s", request_id, response_model)
 
-        if requested_format == "vtt":
-            if not isinstance(result, str) or not result.startswith("WEBVTT\n\n"):
+        if effective_format in ("srt", "vtt"):
+            if effective_format == "vtt" and (not isinstance(result, str) or not result.startswith("WEBVTT\n\n")):
                 raise TranscriptionOutputError("Model returned no WebVTT document.")
-            return PlainTextResponse(result, media_type="text/vtt")
-        if effective_format == "srt":
-            return PlainTextResponse(
+            subtitle = PlainTextResponse(
                 content=result if isinstance(result, str) else result.get("text", ""),
-                media_type="text/plain; charset=utf-8",
+                media_type="text/vtt" if effective_format == "vtt" else "text/plain; charset=utf-8",
             )
+            if record is not None:
+                with record.guard():
+                    record.note_output(response_model, bytes(subtitle.body).decode())
+            return subtitle
 
         response_language = language
         if isinstance(result, dict):
@@ -386,7 +397,7 @@ async def create_transcription(
                         )
                     )
 
-            return TranscriptionResponse(
+            response = TranscriptionResponse(
                 text=text,
                 duration=duration,
                 language=response_language,
@@ -398,15 +409,32 @@ async def create_transcription(
                 ),
             )
         else:
-            return TranscriptionResponse(
+            response = TranscriptionResponse(
                 text=str(result),
                 language=response_language,
                 model=response_model,
                 segments=None,
             )
 
+        if record is not None:
+            with record.guard():
+                metrics: dict[str, object] = {}
+                if response.duration is not None:
+                    metrics["input.duration_s"] = response.duration
+                segments = response.segments or []
+                ends = [segment.end for segment in segments if math.isfinite(segment.end)]
+                speakers = {segment.speaker for segment in segments if segment.speaker is not None}
+                if ends:
+                    metrics["asr.output.last_end_s"] = max(ends)
+                if speakers:
+                    metrics["asr.output.speakers"] = len(speakers)
+                record.note_output(response_model, response.text, **metrics)
+        return response
+
     except Exception as e:
         kind = get_error_kind(e)
+        if record is not None and "format" in record.settings:
+            record.attributes["error.type"] = kind.value
         status, retry_after, detail = _ERROR_RESPONSES[kind]
         public_detail = str(e) if detail is None else detail
         if kind is ErrorKind.INTERNAL:

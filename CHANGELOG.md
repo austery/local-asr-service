@@ -4,6 +4,9 @@ This file separates merged runtime changes from work that has not yet landed.
 
 ## Unreleased
 
+- Add opt-in local transcription run records with input, configuration and output
+  hashes, request outcomes and benchmark correlation. See [SPEC-021](docs/SPEC-021-Run-Records.md).
+
 - Log exception types and code locations for failed transcriptions. Omit exception messages.
 
 - Return HTTP 422 for `cohere-transcribe-2b` in every response format when

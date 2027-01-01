@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -15,7 +16,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from uvicorn.config import LOGGING_CONFIG
 
 from src.api.routes import router as api_router
-from src.api.upload_guard import UploadGuardMiddleware
+from src.api.upload_guard import UploadGuardMiddleware, is_transcription_upload
 
 # 引入配置和工厂
 from src.config import (
@@ -28,6 +29,9 @@ from src.config import (
     MAX_QUEUE_SIZE,
     MODEL_IDLE_TIMEOUT_SEC,
     PORT,
+    RUN_RECORDS,
+    RUN_RECORDS_DIR,
+    RUN_RECORDS_RETENTION_MONTHS,
     get_model_id,
     open_log_file,
 )
@@ -38,6 +42,7 @@ from src.core.model_registry import (
     RetiredModelError,
     lookup,
 )
+from src.services.run_records import RunRecord, RunRecorder
 from src.services.transcription import TranscriptionService
 
 # === 基础日志配置 ===
@@ -153,7 +158,21 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     start_time = time.time()
     logger.info(f"[{request_id}] {request.method} {request.url.path}")
 
-    response: Response = await call_next(request)
+    recorder: RunRecorder | None = getattr(request.app.state, "run_records", None)
+    record = None
+    if recorder is not None and is_transcription_upload(request.scope):
+        record = request.state.run_record = RunRecord(request.headers.get("X-Client-Request-ID", ""), request_id)
+    response = None
+    try:
+        response = await call_next(request)
+    except asyncio.CancelledError:
+        if record is not None:
+            record.attributes["error.type"] = "cancelled"
+        raise
+    finally:
+        if record is not None and recorder is not None:
+            with record.guard():
+                record.finish(recorder, response.status_code if response is not None else None)
 
     duration = time.time() - start_time
     logger.info(f"[{request_id}] Completed in {duration:.2f}s - Status: {response.status_code}")
@@ -177,6 +196,11 @@ async def health_check() -> dict[str, str]:
 
 
 if __name__ == "__main__":
+    if RUN_RECORDS:
+        try:
+            app.state.run_records = RunRecorder(RUN_RECORDS_DIR, RUN_RECORDS_RETENTION_MONTHS)
+        except Exception as exc:
+            logger.warning("Run recording disabled (%s)", type(exc).__name__)
     log_config = deepcopy(LOGGING_CONFIG)
     if LOG_FILE is not None:
         log_config["formatters"]["service"] = {"format": _LOG_FORMAT, "datefmt": _LOG_DATE_FORMAT}

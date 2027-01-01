@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 66 modules, including 56 unit-test modules. The initial
+The suite has 69 modules, including 58 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -49,6 +49,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/integration/test_logging.py` | CI integration (C). Fresh module startup and a real spawn child use a fake engine and no listening socket. |
 | `tests/integration/test_model_api.py` | CI integration (C) |
 | `tests/integration/test_request_execution.py` | CI integration (C) |
+| `tests/integration/test_run_record_requests.py` | CI integration (C). Exercises recording through the real ASGI stack with fake service results and a startup probe with no listening socket. |
 | `tests/integration/test_security_integration.py` | CI integration (C) |
 | `tests/reliability/test_concurrency.py` | CI integration (C) |
 | `tests/reliability/test_worker_session_process.py` | CI worker lifetime |
@@ -94,6 +95,7 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_pipeline_registry.py` | CI unit |
 | `tests/unit/test_private_longform.py` | CI unit |
 | `tests/unit/test_render_srt.py` | CI unit |
+| `tests/unit/test_run_records.py` | CI unit. Exercises run record storage, fingerprints, retention and benchmark correlation with synthetic files and fake HTTP. |
 | `tests/unit/test_security.py` | CI unit |
 | `tests/unit/test_segment_alignment.py` | CI unit |
 | `tests/unit/test_service.py` | CI unit |
@@ -212,6 +214,19 @@ The gateway has no paid path. The retired Deepgram names are covered in
 | Idle exit and fresh worker recovery (`src/workers/model_worker.py`, `src/services/worker_session.py:124-144`) | `tests/unit/test_worker.py::TestRunWorker::test_idle_exit_when_timeout_reached`, `tests/unit/test_idle_offload.py::test_exit_fails_pending_and_next_request_spawns_fresh_worker` | No |
 | Standalone Apple Speech CLI results-task cancellation (`apple-speech-worker/Sources/AppleSpeechWorkerCore/LiveAppleSpeechRuntime.swift:83-99`) | `tests/unit/test_apple_speech_worker_source_contracts.py::test_live_runtime_cancels_results_task_on_early_exit` | No. The check reads Swift source. |
 | Experiment process ownership and memory budget (`benchmarks/diarization_poc.py:78-121,131-140,166-228`) | `tests/unit/test_diarization_poc.py::test_production_inference_prevents_starting_a_model`, `tests/unit/test_diarization_poc.py::test_memory_reserve_drop_stops_only_owned_group_and_retains_diagnostics`, `tests/unit/test_diarization_poc.py::test_mlx_guard_terminates_owned_child_when_allocations_exceed_budget`, `tests/unit/test_diarization_poc.py::test_sigterm_reaps_detached_worker_even_during_spawn` | No |
+
+### Run record privacy and storage
+
+| Guard and location | Protecting pytest nodes | Fault injection |
+| --- | --- | --- |
+| Registered model aliases on request and success (`src/services/run_records.py`) | `tests/integration/test_run_record_requests.py::test_private_fields_never_enter_records[model]` | Removing each filter exposed the custom path in its model field. One failure per mutation and one pass after each restoration. |
+| Known languages only (`src/services/run_records.py`) | `tests/integration/test_run_record_requests.py::test_private_fields_never_enter_records[language]` | Removing validation recorded the unknown language. One failure, one restored pass. |
+| Client ID allowlist (`src/services/run_records.py`) | `tests/integration/test_run_record_requests.py::test_private_fields_never_enter_records[client_id]` | Accepting every nonempty ID recorded the invalid header. One failure, one restored pass. |
+| Write exception guard (`src/main.py`) | `tests/integration/test_run_record_requests.py::test_recording_failure_is_invisible[write]` | Removing the guard propagated the write exception. One failure, one restored pass. |
+| Cancelled task classification (`src/main.py`) | `tests/integration/test_run_record_requests.py::test_cancelled_asgi_task_still_records` | Removing the cancellation branch recorded `internal`. One failure, one restored pass. |
+| Full monthly filename match for pruning (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_prune_only_old_owned_monthly_files` | Searching for a substring deleted two near-miss names. One failure, one restored pass. |
+| Torn-line separator (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_torn_line_keeps_next_append_readable` | Removing the separator joined the next record to the torn line. One failure, one restored pass. |
+| Directory and file `O_NOFOLLOW` (`src/services/run_records.py`) | `tests/unit/test_run_records.py::test_refuses_unsafe_directories[symlink]`, `tests/unit/test_run_records.py::test_refuses_unsafe_monthly_file[symlink]` | Removing either flag allowed its symlink. One failure per mutation and one pass after each restoration. |
 
 ## Evidence records
 

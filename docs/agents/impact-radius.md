@@ -89,6 +89,8 @@ make it structure.
   (`parse_output_format`) and subtitle rendering (`render_srt`, `render_webvtt`).
 - `src/main.py`: the `/health` response keys. PureSubs setup docs check
   `curl http://localhost:50700/health` (`LOCAL_WORKER_SETUP.md`).
+- Transcription run record format in [SPEC-021](../SPEC-021-Run-Records.md#2-record-format)
+  and its implementation in `src/services/run_records.py` (schema, privacy filters and storage).
 - Response normalization: `src/services/execution.py` (`TranscriptionResultDict`,
   `TranscriptionResult`) and `src/services/transcription.py`
   (`_coerce_transcription_result`, an allowlist that keeps only `text`,
