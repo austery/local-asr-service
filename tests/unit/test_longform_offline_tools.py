@@ -1,16 +1,9 @@
-"""Check saved-result attribution and report joins with synthetic evidence."""
+"""Check long-form report joins with synthetic evidence."""
 
 import json
 from pathlib import Path
-from unittest.mock import patch
 
-import pytest
-
-from benchmarks.ami_reference_words import ReferenceWord
 from benchmarks.longform_report import main as report_main
-from benchmarks.reattribute_words import main as reattribute_main
-from benchmarks.score_words import main as score_main
-from benchmarks.sherpa_diarization_bench import main as sherpa_main
 
 
 def _write(path: Path, data: dict[str, object]) -> Path:
@@ -21,117 +14,6 @@ def _write(path: Path, data: dict[str, object]) -> Path:
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize(
-    ("settings", "candidate"),
-    [
-        ([], "sherpa-en"),
-        (["--threshold", "0.8"], "sherpa-en-t0.80"),
-        (["--threshold", "0.801"], "sherpa-en-t0.801"),
-        (["--num-clusters", "4"], "sherpa-en-oracle-4"),
-    ],
-)
-def test_sherpa_uses_a_distinct_candidate_for_an_explicit_threshold(
-    settings: list[str], candidate: str
-) -> None:
-    with (
-        patch("benchmarks.sherpa_diarization_bench.start_run", side_effect=SystemExit(99)) as start,
-        pytest.raises(SystemExit, match="99"),
-    ):
-        sherpa_main(["IS1009a", *settings])
-    start.assert_called_once_with(candidate, "IS1009a", None)
-
-
-@pytest.mark.parametrize(
-    "settings",
-    [
-        ["--threshold", "0"],
-        ["--threshold", "nan"],
-        ["--threshold", "0.8", "--num-clusters", "4"],
-    ],
-)
-def test_sherpa_rejects_invalid_thresholds_before_starting(settings: list[str]) -> None:
-    with (
-        patch("benchmarks.sherpa_diarization_bench.start_run", side_effect=SystemExit(99)) as start,
-        pytest.raises(SystemExit, match="2"),
-    ):
-        sherpa_main(["IS1009a", *settings])
-    start.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("diarizer_name", "diarizer_settings"),
-    [
-        ("sherpa-en-oracle-4", {"num_clusters": 4}),
-        (
-            "sherpa-en-t0.80",
-            {"num_clusters": -1, "threshold": 0.8, "tuning_recording": "IS1009a"},
-        ),
-    ],
-)
-def test_reattribution_scores_with_new_speakers_and_original_timing(
-    tmp_path: Path, diarizer_name: str, diarizer_settings: dict[str, object]
-) -> None:
-    recording = "IS1009a"
-    shared = {"recording": recording, "audio": "synthetic.wav", "duration_s": 5}
-    asr = {**shared, "candidate": "whisper-sherpa-attribution"}
-    diarizer = {**shared, "candidate": diarizer_name}
-    results = tmp_path / "results"
-    asr_path = _write(
-        results / f"{asr['candidate']}/{recording}.json",
-        {
-            **asr,
-            "text": "one two",
-            "words": [
-                {"text": "one", "start": 0, "end": 1, "speaker": "old"},
-                {"text": "two", "start": 4, "end": 5, "speaker": "old"},
-            ],
-        },
-    )
-    turns_path = _write(
-        results / f"{diarizer['candidate']}/{recording}.json",
-        {
-            **diarizer,
-            "turns": [
-                {"start": 0, "end": 2, "speaker": "x"},
-                {"start": 3, "end": 5, "speaker": "y"},
-            ],
-        },
-    )
-    _write(asr_path.with_suffix(".metrics.json"), {**asr, "load_s": 0, "inference_s": 2})
-    der = [{"collar_s": 0.25, "der": 0.1}]
-    _write(
-        turns_path.with_suffix(".metrics.json"),
-        {**diarizer, "inference_s": 25, "scores": der, **diarizer_settings},
-    )
-
-    output = results / f"whisper+{diarizer_name}/{recording}.json"
-    sidecar = output.with_suffix(".metrics.json")
-    _write(sidecar, {"existing_evidence": True})
-    with pytest.raises(FileExistsError):
-        reattribute_main([str(asr_path), str(turns_path)])
-    assert not output.exists()
-    assert _read(sidecar) == {"existing_evidence": True}
-    sidecar.unlink()
-
-    reattribute_main([str(asr_path), str(turns_path)])
-    assert [word["speaker"] for word in _read(output)["words"]] == ["x", "y"]
-    metrics = _read(sidecar)
-    assert metrics["inference_s"] == 2
-    assert metrics["load_s"] == 0
-    assert metrics["scores"] == der
-    assert metrics["diarizer_source"] == diarizer["candidate"]
-    assert {key: metrics[key] for key in diarizer_settings} == diarizer_settings
-    with pytest.raises(FileExistsError):
-        reattribute_main([str(asr_path), str(turns_path)])
-
-    reference = {"A": [ReferenceWord("one", 0, 1)], "B": [ReferenceWord("two", 4, 5)]}
-    with patch("benchmarks.score_words.read_reference_words", return_value=reference):
-        score_main([str(output)])
-    scores = _read(output.with_suffix(".words.json"))
-    assert scores["wer"]["rate"] == scores["cpwer"]["rate"] == 0
-    assert scores["wer_no_fillers"]["rate"] == scores["cpwer_no_fillers"]["rate"] == 0
 
 
 def test_report_joins_scores_by_recording_candidate_and_collar(tmp_path: Path) -> None:

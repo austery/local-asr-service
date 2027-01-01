@@ -75,7 +75,7 @@ On 2026-12-27 a cloud session with the default network list reached only
 | The same for `moss-transcribe-diarize` or `cohere-transcribe-2b` | Needs a separate evaluation. The A/B tool does not support these two, so the `ab` command printed in the report fails |
 | New `funasr`, `mlx-audio`, `mlx` or `mlx-metal` release | Candidate for an A/B. Say whether the release notes touch a model in use |
 | A security fix in a dependency | Say whether this service uses the affected code |
-| A new model that could replace one in use | Major update. Propose an evaluation under the [model A/B process](model-ab-evaluation.md) |
+| A new model that could replace one in use | Major update. Propose an evaluation in the owner's `local-model-eval` repository. Measure it here with the [model A/B process](model-ab-evaluation.md) |
 
 Report the finding, the evidence link and a recommendation. A scheduled check
 stops there. It does not change a pin, download weights or run an A/B. The

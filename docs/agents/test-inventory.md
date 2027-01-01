@@ -34,7 +34,7 @@ base and head. See [AGENTS.md](../../AGENTS.md#offline-test-only-acceptance).
 
 ## Pytest modules
 
-The suite has 71 modules, including 60 unit-test modules. The initial
+The suite has 70 modules, including 59 unit-test modules. The initial
 inventory added the upstream surface canary, two guards, and the graph report
 test. Four integration modules and the concurrency module were manual until
 the same change moved them into CI. The audit confirmed that each uses fakes
@@ -108,7 +108,6 @@ or in-process clients, loads no model and needs no network. See
 | `tests/unit/test_upstream_monthly.py` | CI unit. Uses fake commands and a temporary local Git origin to check export isolation, reports and issue handling. |
 | `tests/unit/test_worker.py` | CI unit |
 | `tests/unit/test_worker_session.py` | CI unit |
-| `tests/unit/test_youtube_word_scoring.py` | CI unit |
 | `tests/unit/test_upstream_surface.py` | CI unit by path, with one Mac-only case. It checks installed FunASR and MLX call signatures without inference. `test_mlx_call_signatures_from_source` reads the installed `mlx_audio` source with `ast` and binds the service's arguments, so Linux CI catches renamed symbols, moved re-exports and changed parameters without loading the native MLX library. `test_mlx_call_signatures` imports the real modules in a subprocess and skips unless the host is Darwin arm64. Run it on the owner's Mac for mlx-audio or mlx upgrades (SPEC-010 §5a). |
 | `tests/integration/test_guard_cors.py` | CI integration. Uses in-process ASGI to check preflight on the production app. |
 | `tests/unit/test_guard_model_alias.py` | CI unit. Requires a retirement error for the stored PureSubs alias `sensevoice-small`. |
@@ -200,7 +199,7 @@ The gateway has no paid path. The retired Deepgram names are covered in
 | Forward the Qwen3-ASR revision to the MLX loader (`src/core/model_registry.py`, `src/core/mlx_engine.py`) | `tests/unit/test_mlx_engine.py::TestMlxAudioEngine::test_loads_the_cached_qwen3_asr_checkpoint` | Yes. Removing revision forwarding failed the Qwen3-ASR check. The test uses the registry constant as its expectation. |
 | FunASR load options and idempotency (`FunASREngine.load` in `src/core/funasr_engine.py`) | `tests/unit/test_engine.py::TestFunASRSpeakerModel::test_custom_model_loads_without_speaker_model`, `tests/unit/test_engine.py::TestFunASRSpeakerModel::test_paraformer_load_with_spk_model`, `tests/unit/test_engine.py::TestFunASREngine::test_load_model`, `tests/unit/test_engine.py::TestFunASREngine::test_load_model_idempotency` | Yes for the speaker model. Forcing it on failed one test and forcing it off failed three. No for the other options. Loading missing weights can still fetch them. |
 | Cache retention and standalone Apple Speech asset reservations (`apple-speech-worker/Sources/AppleSpeechWorkerCore/LiveAppleSpeechRuntime.swift:35-74`) | No pytest nodes for cache retention or live reservations. The Swift executable uses a fake runtime for preparation and queries live capabilities. | No |
-| Experiment evidence preservation and offline child configuration (`benchmarks/diarization_poc.py:158-179,398-409`, `benchmarks/prepare_diarization_poc.py:25-43,72-85`) | `tests/unit/test_diarization_poc.py::test_existing_evidence_is_never_overwritten`, `tests/unit/test_diarization_poc.py::test_non_json_output_cannot_overwrite_an_existing_file`, `tests/unit/test_diarization_poc.py::test_worker_preserves_completed_inference_when_scoring_fails`. Direct coverage of the preparation script's overwrite checks and child offline flags is unconfirmed. | No |
+| Experiment evidence preservation and offline child configuration (`benchmarks/diarization_poc.py:158-179,398-409`) | `tests/unit/test_diarization_poc.py::test_existing_evidence_is_never_overwritten`, `tests/unit/test_diarization_poc.py::test_non_json_output_cannot_overwrite_an_existing_file`, `tests/unit/test_diarization_poc.py::test_worker_preserves_completed_inference_when_scoring_fails`. Direct coverage of the child offline flags is unconfirmed. | No |
 
 ### Admission, worker lifecycle, and IPC
 

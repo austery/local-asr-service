@@ -1,19 +1,14 @@
-"""Check Round 4 scoring, reporting and speaker linking without running a model."""
+"""Check saved results, Round 4 scoring and reporting without running a model."""
 
 import json
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
-import numpy as np
 import pytest
 
 from benchmarks import private_longform_analysis as analysis
 from benchmarks.diarization_metrics import Turn
-from benchmarks.funasr_longform_bench import local_snapshot, timed_segments
-from benchmarks.link_moss_speakers import join_segments, match_speakers, sample_turns
 from benchmarks.longform_en_common import Run, Timing
-from benchmarks.longform_guard import run_guarded
 from benchmarks.score_words import score_result
 
 
@@ -22,31 +17,12 @@ def write_json(path: Path, data: dict[str, object]) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
-def test_modelscope_cache_accepts_camplus_bin_and_fails_if_missing(tmp_path: Path) -> None:
-    model = tmp_path / "iic" / "speaker"
-    write_json(
-        model / "configuration.json",
-        {
-            "file_path_metas": {"config": "config.yaml", "init_param": "campplus_cn_common.bin"},
-        },
-    )
-    (model / "config.yaml").touch()
-    with pytest.raises(FileNotFoundError, match="init_param"):
-        local_snapshot(tmp_path, "iic/speaker")
-    (model / "campplus_cn_common.bin").touch()
-    assert local_snapshot(tmp_path, "iic/speaker") == str(model)
-
-
-def test_funasr_attribution_and_reference_free_result(tmp_path: Path, monkeypatch) -> None:
+def test_reference_free_and_undiarized_results_are_saved_without_scores(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setattr("benchmarks.longform_en_common.RESULTS_ROOT", tmp_path)
-    turns, segments = timed_segments(
-        [
-            {"speaker": "Speaker 0", "start": 3.0, "end": 11.0, "text": "synthetic term"},
-            {"speaker": "Speaker 1", "start": 11.0, "end": 12.0, "text": "outside"},
-        ],
-        10.0,
-    )
-    assert turns == [Turn("Speaker_0", 3.0, 10.0)]
+    turns = [Turn("Speaker_0", 3.0, 10.0)]
+    segments = [{"speaker": "Speaker 0", "start": 3.0, "end": 10.0, "text": "synthetic term"}]
     run = Run("funasr-paraformer", "private-test", None, tmp_path / "test.wav", 10, 0)
     run.save(turns, {"text": "synthetic term", "segments": segments}, Timing(1, 2), {})
     metrics = json.loads(run.output_stem.with_suffix(".metrics.json").read_text())
@@ -65,34 +41,6 @@ def test_funasr_attribution_and_reference_free_result(tmp_path: Path, monkeypatc
     assert metrics["reference_available"] is True
     assert metrics["diarization_available"] is False
     assert "scores" not in metrics
-
-
-def test_linking_matches_only_similar_speakers_and_offsets_turns() -> None:
-    a = np.asarray([1, 0, 0], dtype=np.float32)
-    b = np.asarray([0, 1, 0], dtype=np.float32)
-    c = np.asarray([0, 0, 1], dtype=np.float32)
-    matches = match_speakers({"S1": a, "S2": b}, {"S1": b, "S2": c, "S3": -a})
-    assert matches == [("S2", "S1", 1.0)]
-    joined = join_segments(
-        [
-            [{"speaker": "S2", "start": 2.0, "end": 4.0}],
-            [
-                {"speaker": "S1", "start": 1.0, "end": 3.0},
-                {"speaker": "S2", "start": 4.0, "end": 5.0},
-            ],
-        ],
-        5.0,
-        {"S1": "part1:S2"},
-    )
-    assert joined == [
-        {"speaker": "part1:S2", "start": 2.0, "end": 4.0},
-        {"speaker": "part1:S2", "start": 6.0, "end": 8.0},
-        {"speaker": "part2:S2", "start": 9.0, "end": 10.0},
-    ]
-    clean = Turn("A", 8, 12)
-    assert sample_turns([Turn("A", 0, 6), Turn("B", 4, 5), clean, Turn("A", 13, 14)], "A") == [
-        clean
-    ]
 
 
 def test_private_metrics_and_three_ranked_windows() -> None:
@@ -179,16 +127,3 @@ def test_report_rerun_keeps_private_payload_out_of_both_outputs(
     assert "00:00.000–00:20.000" in notes
     assert "00:00.000–00:20.000" not in document
     assert all(secret not in document + notes for secret in ("topsecret", "SECRET.wav"))
-
-
-def test_guard_propagates_owned_exit_code(monkeypatch) -> None:
-    monkeypatch.setattr("benchmarks.longform_guard.macos_available_bytes", lambda: 100 * 1024**3)
-    assert run_guarded([sys.executable, "-c", "raise SystemExit(7)"], 10, 4) == 7
-
-
-def test_guard_refuses_to_launch_below_memory_reserve(monkeypatch) -> None:
-    monkeypatch.setattr("benchmarks.longform_guard.macos_available_bytes", lambda: 1)
-    with patch("benchmarks.longform_guard.subprocess.Popen") as launch:
-        with pytest.raises(RuntimeError, match="below reserve"):
-            run_guarded([sys.executable], 10, 4)
-    launch.assert_not_called()

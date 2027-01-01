@@ -1,7 +1,15 @@
 # Model and runtime A/B evaluations
 
-Use this procedure to decide whether to adopt a model, configuration, or
-runtime change. For upstream runtime and weight upgrades, use
+Use this procedure to verify a model, configuration, or runtime change in this
+gateway, and to measure a candidate on its code and scorers.
+
+Since 2027-01-01 the owner chooses new models and runtimes in a separate private
+repository, `local-model-eval`. It decides whether a candidate is worth a run, sets
+the priorities for each use, and keeps the verdict and the conditions for a retest.
+New selection reports go there. Reports already in this repository stay here, and
+this page is complete without access to the other one.
+
+For upstream runtime and weight upgrades, use
 [`scripts/upstream_ab.py`](../../scripts/upstream_ab.py) as described in the
 [upstream A/B guide](upstream-ab.md) and follow
 [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
