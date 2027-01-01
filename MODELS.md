@@ -250,10 +250,12 @@ records; it does not justify advertising that pipeline as a supported model.
 
 ## FunASR Model Details: Paraformer vs Retired SenseVoice
 
-SEACO Paraformer uses the upstream CIF token timestamp fix in FunASR 1.4.29.
-The upgrade retired the local patch and changed voice activity detection (VAD)
+SEACO Paraformer uses the upstream CIF token timestamp fix, in FunASR since 1.4.29.
+That upgrade retired the local patch and changed voice activity detection (VAD)
 and speaker counts on some recordings. See the
 [FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
+FunASR 1.5.0 skips merged segments that contain no speech and no longer adds a speaker for
+leftover chunks of long recordings. See the [1.5.0 upgrade record](docs/2027-01-01-funasr-150-upgrade.md).
 
 | Dimension | SEACO-Paraformer (default) | SenseVoiceSmall (retired) |
 |-----------|--------------------------|-----------------|
