@@ -95,7 +95,7 @@ These recordings are private. Text change compares the two machine transcripts.
 | Recording | Text change | Speakers, 1.4.29 → 1.5.0 | Assessment |
 | --- | ---: | --- | --- |
 | Interview, 51 minutes | 0.2% | 4 → 3 | The fourth speaker had two fragments, 0.5 s in total. The owner said that the episode has three people, after listening to samples of it. |
-| Several speakers, 300 s, and a 299.5 s trim | 0.8% | 4 → 3 | Open. One passage of 4.9 s moved to another speaker. |
+| Several speakers, 300 s, and a 299.5 s trim | 0.8% | 4 → 3 | The fourth speaker was false, by the owner's listening. One passage of 4.9 s moved to another speaker. |
 | One speaker, 3 s of silence first | 0.4% | 2 → 1 | One speaker is correct. |
 | One speaker, 60 s and a 59.5 s trim | 0.0% | 1 → 1 | No change. |
 
@@ -111,7 +111,7 @@ Each row is a recording whose speaker count fell. Times come from the stored seg
 | Real pause | 10.5 s | 0.0 s | 10.5 s | 4, reference |
 | Interview, 51 minutes | 0.5 s | 0.0 s | 0.5 s | 3, owner |
 | One speaker, 3 s of silence first | 0.2 s | 0.0 s | 0.2 s | 1, single-speaker recording |
-| Several speakers, 300 s and its trim | 4.9 s | 4.9 s | 0.0 s | Open |
+| Several speakers, 300 s and its trim | 4.9 s | 4.9 s | 0.0 s | No fourth speaker, owner |
 
 In the recordings with a reference, 1.5.0 did not merge two real speakers that 1.4.29 had
 kept apart. Each remaining label still overlaps most with the same real speaker as before. The time that
@@ -126,17 +126,24 @@ evaluation that uses a cloud API ran on the same Mac during the main comparison.
 is inside the tool's limit of 1.25 but does not prove that either version is faster. Peak RSS rose from 3.41 to 3.48 GiB (1.02×). Model load took about 11 s on
 both sides.
 
-## Tool verdict and open question
+## Verdict
 
-`upstream_ab.py` reported **REVIEW** for the main comparison. The speaker count changed in
-eight recordings, and the text of the real-pause control changed by 7.4%, above its 2%
-limit. It reported PASS for the same-version control.
+- **Automatic verdict of `upstream_ab.py`: REVIEW** for the main comparison, PASS for the
+  same-version control.
+- **Final verdict: PASS after listening, 2027-01-01.**
+
+The tool asked for a review because the speaker count changed in eight recordings, and the
+text of the real-pause control changed by 7.4%, above its 2% limit.
 
 Six of the eight are settled by the reference or by the known speaker count, and 1.5.0 has the
-right count in each. The other two are the 300 s clip and its trim. In both, 1.4.29 gives the passage at
-189.17–194.02 s to a fourth speaker, and 1.5.0 gives it to the person who speaks before it.
+right count in each. The other two are the 300 s clip and its trim. In both, 1.4.29 gives the
+passage at 189.17–194.02 s to a fourth speaker, and 1.5.0 gives it to the person who speaks
+before it.
 
-**Owner decision: pending.** The owner listens to this passage before the merge.
+The owner listened to this passage on 2027-01-01. It is mostly blank with a little voice while
+two people hand over, and the owner reported no new person. The fourth speaker of 1.4.29 was
+therefore false. Which of the two people the short sound belongs to was not determined, so
+this does not confirm the speaker that 1.5.0 chose.
 
 ## Limits
 
