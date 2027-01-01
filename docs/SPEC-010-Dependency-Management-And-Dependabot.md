@@ -143,16 +143,19 @@ The compatibility table records the 2026-03-16 baseline. See `uv.lock` for curre
 
 ## 5a. When a Runtime Upgrade Is Worth Doing
 
-Follow upstream by default. The owner set this policy on 2026-11-29. It covers
-model weights and the inference runtimes in `uv.lock` (`funasr`, `torch`,
+Check upstream every month, and upgrade when the new version brings something that
+this service needs. The owner set the monthly check on 2026-11-29 and the size of the
+test on 2027-01-01. This policy covers model weights and the inference runtimes in `uv.lock` (`funasr`, `torch`,
 `torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`).
 
 1. Run the read-only `check` automatically each month to find upstream changes.
-2. Require every runtime or model-weight update to pass the
-   [isolated real-audio A/B](agents/upstream-ab.md) on approved clips before
-   upgrading. Get the owner's explicit approval for each A/B run that stops
+2. Choose the test in the
+   [benchmark playbook](agents/benchmark-playbook.md#upgrades-of-runtime-packages-and-weights)
+   before planning the upgrade. That table is the only place for this rule. If it asks for
+   a real-model run, use the [isolated real-audio A/B](agents/upstream-ab.md) on approved
+   clips. Get the owner's explicit approval for each A/B run that stops
    the service. Restart the service after the run, even if the run fails.
-3. Proceed on PASS. Hold an update only on FAIL or an unresolved REVIEW.
+3. Proceed when the chosen test passes. Hold an update only on FAIL or an unresolved REVIEW.
    Fix an invalid baseline and rerun the comparison to get a valid verdict.
    Record holds, and any owner decision that resolves a REVIEW, in the status
    history.
@@ -176,7 +179,7 @@ Use these inputs when reviewing the A/B evidence:
   See the [1.4.29 upgrade record](2026-12-06-funasr-1429-upgrade.md).
 
 Security fixes follow the Dependabot path. Runtime updates on that path
-also require the A/B.
+need the test from the same table.
 
 ## 6. Acceptance Criteria
 
@@ -243,6 +246,7 @@ dependencies = [
 | 2026-12-08 | mlx-audio 0.6.10 A/B passed; cold load explained | The owner approved the run. Only mlx-audio changed (0.6.8 to 0.6.10); mlx and mlx-metal stay at 0.32.5. Qwen text changed 0.00% on six inputs, RTF was 0.995–1.033× and RSS 1.009×. The tool reported REVIEW only for the first load in a fresh candidate environment (3.77 s to 25.35 s). Two new clean environments, alternated, loaded equally slowly the first time on 0.6.8 and 0.6.10 (about 28 s) and in about 4 s afterwards, so this is a one-time cost of a new environment, not a 0.6.10 regression. The tool no longer accepts the MOSS alias, so MOSS ran as a standalone comparison on the 180 s AMI excerpt: output was identical on both versions (27 segments, three speakers). 0.6.10 also adds Cohere Transcribe 2.0 support; no alias is added. |
 | 2026-12-18 | MLX runtime update accepted by candidate smoke | The owner approved a candidate-only real-audio smoke for this update. MLX-Audio 0.6.12, MLX 0.33.0 and MLX-Metal 0.33.0 passed on Paraformer, Cohere, Qwen3-ASR and MOSS. On the 60-second mixed-language clip, Cohere produced 11 WebVTT cues with normalized text matching the transcript. PyTorch stays at 2.13.0 because 2.16.0 removes `torch.jit.script`, which FunASR 1.4.29 uses when importing Paraformer. |
 | 2026-12-26 | Python 3.12.x only | The maintainer selected 3.12.x for installation, development, CI, Ruff and Mypy. The lock retains all package versions from the preceding runtime update. See the [interpreter comparison](../BENCHMARKS.md#python-311-and-312-compared) and [upgrade and rollback steps](operations.md#upgrading-to-python-312). |
+| 2027-01-01 | Test size follows the change | The owner replaced "every runtime or weight update needs the A/B" with the [table in the benchmark playbook](agents/benchmark-playbook.md#upgrades-of-runtime-packages-and-weights). The FunASR 1.5.0 test used 176 minutes of audio per side and a same-version control, which was more than that upgrade needed. An upgrade without a needed improvement is now skipped. |
 
 ## 10. Related
 

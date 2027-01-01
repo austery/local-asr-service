@@ -12,14 +12,18 @@ Match the run to the change. Take the smallest tier that covers it, and test
 only the aliases and languages the change can affect. The tiers choose recordings
 and repeats. They do not replace the HTTP request or isolated run that
 [AGENTS.md](../../AGENTS.md) and the [impact radius map](impact-radius.md) ask for.
-The [upstream A/B tool](upstream-ab.md) keeps its own rules: approval, a stopped
-service, and a fresh run of both sides.
+The [upstream A/B tool](upstream-ab.md) keeps its own rules: approval and a stopped
+service. It runs the old and the new side once each.
+
+For an upgrade of a runtime package or of model weights, choose the test in
+[Upgrades](#upgrades-of-runtime-packages-and-weights) first. The tiers below are for
+changes in this repository.
 
 | Tier | Use it for | Budget per alias | MOSS, from measured recordings |
 | --- | --- | ---: | ---: |
 | None | Changes that cannot alter the audio, prompt, options, weights, runtime or worker job. A change to output parsing or validation may replay saved raw output if that covers all changed behavior. Send one HTTP request too if the response or status can change | 0 | 0 |
 | Small | Engine, worker or gateway code that should leave the output identical | 10 min | about 5 min |
-| Medium | Prompt, decoding options, runtime packages, audio preparation, chunking, or limits on duration, tokens or memory | 45 min | about 40 min |
+| Medium | Prompt, decoding options, audio preparation, chunking, or limits on duration, tokens or memory | 45 min | about 40 min |
 | Full | New weights or precision, or an alias opened to a new language or kind of recording | 180 min | about 2 h |
 
 The recordings are in the [sample registry](benchmark-suites.json), in run
@@ -53,6 +57,36 @@ diff touches none of these and none of the checks whose results are reused. If o
 the recordings needed. If only the reference or grader changed, rescore the saved
 output instead of rerunning. Compare a new model with the saved output of the model it
 would replace.
+
+### Upgrades of runtime packages and weights
+
+Choose the row before you plan anything. Read the source and lock-file differences between
+the two versions. The version number and the release notes are not enough.
+
+| Situation | Test |
+| --- | --- |
+| The new version has nothing that we need | Skip the upgrade |
+| It does not touch code that we use | Unit tests only. The service keeps running |
+| It touches one or two places in transcription | One recording for each changed behavior and one real meeting, about 10 minutes |
+| New weights, or a large change in inference code | The full tier, at a time that the owner chooses |
+
+- **Do not skip** a security fix, or a version that another needed upgrade depends on.
+  Choose one of the other rows for it.
+- **Unclear effect:** choose the next larger test.
+- **Fallback models:** they need less than a default model. Choose the smaller test when two
+  rows fit.
+- **Shared packages:** if the lock-file difference changes a package that inference shares,
+  such as PyTorch, and the row says unit tests only, also run one short recording and compare
+  it with a saved output. That run loads a model, so it needs the owner's approval.
+- **Cost:** count the service downtime and the preparation too, not only the run time.
+- **A difference in a small run:** extend the run only when you cannot explain the difference
+  from the code or a reference. For upgrades this replaces step 3 above, but its limits for
+  accuracy still apply.
+- **Repeats of the old version:** run it against itself only when its known variation could
+  change the verdict. With FunASR 1.4.29, Paraformer runs of the same six recordings varied
+  by 0.00 points in CER and by at most 0.13 points in cpCER on 2027-01-01
+  ([record](../2027-01-01-funasr-150-upgrade.md)). Measure other models before you rely on
+  such a number.
 
 ### What each hard case is for
 

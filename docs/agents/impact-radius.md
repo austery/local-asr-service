@@ -165,8 +165,9 @@ Structure = touched means:
   whether PureSubs needs a coordinated change. Request fields, rendered results,
   and the runtime loader's model ID and revision help locate affected consumers.
 - A change to an inference runtime in `uv.lock` (`funasr`, `torch`,
-  `torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`) attaches a real-model A/B on the
-  owner-approved clips. A dev-tool change (`ruff`, `tach`, `pytest`, `mypy`) is
+  `torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`) attaches the test that the
+  [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights) asks for.
+  A real-model A/B uses the owner-approved clips. A dev-tool change (`ruff`, `tach`, `pytest`, `mypy`) is
   also a verifier change (see Always stop).
 - The PR records the recovery method, its evidence and its cost (policy:
   "approved" needs apply and rollback output). For this repository:
@@ -341,7 +342,7 @@ see Prerequisites.
 Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect candidate evidence.
 
 - Inference runtime upgrades (`funasr`, `mlx`, `mlx-audio`, `mlx-metal`, `torch`,
-  `torchaudio`) touch Structure and are wrong-but-green. Follow the real-model A/B
+  `torchaudio`) touch Structure and are wrong-but-green. Follow the test
   requirement above and
   [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
   Dependabot holds major, minor and patch version updates for `funasr` and the

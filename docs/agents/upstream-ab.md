@@ -19,12 +19,15 @@ Follow the decision policy in
    `.gitattributes`. Other changes confined to docs, images, examples or Git
    metadata do not produce a candidate. PyPI ordering includes non-yanked
    prereleases.
-2. Pick a candidate from the printed `ab --candidate` commands. Use
+2. Choose the test for the upgrade in the
+   [benchmark playbook](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights).
+   Continue here only if it needs a real-model run.
+3. Pick a candidate from the printed `ab --candidate` commands. Use
    `ms:vad@master` for a ModelScope branch or tag, `hf:<repo>@<commit>`
    for a full Hugging Face commit, or `pkg:funasr==1.4.28` for a package
    version. Repeat `--candidate` to test a combined change. ModelScope refs
    can move between `check` and `ab`. Review the loaded file hashes.
-3. Get explicit approval from the owner for each A/B run that stops the
+4. Get explicit approval from the owner for each A/B run that stops the
    service. Stop the service before starting A/B and keep it stopped until
    both sides finish. Restart it when the run ends, even if it fails. Use an
    empty output directory on the volume that holds the main model caches.
@@ -40,7 +43,7 @@ Follow the decision policy in
 
    Keep the output directory outside any Git worktree.
 
-4. Read `report.md` and `report.json`. Read the runner logs and raw JSON
+5. Read `report.md` and `report.json`. Read the runner logs and raw JSON
    under `baseline/<alias>/` and `candidate/<alias>/` for transcript and
    snapshot evidence. Proceed on PASS. Hold the update on FAIL or while a
    REVIEW is unresolved. Listen to changed audio ranges and check the runner
