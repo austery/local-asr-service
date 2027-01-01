@@ -72,12 +72,14 @@ the two versions. The version number and the release notes are not enough.
 
 - **Do not skip** a security fix, or a version that another needed upgrade depends on.
   Choose one of the other rows for it.
-- **Unclear effect:** choose the next larger test.
-- **Fallback models:** they need less than a default model. Choose the smaller test when two
-  rows fit.
+- **Unclear effect:** choose the next larger test. This comes first, for every model.
+- **Fallback models:** they need less than a default model. If you know what changed and two
+  rows fit, choose the smaller test.
 - **Shared packages:** if the lock-file difference changes a package that inference shares,
   such as PyTorch, and the row says unit tests only, also run one short recording and compare
-  it with a saved output. That run loads a model, so it needs the owner's approval.
+  it with a saved output. `upstream_ab.py` does not accept these packages, so follow the
+  [model A/B procedure](model-ab-evaluation.md) in a separate environment. That run loads a
+  model, so it needs the owner's approval.
 - **Cost:** count the service downtime and the preparation too, not only the run time.
 - **A difference in a small run:** extend the run only when you cannot explain the difference
   from the code or a reference. For upgrades this replaces step 3 above, but its limits for
@@ -97,12 +99,17 @@ the two versions. The version number and the release notes are not enough.
 | R8003_M8001, 34 min | With our prompt and the uploaded MP3, MOSS covered nothing after 18:16, reached the token cap and returned 422, twice. The saved raw text of the second run shows one character repeated to the cap. Conditional, see below | Not tested |
 | ES2004a, 17 min | English control. One run on MP3 input split a speaker | Not tested |
 | ami-a-180, 3 min | A false rejection around silence | It is the short clip |
-| SOU7LLWCvd8, 34 min | Qwen repetition loop | Not tested |
+| SOU7LLWCvd8, 34 min | Qwen repetition loop. The video is private now, see below | Not tested |
 | phase3-zh-long, 53 min | Qwen and Cohere joins and coverage on long input | No |
 
 In rounds 3 and 4 the other seven Mandarin meetings did not change the ranking: MOSS had a lower
 cpCER than Paraformer on every one of the eight. They matter when two models are close,
 so they are in the full tier only.
+
+**SOU7LLWCvd8 cannot be fetched.** On 2027-01-01 the video was private, and a search by file
+name found no copy of the audio on the owner's Mac. Until the owner chooses a replacement,
+the medium and full tiers for Qwen and Cohere do not cover this loop. State that in the plan
+and in the result.
 
 **Two of them run on condition,** outside the medium budget. The plan names the prompt,
 the input file or files and the expected outcome. Skip them for an alias or revision

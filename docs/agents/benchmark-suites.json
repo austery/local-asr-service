@@ -94,7 +94,7 @@
     {
       "id": "SOU7LLWCvd8",
       "sha256": null,
-      "sha256_reason": "Issue #99 identifies the public 34-minute recording without a hash of the decoded audio.",
+      "sha256_reason": "Issue #99 identifies the 34-minute recording without a hash of the decoded audio. The video was private on 2027-01-01 and cannot be fetched.",
       "language": "zh",
       "duration_seconds": 2040,
       "speaker_mode": "single",
