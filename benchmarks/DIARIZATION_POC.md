@@ -39,10 +39,12 @@ not a disposable run directory. Use a cached Sortformer snapshot only when it
 is already available. The runner never downloads weights.
 
 Optional public corpus preparation downloads individual AMI test meetings,
-RTTM and UEM. It also builds controls and a constructed eight-identity case:
+RTTM and UEM. It also builds controls and a constructed eight-identity case.
+The script left this repository on 2027-01-01. Read it from the last commit that had it:
 
 ```bash
-uv run --frozen python -m benchmarks.prepare_diarization_poc \
+git show 1a759c9:benchmarks/prepare_diarization_poc.py > "$EVIDENCE/prepare_diarization_poc.py"
+uv run --frozen python "$EVIDENCE/prepare_diarization_poc.py" \
   --output "$EVIDENCE/public-corpus"
 ```
 
@@ -121,7 +123,7 @@ No runtime-memory estimate should be inferred from checkpoint file size.
 ```bash
 uv run --frozen pytest tests/unit/test_diarization_metrics.py tests/unit/test_diarization_poc.py
 uv run --frozen mypy --no-incremental benchmarks/diarization_metrics.py \
-  benchmarks/diarization_poc.py benchmarks/prepare_diarization_poc.py
+  benchmarks/diarization_poc.py
 ```
 
 The tests load no model. The interval scorer includes overlap, false alarms,
