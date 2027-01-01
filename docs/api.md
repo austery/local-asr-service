@@ -25,6 +25,10 @@ curl --noproxy 127.0.0.1 -fsS "$base/v1/models/current"
 ## Send a file
 
 `POST /v1/audio/transcriptions` takes multipart form data.
+The optional `X-Client-Request-ID` header accepts 1 to 64 characters from
+`A–Z`, `a–z`, `0–9`, `.`, `_` and `-` for correlation in local run records.
+The gateway ignores invalid values and does not echo the header. Keep private
+data out of client IDs. See [Transcription run records](operations.md#transcription-run-records).
 
 | Field | Meaning |
 | --- | --- |

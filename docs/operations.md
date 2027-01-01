@@ -163,6 +163,27 @@ present, the origin must match the request's scheme, host, and port or appear in
 server returns HTTP 403 for a disallowed or malformed origin before checking size.
 Avoid `ALLOWED_ORIGINS=*`. It would accept any valid origin, including `null`.
 
+## Transcription run records
+
+Set `RUN_RECORDS=true` and restart the gateway with `python -m src.main` to
+append one local JSON record per completed, rejected or cancelled transcription
+request. A record includes request and model identifiers, input and output
+hashes, configuration hashes, timing and outcome. It omits audio, transcript
+text, filenames, paths and exception messages. See [SPEC-021](SPEC-021-Run-Records.md).
+
+| Setting | Default |
+| --- | --- |
+| `RUN_RECORDS` | `false` |
+| `RUN_RECORDS_DIR` | `~/Library/Logs/local-asr-service/records.noindex` |
+| `RUN_RECORDS_RETENTION_MONTHS` | `12` (minimum `1`) |
+
+Use an owner-only directory ending in `.noindex` outside Git checkouts.
+The suffix keeps files out of macOS Spotlight. Files are named
+`runs-YYYY-MM.jsonl` by UTC month. At startup, the gateway deletes matching
+owner-owned files older than the retention window. To turn recording off,
+unset `RUN_RECORDS` and restart. Delete unwanted record files manually.
+Benchmark copies in `$ASR_BENCH_ROOT/run-records.noindex` have no automatic retention.
+
 ## Memory and worker lifetime
 
 Run a single Uvicorn worker. A new server selects an alias without loading

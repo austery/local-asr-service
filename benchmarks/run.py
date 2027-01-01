@@ -29,10 +29,13 @@ Usage:
 
 import argparse
 import json
+import os
+import secrets
 import subprocess
 import sys
 import time
 import wave
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -43,10 +46,40 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from benchmarks.evidence import evidence_root, prepare_evidence_directory  # noqa: E402
+from src.config import RUN_RECORDS_DIR  # noqa: E402
+from src.services import run_records  # noqa: E402
 
 DEFAULT_BASE_URL = "http://localhost:50700"
 SAMPLES_DIR = Path(__file__).parent / "samples"
 RESULTS_DIR = evidence_root() / "results"
+_RUN_ID = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
+
+
+def _copy_run_records() -> None:
+    records: list[tuple[str, bytes]] = []
+    try:
+        source_path = RUN_RECORDS_DIR.expanduser()
+        with suppress(FileNotFoundError), run_records.record_directory(source_path, create=False) as source, os.scandir(source) as entries:
+            for entry in sorted(entries, key=lambda entry: entry.name):
+                if not run_records.MONTHLY_NAME.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+                    continue
+                with suppress(FileNotFoundError), run_records.record_file(source, entry.name, os.O_RDONLY) as (fd, size), os.fdopen(fd, "rb", closefd=False) as stream:
+                    for line in iter(lambda: stream.readline(size - stream.tell()), b""):
+                        with suppress(ValueError, AttributeError):
+                            if json.loads(line).get("attributes", {}).get("run.id") == _RUN_ID:
+                                records.append((entry.name, line.rstrip(b"\r\n") + b"\n"))
+        if records:
+            destination = evidence_root() / "run-records.noindex"
+            with run_records.record_directory(destination) as target:
+                if destination.resolve() == source_path.resolve():
+                    print("Run records already in the evidence directory.")
+                    return
+                for name, line in records:
+                    run_records.append_record(target, name, line)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Run record copy failed ({type(exc).__name__}).")
+    else:
+        print(f"Copied {len(records)} run records." if records else "No run records found.")
 
 
 def get_audio_duration(file_path: Path) -> float:
@@ -98,6 +131,7 @@ def _post_audio(
     base_url: str,
     mime_type: str,
     post_data: dict[str, str],
+    client_id: str,
 ) -> tuple[requests.Response, float]:
     """Send one transcription request and return (response, elapsed_seconds)."""
     start_time = time.time()
@@ -106,17 +140,20 @@ def _post_audio(
             f"{base_url}/v1/audio/transcriptions",
             files={"file": (file_path.name, f, mime_type)},
             data=post_data,
+            headers={"X-Client-Request-ID": client_id},
             timeout=600,
         )
     return resp, time.time() - start_time
 
 
-def run_benchmark(
+def run_benchmark(  # noqa: PLR0913
     file_path: Path,
     base_url: str,
     output_format: str = "json",
     model: str | None = None,
     two_pass: bool = False,
+    *,
+    case: int = 1,
 ) -> dict[str, Any]:
     """Run a benchmark against the transcription endpoint.
 
@@ -155,7 +192,7 @@ def run_benchmark(
     if two_pass:
         # Pass 1: triggers model hot-swap (or no-op if already loaded)
         print("  [pass 1/2] triggering swap...")
-        resp1, swap_elapsed = _post_audio(file_path, base_url, mime_type, post_data)
+        resp1, swap_elapsed = _post_audio(file_path, base_url, mime_type, post_data, f"bench.{_RUN_ID}.{case}.1")
         if resp1.status_code != 200:
             return {
                 "model": model_label,
@@ -167,7 +204,7 @@ def run_benchmark(
         print("  [pass 2/2] measuring inference...")
 
     # Final (or only) timed pass — model is warm, no swap overhead
-    resp, elapsed = _post_audio(file_path, base_url, mime_type, post_data)
+    resp, elapsed = _post_audio(file_path, base_url, mime_type, post_data, f"bench.{_RUN_ID}.{case}.{2 if two_pass else 1}")
 
     if resp.status_code != 200:
         return {
@@ -394,7 +431,13 @@ def main() -> None:
     )
     args = parser.parse_args()
     files = collect_files(args)
+    try:
+        _run(args, files)
+    finally:
+        _copy_run_records()
 
+
+def _run(args: argparse.Namespace, files: list[Path]) -> None:
     # 1. Check server
     print(f"Connecting to {args.base_url}...")
     try:
@@ -432,7 +475,7 @@ def main() -> None:
         for i, alias in enumerate(model_aliases):
             print(f"[{i + 1}/{len(model_aliases)}] ─────────────────────────────")
             result = run_benchmark(
-                file_path, args.base_url, output_format=args.format, model=alias, two_pass=True
+                file_path, args.base_url, output_format=args.format, model=alias, two_pass=True, case=i + 1
             )
             print_result(result)
             results.append(result)
@@ -449,7 +492,7 @@ def main() -> None:
     results = []
     for i, f in enumerate(files):
         print(f"[{i + 1}/{len(files)}] Benchmarking...")
-        result = run_benchmark(f, args.base_url, output_format=args.format)
+        result = run_benchmark(f, args.base_url, output_format=args.format, case=i + 1)
         print_result(result)
         results.append(result)
         print()

@@ -32,6 +32,16 @@ def _content_length(headers: Headers) -> int:
         return 0
 
 
+def is_transcription_upload(scope: Scope) -> bool:
+    if scope["type"] != "http" or scope["method"] != "POST":
+        return False
+    path: str = scope["path"]
+    root_path: str = scope.get("root_path", "")
+    if path == root_path or path.startswith(root_path + "/"):
+        path = path.removeprefix(root_path)
+    return path == _UPLOAD_PATH
+
+
 class UploadGuardMiddleware:
     def __init__(self, app: ASGIApp, allowed_origins: Sequence[str]) -> None:
         self.app = app
@@ -54,14 +64,7 @@ class UploadGuardMiddleware:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST":
-            await self.app(scope, receive, send)
-            return
-        path: str = scope["path"]
-        root_path: str = scope.get("root_path", "")
-        if path == root_path or path.startswith(root_path + "/"):
-            path = path.removeprefix(root_path)
-        if path != _UPLOAD_PATH:
+        if not is_transcription_upload(scope):
             await self.app(scope, receive, send)
             return
 

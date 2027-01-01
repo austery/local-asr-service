@@ -78,6 +78,9 @@ _log_file = os.getenv("LOG_FILE", "").strip()
 LOG_FILE = Path(_log_file) if _log_file else None
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
 LOG_FILE_BACKUP_COUNT = 5
+RUN_RECORDS = os.getenv("RUN_RECORDS", "false").lower() == "true"
+RUN_RECORDS_DIR = Path(os.getenv("RUN_RECORDS_DIR") or "~/Library/Logs/local-asr-service/records.noindex")
+RUN_RECORDS_RETENTION_MONTHS = os.getenv("RUN_RECORDS_RETENTION_MONTHS", "12")
 
 
 def _open_private_log(filename: str, flags: int) -> int:
