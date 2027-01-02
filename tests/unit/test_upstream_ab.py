@@ -516,3 +516,104 @@ def test_reports_structural_failure_per_clip_and_lists_unselected_clips() -> Non
         ]
         == "FAIL"
     )
+
+
+@pytest.mark.parametrize("accuracy", [False, True])
+def test_port_50700_and_performance_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accuracy: bool) -> None:
+    from dataclasses import replace
+
+    clip = ab.Clip("zh-fake.wav", "/fake", HASH, 10, "zh")
+    run = ab.ModelRun("paraformer", [clip], {})
+    output = {"text": "Synthetic.", "segments": [{"start": 0, "end": 10, "speaker": "1"}]}
+    baseline = ab.RunnerResult(loaded=True, load_seconds=1, peak_rss_bytes=10,
+                               clips={clip.file: ab.ClipResult(1, 0.1, output)})
+    new = replace(baseline, load_seconds=100, peak_rss_bytes=10000,
+                  clips={clip.file: ab.ClipResult(100, 10, output)})
+    attempts = []
+
+    def connect(address: tuple[str, int], **_: object) -> SimpleNamespace:
+        attempts.append(address)
+        return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(ab.socket, "create_connection", connect)
+    monkeypatch.setattr(ab, "cache_locations", lambda *_: {"dummy": tmp_path})
+    monkeypatch.setattr(ab, "cache_inventory", lambda *_: {})
+    monkeypatch.setattr(ab, "stage_caches", lambda *_: None)
+    monkeypatch.setattr(ab, "execute_model", lambda side, _: new if side.work.name == "candidate" else baseline)
+    inputs = ab.AbInputs(Path("python"), () if accuracy else (50700,), tmp_path, [clip], [run],
+                        [], manifest(), THRESHOLDS, accuracy_only=accuracy)
+    if not accuracy:
+        with pytest.raises(RuntimeError, match="127.0.0.1:50700"):
+            ab.run_ab(inputs)
+        assert attempts == [("127.0.0.1", 50700)]
+        assert ab.model_comparison(run, [clip], baseline, new, THRESHOLDS)["verdict"] == "REVIEW"
+        return
+    assert ab.run_ab(inputs) == "PASS"
+    assert attempts == []
+    report = ab.read_json(tmp_path / "report.json")
+    assert report["performance"] == "not judged"
+    assert report["mode"] == "accuracy-only"
+    assert "rtf_ratio" not in report["models"][0]["clips"][0]
+    rendered = (tmp_path / "report.md").read_text()
+    assert "PASS (accuracy only, speed and memory not judged)" in rendered
+    assert "RTF ×" not in rendered
+    assert "RSS ×" not in rendered
+
+
+@pytest.mark.parametrize("accuracy", [False, True])
+def test_ab_command_passes_service_ports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accuracy: bool
+) -> None:
+    seen: list[ab.AbInputs] = []
+
+    def fake_run(inputs: ab.AbInputs) -> str:
+        seen.append(inputs)
+        return "PASS"
+
+    monkeypatch.setattr(ab, "verify_clips", lambda *_: [])
+    monkeypatch.setattr(ab, "primary_checkout", lambda: tmp_path)
+    monkeypatch.setattr(ab, "configured_port", lambda _python, root: 50001 if root == tmp_path else 50002)
+    monkeypatch.setattr(ab, "run_ab", fake_run)
+    command = ["ab", "--candidate", "pkg:funasr==1.5.0", "--clips", str(tmp_path)]
+    command += ["--baseline-python", ab.sys.executable, "--out", str(tmp_path / "out")]
+    assert ab.main([*command, "--accuracy-only"] if accuracy else command) == 0
+    assert seen[0].accuracy_only is accuracy
+    assert seen[0].ports == (() if accuracy else (ab.DEFAULT_PORT, 50001, 50002))
+    assert all(run.proof_packages == ("funasr",) for run in seen[0].runs)
+
+
+def test_package_proof_checks_wheel_files_without_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+
+    site = tmp_path / "site"
+    package = site / "test_funasr_wheel"
+    package.mkdir(parents=True)
+    module = package / "__init__.py"
+    module.write_text("raise RuntimeError('This module must never be imported')")
+    dist = site / "test_funasr_wheel-1.2.3.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Name: test-funasr-wheel\nVersion: 1.2.3\n")
+    digest = base64.urlsafe_b64encode(hashlib.sha256(module.read_bytes()).digest()).rstrip(b"=").decode()
+    (dist / "RECORD").write_text(f"test_funasr_wheel/__init__.py,sha256={digest},\n")
+    monkeypatch.syspath_prepend(str(site))
+    monkeypatch.setattr(ab.sys, "prefix", str(tmp_path))
+    proof = ab.package_proof("test-funasr-wheel")
+    assert proof["files"] == 1 and proof["version"] == "1.2.3"
+    assert proof["own_environment"] is True
+    assert proof["changed_files"] == []
+    module.write_text("changed")
+    assert ab.package_proof("test-funasr-wheel")["changed_files"] == ["test_funasr_wheel/__init__.py"]
+
+
+def test_step_report_is_published_after_markdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(_report: dict[str, object]) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ab, "cache_locations", lambda *_: {})
+    monkeypatch.setattr(ab, "cache_inventory", lambda *_: {})
+    monkeypatch.setattr(ab, "perform_ab", lambda *_: ([], ab.Decision()))
+    monkeypatch.setattr(ab, "ab_markdown", interrupted)
+    inputs = ab.AbInputs(Path("python"), (), tmp_path, [], [], [], manifest(), THRESHOLDS)
+    with pytest.raises(KeyboardInterrupt):
+        ab.run_ab(inputs)
+    assert not (tmp_path / "report.json").exists()

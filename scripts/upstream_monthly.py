@@ -75,7 +75,7 @@ def candidate(row: Row, kind: str, label: str) -> str:
     for change in records(row.get("changes", [])):
         if field(change, "classification") == "weights/config":
             line += f"\n  - {code(field(change, 'path'))} (weights/config)"
-    return line
+    return line + "\n  - Do we need it:\n  - Code it touches:\n  - Row of the upgrade table:"
 
 
 def report_bodies(report: Path, sha: str) -> tuple[str, list[str]]:
@@ -102,8 +102,10 @@ def report_bodies(report: Path, sha: str) -> tuple[str, list[str]]:
     body = (
         f"Checked {code(sha[:12])} at {checked_at}.\n\n"
         + "\n".join(candidates)
-        + "\n\nA/B needs the service stopped; it runs only after Lei approves. "
-        "Ask Claude in the project to run the A/B.\n\n"
+        + "\n\nUse the [upgrade table](https://github.com/austery/local-asr-service/blob/main/"
+        "docs/agents/benchmark-playbook.md#upgrades-of-runtime-packages-and-weights). "
+        "Stop the service for an A/B if the selected row calls for a stopped-service run. "
+        "Run the A/B after Lei approves.\n\n"
         "This issue lists upstream metadata only. Decision policy: "
         "docs/SPEC-010-Dependency-Management-And-Dependabot.md §5a; "
         "procedure: docs/agents/upstream-ab.md."

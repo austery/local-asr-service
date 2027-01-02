@@ -72,9 +72,46 @@ the primary checkout before pointing the LaunchAgent at the script. If GitHub
 is unreachable, the run exits nonzero and leaves only the local log. Run it
 again by hand.
 
+## Test a Paraformer package upgrade
+
+Choose a test size using the [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights).
+Run the command without `--go` to check local inputs and host availability. Add `--go`
+to run the selected recordings in sequence.
+
+```sh
+uv run --no-sync python scripts/upgrade_test.py run pkg:funasr==X.Y.Z \
+  --size small --data /path/to/data --out /path/to/private-output --control
+```
+
+The data directory holds `audio/` and `refs/`. Use `--size small`, `--size medium`,
+or `--list LOCAL.json` with the upstream clip-manifest format. Clips absent from
+the recording registry (`docs/agents/upgrade-test-data.json`) get only the upstream comparison.
+Choose an empty or new output directory outside Git worktrees. The command sets its
+mode to `0700`. An interrupted run needs a fresh output directory for the next attempt.
+
+The main run requires a target version different from the installed baseline.
+With `--control`, the tool runs the baseline version against itself on the
+selected recordings with references. Recorded variation requires matching Python
+and package versions, audio and reference hashes, and complete metrics. The
+registry pins audio and reference hashes under `recordings` in each variation entry.
+Use `--control` if no recorded variation matches. With `--accuracy-only`,
+the verdict covers accuracy, structure and provenance. Speed and memory are
+unjudged. HTTP requires separate evidence.
+
+Replay a saved A/B with `score --main DIR [--control DIR] --data DIR [--out DIR]`.
+Pass the upstream A/B directories, such as `OUT/main` and `OUT/control`.
+Replay verifies input hashes again. An incomplete step or older output without
+wheel proof requires REVIEW. PASS requires at least one recording judged by CER.
+An omission that no old run has requires REVIEW, even if the total omission time did not rise.
+The upgrade reports contain metrics and verdicts. The upstream A/B logs and raw
+results can contain transcripts. Keep them inside the private output directory.
+
+Exit codes are 0 for PASS, 1 for REVIEW, 2 for FAIL and 3 for refusal. A clear
+dry run returns 1 because it has no measured verdict.
+
 ## Isolation
 
-- The command probes TCP port 50700 and the ports from the primary checkout
+- In normal mode the command probes TCP port 50700 and the ports from the primary checkout
   and worktree service config on `127.0.0.1`. It sends no HTTP request.
   It checks again before each runner. Keep the service stopped throughout
   the run because a TCP probe is a point-in-time check.

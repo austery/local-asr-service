@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import errno
 import hashlib
 import json
 import math
 import os
+import platform
 import random
 import re
 import resource
@@ -23,11 +25,12 @@ import tomllib
 import traceback
 import unicodedata
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from http import HTTPStatus
-from importlib.metadata import distributions
+from importlib.metadata import distribution, distributions
+from importlib.util import find_spec
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Literal, TypedDict, cast
@@ -163,6 +166,8 @@ class RunnerResult:
     packages: dict[str, str] = field(default_factory=dict)
     snapshots: dict[str, dict[str, str]] = field(default_factory=dict)
     clips: dict[str, ClipResult] = field(default_factory=dict)
+    python: str | None = None
+    proof: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +176,7 @@ class ModelRun:
     clips: list[Clip]
     repositories: dict[str, str]
     hf_revision: str | None = None
+    proof_packages: tuple[str, ...] = ()
 
 
 def read_json(path: Path) -> object:
@@ -595,7 +601,7 @@ def threshold_decision(
     baseline: Structure,
     candidate: Structure,
     changes: dict[str, float],
-    ratios: dict[str, float],
+    ratios: dict[str, float] | None,
     thresholds: Thresholds,
 ) -> Decision:
     if baseline.problems:
@@ -609,9 +615,11 @@ def threshold_decision(
         )
     if baseline.speakers != candidate.speakers:
         reasons.append(f"speaker count changed from {baseline.speakers} to {candidate.speakers}")
-    for name, limit in (("rtf_ratio", thresholds.rtf_ratio), ("rss_ratio", thresholds.rss_ratio)):
-        if ratios[name] > limit:
-            reasons.append(f"{name} {ratios[name]:.3f} exceeds {limit:.3f}")
+    performance = (("rtf_ratio", thresholds.rtf_ratio), ("rss_ratio", thresholds.rss_ratio))
+    if ratios is not None:
+        for name, limit in performance:
+            if ratios[name] > limit:
+                reasons.append(f"{name} {ratios[name]:.3f} exceeds {limit:.3f}")
     return Decision("REVIEW", reasons) if reasons else Decision()
 
 
@@ -1040,12 +1048,47 @@ def snapshot_hashes(run: ModelRun, resolved: dict[str, Path]) -> dict[str, dict[
     }
 
 
+def package_proof(name: str) -> dict[str, object]:
+    installed = distribution(name)
+    spec = find_spec(name.replace("-", "_"))
+    origin = Path(spec.origin).resolve() if spec and spec.origin else None
+    prefix = Path(sys.prefix).resolve()
+    changed = []
+    verified_import = False
+    checked = 0
+    for entry in installed.files or []:
+        if entry.hash is None:
+            continue
+        checked += 1
+        file = Path(entry.locate()).resolve()
+        if not file.is_relative_to(prefix):
+            changed.append(str(entry))
+            continue
+        verified_import |= file == origin
+        try:
+            with file.open("rb") as stream:
+                digest = hashlib.file_digest(stream, entry.hash.mode).digest()
+            actual = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+        except OSError:
+            actual = ""
+        if actual != entry.hash.value:
+            changed.append(str(entry))
+    return dict(version=installed.version, imported_from=str(origin), prefix=str(prefix),
+                own_environment=bool(verified_import and origin and origin.is_relative_to(prefix)),
+                files=checked, changed_files=changed)
+
+
 def run_engine(model: ModelRun, record: Path) -> int:
     from src.core.factory import create_engine_for_spec
     from src.core.model_registry import lookup
 
-    result = RunnerResult(packages={d.metadata["Name"]: d.version for d in distributions()})
+    result = RunnerResult(packages={d.metadata["Name"]: d.version for d in distributions()},
+                          python=platform.python_version())
     try:
+        if model.proof_packages:
+            proofs = {name: package_proof(name) for name in model.proof_packages}
+            result.proof = next(iter(proofs.values())) if len(proofs) == 1 else proofs
+            checkpoint_runner(record, result)
         for clip in model.clips:
             if sha256_file(Path(clip.path)) != clip.sha256:
                 raise ValueError(f"SHA-256 changed since preflight: {clip.file}")
@@ -1111,12 +1154,13 @@ def execute_model(side: Side, run: ModelRun) -> RunnerResult:
     return result
 
 
-def clip_comparison(
+def clip_comparison(  # noqa: PLR0913
     item: Clip,
     run: ModelRun,
     base: RunnerResult,
     candidate: RunnerResult,
     thresholds: Thresholds,
+    *, accuracy_only: bool = False,
 ) -> dict[str, object]:
     from src.core.model_registry import lookup
 
@@ -1133,7 +1177,7 @@ def clip_comparison(
         for record in (old, new)
     ]
     changes = text_change(str(old.output.get("text", "")), str(new.output.get("text", "")))
-    ratios = {
+    ratios = None if accuracy_only else {
         "rtf_ratio": new.rtf / old.rtf,
         "rss_ratio": cast(int, candidate.peak_rss_bytes) / cast(int, base.peak_rss_bytes),
     }
@@ -1149,7 +1193,7 @@ def clip_comparison(
         "clip": item.file,
         **asdict(decision),
         **changes,
-        **ratios,
+        **(ratios or {}),
         "baseline_rtf": old.rtf,
         "candidate_rtf": new.rtf,
         "baseline_structure": asdict(structures[0]),
@@ -1158,13 +1202,15 @@ def clip_comparison(
     }
 
 
-def runner_problem(result: RunnerResult, run: ModelRun, side: str) -> list[str]:
-    if result.error or not result.loaded or not result.peak_rss_bytes:
+def runner_problem(
+    result: RunnerResult, run: ModelRun, side: str, *, accuracy_only: bool = False
+) -> list[str]:
+    if result.error or not result.loaded or (not accuracy_only and not result.peak_rss_bytes):
         return [f"{side}: {result.error or 'runner did not complete'}"]
     return [
         f"{side}: missing or invalid timing for {clip.file}"
         for clip in run.clips
-        if clip.file not in result.clips or result.clips[clip.file].rtf <= 0
+        if clip.file not in result.clips or (not accuracy_only and result.clips[clip.file].rtf <= 0)
     ]
 
 
@@ -1207,12 +1253,13 @@ def load_review_reason(
     return None
 
 
-def model_comparison(
+def model_comparison(  # noqa: PLR0913
     run: ModelRun,
     all_clips: list[Clip],
     baseline: RunnerResult,
     candidate: RunnerResult,
     thresholds: Thresholds,
+    *, accuracy_only: bool = False,
 ) -> dict[str, object]:
     skipped = [
         {"clip": clip.file, "reason": "Clip was not selected for this model"}
@@ -1225,16 +1272,17 @@ def model_comparison(
     if not run.clips:
         return {**row, **asdict(Decision("REVIEW", ["No compatible clips were run"]))}
 
-    base_issues = runner_problem(baseline, run, "baseline")
-    candidate_issues = runner_problem(candidate, run, "candidate")
-    if baseline.peak_rss_bytes and candidate.peak_rss_bytes:
+    base_issues = runner_problem(baseline, run, "baseline", accuracy_only=accuracy_only)
+    candidate_issues = runner_problem(candidate, run, "candidate", accuracy_only=accuracy_only)
+    if accuracy_only or (baseline.peak_rss_bytes and candidate.peak_rss_bytes):
         rows.extend(
-            clip_comparison(clip, run, baseline, candidate, thresholds)
+            clip_comparison(clip, run, baseline, candidate, thresholds, accuracy_only=accuracy_only)
             for clip in run.clips
             if clip.file in baseline.clips
             and clip.file in candidate.clips
-            and baseline.clips[clip.file].rtf > 0
-            and candidate.clips[clip.file].rtf > 0
+            and (accuracy_only or (
+                baseline.clips[clip.file].rtf > 0 and candidate.clips[clip.file].rtf > 0
+            ))
         )
     verdicts = [cast(Verdict, item["verdict"]) for item in rows]
     if base_issues:
@@ -1250,14 +1298,16 @@ def model_comparison(
             for reason in cast(list[str], item["reasons"])
         ]
     )
-    if load_reason := load_review_reason(baseline.load_seconds, candidate.load_seconds, thresholds):
-        verdicts.append("REVIEW")
-        reasons.append(load_reason)
+    if not accuracy_only:
+        load_reason = load_review_reason(baseline.load_seconds, candidate.load_seconds, thresholds)
+        if load_reason:
+            verdicts.append("REVIEW")
+            reasons.append(load_reason)
     decision = Decision(worst(verdicts), reasons)
     return {**row, **asdict(decision)}
 
 
-def ab_markdown(report: dict[str, object]) -> str:
+def ab_markdown(report: dict[str, object]) -> str:  # noqa: C901
     lines = [
         "# Real-audio upstream A/B",
         "",
@@ -1269,12 +1319,16 @@ def ab_markdown(report: dict[str, object]) -> str:
         "WER is most informative for English. Each runner warms up once on its first clip.",
         "",
     ]
+    accuracy_only = report.get("mode") == "accuracy-only"
+    if accuracy_only:
+        lines[2] = f"**{report['verdict']} (accuracy only, speed and memory not judged)**"
+        lines.extend(["Mode: accuracy-only", 'Performance: not judged', ""])
     if error := report.get("error"):
         lines.extend([str(error), ""])
     for row in cast(list[dict[str, object]], report["models"]):
         lines.extend([f"## {row['model']} · {row['verdict']}", ""])
         for side in ("baseline", "candidate"):
-            if summary := cast(dict[str, object] | None, row.get(side)):
+            if not accuracy_only and (summary := cast(dict[str, object] | None, row.get(side))):
                 seconds = summary["load_seconds"]
                 load = "unavailable" if seconds is None else f"{seconds} s"
                 lines.append(
@@ -1286,10 +1340,12 @@ def ab_markdown(report: dict[str, object]) -> str:
         for skip in cast(list[dict[str, str]], row["skipped"]):
             lines.append(f"- Skipped `{skip['clip']}` · {skip['reason']}")
         for clip in cast(list[dict[str, object]], row["clips"]):
+            performance = ""
+            if not accuracy_only:
+                performance = f" · RTF ×{clip['rtf_ratio']:.3f} · RSS ×{clip['rss_ratio']:.3f}"
             lines.append(
                 f"- `{clip['clip']}` **{clip['verdict']}** · CER change {clip['cer_change']:.2%}"
-                f" · WER change {clip['wer_change']:.2%} · RTF ×{clip['rtf_ratio']:.3f}"
-                f" · RSS ×{clip['rss_ratio']:.3f}"
+                f" · WER change {clip['wer_change']:.2%}{performance}"
             )
             for side in ("baseline", "candidate"):
                 shape = cast(dict[str, object], clip[f"{side}_structure"])
@@ -1332,6 +1388,7 @@ class AbInputs:
     candidates: list[Candidate]
     manifest: ModelManifest
     thresholds: Thresholds
+    accuracy_only: bool = False
 
 
 def execute_side(side: Side, inputs: AbInputs, *, candidate: bool) -> dict[str, RunnerResult]:
@@ -1340,7 +1397,7 @@ def execute_side(side: Side, inputs: AbInputs, *, candidate: bool) -> dict[str, 
         if run.clips:
             ensure_service_stopped(inputs.ports)
             results[run.alias] = execute_model(
-                side, run if candidate else ModelRun(run.alias, run.clips, run.repositories)
+                side, run if candidate else replace(run, hf_revision=None)
             )
     return results
 
@@ -1379,6 +1436,7 @@ def perform_ab(
             before.get(run.alias, RunnerResult()),
             after.get(run.alias, RunnerResult()),
             inputs.thresholds,
+            accuracy_only=inputs.accuracy_only,
         )
         for run in inputs.runs
     ]
@@ -1411,8 +1469,12 @@ def run_ab(inputs: AbInputs) -> Verdict:
         "candidates": [asdict(candidate) for candidate in inputs.candidates],
         "baseline_python": str(inputs.baseline_python),
     }
-    write_json(inputs.out / "report.json", report)
+    if inputs.accuracy_only:
+        report.update(mode="accuracy-only", performance="not judged")
     (inputs.out / "report.md").write_text(ab_markdown(report), encoding="utf-8")
+    temporary = inputs.out / "report.tmp"
+    write_json(temporary, report)
+    temporary.replace(inputs.out / "report.json")
     print(inputs.out / "report.json", inputs.out / "report.md", sep="\n")
     return verdict
 
@@ -1442,10 +1504,15 @@ def ab_command(args: argparse.Namespace) -> int:
     python = (args.baseline_python or primary / ".venv/bin/python").absolute()
     if not python.is_file():
         raise ValueError(f"Baseline interpreter is missing: {python}. Supply --baseline-python.")
-    ports = (DEFAULT_PORT, configured_port(python, primary), configured_port(python, ROOT))
+    ports = ()
+    if not args.accuracy_only:
+        ports = (DEFAULT_PORT, configured_port(python, primary), configured_port(python, ROOT))
+    packages = tuple(c.name for c in candidates if c.kind == "pkg")
+    runs = [replace(run, proof_packages=packages) for run in runs]
     thresholds = Thresholds(**cast(dict[str, float], read_json(THRESHOLDS)))
     inputs = AbInputs(
-        python, ports, output_directory(args.out), clips, runs, candidates, manifest, thresholds
+        python, ports, output_directory(args.out), clips, runs, candidates, manifest, thresholds,
+        accuracy_only=args.accuracy_only,
     )
     verdict = run_ab(inputs)
     return {"PASS": 0, "REVIEW": 1, "FAIL": 2, "BASELINE_INVALID": 2}[verdict]
@@ -1525,6 +1592,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="ALIAS",
         help=f"Override model selection: {', '.join(ALIASES)}",
     )
+    ab.add_argument("--accuracy-only", action="store_true", help="Skip port and performance gates")
     ab.add_argument(
         "--baseline-python", type=Path, help="Default: the primary checkout's .venv/bin/python"
     )
