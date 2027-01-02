@@ -679,7 +679,7 @@ The harness records:
 Sample:
 
 ```text
-/Users/leipeng/Downloads/750BF500-09E2-4821-B2B9-15383C915051.wav
+private-session-53m
 duration: 3206.752s
 format: 16 kHz mono PCM WAV
 ```
@@ -708,8 +708,8 @@ Interpretation:
 - Qwen3-ASR remains useful for raw text quality experiments, but this long-audio
   probe shows insufficient segment granularity for subtitle or downstream
   timeline workflows.
-- User review of the full transcript judged the output better than expected on
-  a familiar long therapy conversation: paragraph-like segmentation was useful,
+- User review of the full transcript judged the output better than expected:
+  paragraph-like segmentation was useful,
   Mandarin accuracy was strong, and mixed English terms were imperfect but
   recognizable.
 - Apple Speech is recommended as the Apple Silicon low-resource ASR-only

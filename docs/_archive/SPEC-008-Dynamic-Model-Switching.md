@@ -385,8 +385,8 @@ Step 5: 更新 CLAUDE.md + ROADMAP.md
 | 文件 | 时长 | 语言 | 说明 |
 |------|------|------|------|
 | `tests/fixtures/two_speakers_60s.wav` | 60s | 中英混合 | 关于 Claude Code 的对话片段，2人 |
-| `test1.wav` | 28.9 min | 英文 | 公司技术会议，多人 |
-| `chatwithJustin.wav` | 23.2 min | **中英夹杂** | 父子日常对话，2人 |
+| `private-meeting-29m` | 28.9 min | 英文 | 私人录音，多人 |
+| `private-call-23m` | 23.2 min | **中英夹杂** | 私人录音，2人 |
 
 ### 12.2 纯推理速度（inference only，已排除热切换）
 
@@ -405,14 +405,14 @@ Step 5: 更新 CLAUDE.md + ROADMAP.md
 
 ### 12.3 转录质量（文本准确度）
 
-以同一段中英夹杂音频为例（内容：讨论加拿大大学选择，含人名 "Brook" 和地名 "Waterloo"）：
+以 `private-call-23m` 中同一段中英夹杂音频为例（人名和地名不公开，只记录识别结果）：
 
 | 模型 | 英文人名识别 | 中英切换 | 整体评价 |
 |------|------------|---------|---------|
-| **qwen3-asr** | "Brook，" ✅ | 自然，正确加空格 | 最佳综合质量 |
-| **paraformer** | "broke" ❌（误作英文单词）| 可用，有少量噪声 | 唯一支持 diarization |
-| qwen3-asr-mini | "Brook" ✅，但有幻觉（"华尔街"代替"滑铁卢"）| 基本可用 | 速度优先时的折中 |
-| sensevoice-small | "bro lock?" ❌ | 词语边界错乱 | 不适合转录质量要求 |
+| **qwen3-asr** | 正确 ✅ | 自然，正确加空格 | 最佳综合质量 |
+| **paraformer** | 错误 ❌（误作英文单词）| 可用，有少量噪声 | 唯一支持 diarization |
+| qwen3-asr-mini | 正确 ✅，但有幻觉（地名被替换成另一个地名）| 基本可用 | 速度优先时的折中 |
+| sensevoice-small | 错误 ❌ | 词语边界错乱 | 不适合转录质量要求 |
 
 ### 12.4 最终选模决策
 

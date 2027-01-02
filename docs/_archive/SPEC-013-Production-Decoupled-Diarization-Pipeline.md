@@ -48,7 +48,7 @@ audio -> Qwen3-ASR segments -> Sortformer speaker turns
 Local E2E validation showed that Qwen3-ASR's native segments are chunk-level for
 the tested English samples, so they are too coarse for reliable speaker-label
 assignment. The three-stage path was implemented and made explicitly
-requestable for evaluation, but a later real English manager 1:1 probe showed
+requestable for evaluation, but a later real English `private-call-22m` probe showed
 that it is not currently a production recommendation: speaker-labeled segments
 lost transcript coverage, fragmented heavily, and cost too much memory for the
 value delivered by this local gateway.
@@ -255,7 +255,7 @@ The current branch implements the non-public three-stage code path:
   timestamp collapse.
 - `qwen3-sortformer` is currently explicitly requestable for evaluation, but it
   is no longer a production recommendation after the 2026-05-20 real English
-  manager 1:1 probe.
+  `private-call-22m` probe.
 
 ## 7.2 Current Gaps (2026-05-18 Reality Check)
 
@@ -266,7 +266,7 @@ remaining gaps are:
    this only reconciles adjacent chunks when speakers are present in the overlap.
    It does not yet solve long-gap same-speaker returns.
 2. 10-minute real-runtime output reaches full timeline coverage. After tuning
-   Sortformer runtime parameters, `Unknown` coverage on the Blair 10-minute probe
+   Sortformer runtime parameters, `Unknown` coverage on the `private-session-10m` probe
    dropped from ~275.44s to ~17.41s while max timeline coverage stayed at
    ~596.76s.
 3. Word-to-speaker assignment still falls back to `Unknown` when overlap or
@@ -291,9 +291,9 @@ open-source local diarized-ASR capabilities, and treat local embedding fallback
 or more complex reconciliation as out of bounds unless a new product decision
 reopens this line.
 
-## 7.3 Real English 1:1 Reassessment (2026-05-20)
+## 7.3 Real English Two-Speaker Reassessment (2026-05-20)
 
-A roughly 22-minute English 1:1 conversation between Lei and his manager was a
+The private two-speaker English recording `private-call-22m` was a
 more representative local-tool probe than the earlier promising long-form
 interview run.
 
@@ -349,9 +349,9 @@ gateway.
 | 2026-05-18 | 🟡 实现中 (Chunked implementation) | Added real chunk extraction, per-chunk ASR/alignment/diarization stitching, and alignment quality gates; still blocked on real-runtime probe and speaker reconciliation |
 | 2026-05-18 | 🟡 实现中 (Gap alignment) | Added explicit remaining blockers and prioritized lightweight cross-chunk speaker reconciliation before public enablement |
 | 2026-05-18 | 🟡 实现中 (Reconciliation probe) | Added overlap-based speaker label reconciliation and reran 10-minute probe; speaker-consistency gap remains open |
-| 2026-05-18 | 🟡 实现中 (Sortformer tuning) | Tuned Sortformer runtime parameters; Blair 10-minute probe now reaches ~596.76s max end with `Unknown` reduced from ~275.44s to ~17.41s |
+| 2026-05-18 | 🟡 实现中 (Sortformer tuning) | Tuned Sortformer runtime parameters; `private-session-10m` probe now reaches ~596.76s max end with `Unknown` reduced from ~275.44s to ~17.41s |
 | 2026-05-18 | 🟡 实现中 (Review hardening) | Added chunk sub-request cleanup, typed worker errors, pipeline quality 422 responses, and stricter runtime contract validation |
-| 2026-05-21 | 🧪 实验保留 (Experimental) | Real English manager 1:1 probe showed better Qwen3 text did not translate into trustworthy speaker-labeled output at an acceptable resource cost; stop deeper local recovery work and keep the route as a deletion candidate |
+| 2026-05-21 | 🧪 实验保留 (Experimental) | Real English `private-call-22m` probe showed better Qwen3 text did not translate into trustworthy speaker-labeled output at an acceptable resource cost; stop deeper local recovery work and keep the route as a deletion candidate |
 
 ## 10. Related
 
