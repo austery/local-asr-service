@@ -231,9 +231,10 @@ Mandarin. Pooled cpCER on seven meetings was 15.84% for MOSS, 16.90% for dots an
 49.32% for Paraformer. MOSS first exceeded the memory and speed limits. An MLX cache
 limit then cut its peak on a 51-minute interview from 17.45 to 10.54 GiB with identical
 output. One listener compared three interviews without a reference and preferred MOSS on
-two, one of them only sampled. MOSS is recommended, pending the
-[gateway change](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md) and live acceptance.
-Paraformer stays until then, and dots is a tracked candidate with a
+two, one of them only sampled. The gateway has accepted Mandarin on MOSS since
+2026-12-29 ([design and acceptance](docs/SPEC-019-MOSS-Mandarin-Multi-Speaker.md)) and
+split long recordings since 2026-12-30 ([results](docs/SPEC-020-MOSS-Long-Recordings.md#7-verification)).
+Paraformer is the fallback. dots is a tracked candidate with a
 [deferred design](docs/SPEC-018-Dots-Scribe-Mandarin-Multi-Speaker.md).
 
 ## Historical English results
@@ -268,7 +269,7 @@ count. On ES2004b, Qwen and MOSS differed by just 0.1 percentage point on
 text and 11 points with speaker attribution. The Sherpa combinations are
 experimental. The current MOSS endpoint requires explicit selection and
 English or Mandarin. ES2004b ran outside HTTP, because the gateway had no MOSS
-at that time. The gateway now takes up to 5 hours, in [parts](docs/SPEC-020-MOSS-Long-Recordings.md).
+at that time. The gateway now splits it into [parts](docs/SPEC-020-MOSS-Long-Recordings.md).
 
 ### Clean studio interview
 
@@ -322,6 +323,7 @@ for the fixtures, repeat counts and limitations.
 | [October 26 Nemotron](docs/plans/2026-10-26-nemotron-diarization-results.md) | Speaker segmentation experiments and failure cases | One long comparison stopped for resources. Keep missing scores missing. |
 | [December 1 Mandarin](docs/2026-12-01-qwen-long-audio-evaluation.md) | Qwen timestamp overrun and memory investigation on 53 minutes | Different writers, one run each, no human transcript. |
 | [December 6 FunASR](docs/2026-12-06-funasr-1429-upgrade.md) | Paraformer 1.4.29 completed 52 minutes without the local CIF patch in 137.7 s of inference (RTF 0.044) | Private input. Changes between machine transcripts measure drift. |
+| [January 1 FunASR](docs/2027-01-01-funasr-150-upgrade.md) | Paraformer 1.5.0 against 1.4.29 on 12 Mandarin recordings, with fewer extra speakers | Speed was measured beside other work. The tables above still show 1.4.29. |
 | December 7 AliMeeting pilot, local only | SEACO and Nano tuning on R8001_M8004 | No frozen Nano candidate or complete held-out results. Exclude tuning scores from headline accuracy. |
 | December 8 MLX Audio 0.6.8 to 0.6.10, local only | Qwen upgrade consistency across six clips | Agreement with previous output cannot establish correctness. Chinese spot-check drafts depend on model agreement. |
 | [Cohere alias experiments](docs/SPEC-017-Cohere-Transcribe-Experimental-Alias.md) | Full-length recordings, repetition failures and model selection | Separate model experiments. They do not verify the completeness of gateway subtitles. |

@@ -39,7 +39,7 @@ HOST=127.0.0.1 PORT=50701 uv run --locked python -m src.main
 
 Leave the server running. In another terminal in the same checkout, check
 the server and try the demo. It generates short Mandarin and English speech
-on the Mac and exercises both local models. With `--english-srt`, it saves
+on the Mac and exercises two of the local models. With `--english-srt`, it saves
 JSON, plain text and SRT for both languages in a new private directory.
 See [demo requirements](examples/README.md) for voices.
 
@@ -63,7 +63,7 @@ Open the example to inspect JSON, subtitles and text, including word errors.
 
 ### Bring your own audio
 
-For a Mandarin conversation, replace `meeting.wav` with your own file.
+For a short Mandarin conversation, replace `meeting.wav` with your own file.
 Look for `text` and timed `segments` with recording-local speaker labels.
 
 ```sh
@@ -81,28 +81,31 @@ differ from OpenAI's API. In particular, `text` returns a JSON envelope.
 
 | Recording | Local alias | What to expect |
 | --- | --- | --- |
-| Mandarin meetings and podcasts | `paraformer` (default) | FunASR with CAM++ speaker labels |
-| English, Chinese or mixed speech | `qwen3-asr` | MLX transcription without speaker labels |
-| English conversations up to 5 hours | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=en`. The gateway splits above 1,800 seconds. Two people can share one label. |
-| Mandarin conversations up to 5 hours | `moss-transcribe-diarize` | Speaker labels. Select explicitly and pass `language=zh`. The gateway splits above 3,100 seconds. Slower than Paraformer and needs more memory. Long recordings can fail with HTTP 422. Then use `paraformer`. |
-| `qwen3-asr` repetition-loop fallback | `cohere-transcribe-2b` | Experimental, explicit opt-in only. PureSubs uses it for this retry. Unaligned words or untimed text return HTTP 422 across all formats. No speaker labels. |
+| One speaker, including dictation | `qwen3-asr` | Text in English, Chinese and other languages. No speaker labels |
+| Several speakers, Mandarin or English | `moss-transcribe-diarize` | Speaker labels, also on recordings of several hours. Pass `language=zh` or `language=en`. Slower, and it can reject a recording with HTTP 422 |
+| Mandarin with several speakers, as a fast option or after a MOSS rejection | `paraformer` | Speaker labels with more errors than MOSS. It is the startup model when none is configured |
+| A retry after `qwen3-asr` rejects its own repetition loop | `cohere-transcribe-2b` | Experimental. No speaker labels |
 
-See [model limits and revisions](MODELS.md) before processing a long recording.
+Send the model with every request. The [model reference](MODELS.md) is the one
+place for languages, recording limits, failure cases and fallbacks.
 `whisper-1` means passthrough. It does not load Whisper or call OpenAI.
 
 ## Benchmark
 
-On an M4 Pro with 64 GiB and Python 3.12, Paraformer transcribed a **4 min
-51 s Mandarin meeting excerpt** in **33.88 s** with cached weights and no
-worker loaded. The next three requests took a median of **16.50 s**.
-It recognized two speakers on that excerpt. On a harder four-speaker
-excerpt it returned only three, with a character error rate of 53.71%.
+All results come from one M4 Pro with 64 GiB. Lower error is better.
 
-On a 17.5-minute English AMI meeting, MOSS returned four speakers and
-scored **9.3%** speaker-attributed word error with fillers removed.
-[See the individual runs](BENCHMARKS.md) and the separate
-[full-length Mandarin study](docs/2026-12-26-dots-scribe-mandarin.md)
-for accuracy, memory use and observed omissions.
+| Recordings | Speaker-attributed error |
+| --- | --- |
+| Seven Mandarin AliMeeting recordings, pooled characters | MOSS **15.84%**, Paraformer **49.32%** |
+| One 17.5-minute English AMI meeting, words without fillers | MOSS **9.3%** |
+
+A 4 min 51 s Mandarin excerpt took Paraformer a median of **16.50 s** per
+request with the model loaded, and 33.88 s for the first request.
+The Mandarin comparison ran outside the gateway. It scores two MOSS outputs that
+the gateway's validator then rejected for a 0.04 s step back in time, which it now
+accepts.
+See [that comparison](docs/2026-12-28-moss-dots-mandarin-round4.md) and
+the [individual runs](BENCHMARKS.md) for versions, memory use, failures and limits.
 
 [Reproduce the measurements](docs/reproduce.md) with public corpus inputs,
 or measure HTTP time on your own Mac using the generated demo.

@@ -1,7 +1,7 @@
 ---
 specId: SPEC-017
 title: Experimental Cohere Transcribe 2.0 alias
-status: Implemented (awaiting merge)
+status: Implemented (PR 125). PR 187 added the HTTP 422 for unaligned words and untimed chunks
 priority: P2
 creationDate: 2026-12-08
 relatedSpecs:

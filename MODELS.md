@@ -1,7 +1,10 @@
 # Model Reference
 
-> Single source of truth for all supported models. Update this file when adding, removing, or re-evaluating models.
-> The authoritative alias table lives in `src/core/model_registry.py`.
+This page says what each model does, when to use it and where its limits are.
+Other documents link here and do not repeat it. The aliases, model IDs and
+pinned revisions come from the [registry](src/core/model_registry.py), and the
+runtime versions from [`uv.lock`](uv.lock). When one of these changes, see
+[what to edit](docs/agents/model-dependencies.md#what-to-edit-when-something-changes).
 
 ---
 
@@ -9,10 +12,26 @@
 
 | Alias | Engine Contract | Model ID | Diarization | Notes |
 |-------|-----------------|----------|:-----------:|-------|
-| `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused default with CAM++ diarization |
-| `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Chinese/English quality-first ASR; language prompts are normalized before inference |
-| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. Unaligned words or untimed text return HTTP 422. |
+| `paraformer` | FunASR (`funasr.AutoModel` on PyTorch MPS/CPU) | `iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch` | ✅ | Mandarin-focused, with CAM++ speaker labels. Startup model when none is configured |
+| `qwen3-asr` | mlx-audio (`load_model` + `generate_transcription` on MLX Metal) | `mlx-community/Qwen3-ASR-1.7B-8bit` | ❌ | Transcription of one speaker. See [language values](#language-values) |
+| `cohere-transcribe-2b` | mlx-audio on MLX Metal | `CohereLabs/cohere-transcribe-2.0` | ❌ | Experimental opt-in for the `qwen3-asr` repetition-loop fallback. [Incomplete word times](#cohere-transcribe-2b-opt-in-experimental) return HTTP 422. |
 | `moss-transcribe-diarize` | mlx-audio on MLX Metal | `OpenMOSS-Team/MOSS-Transcribe-Diarize` | ✅ | Explicit multi-speaker transcription: English and Mandarin up to 5 hours |
+
+## Which model to use
+
+| Recording | Model | Why |
+|----------|------------------|--------|
+| One speaker, any supported language, including dictation | `qwen3-asr` | The owner prefers how its text reads. It also had the lowest character error on three [Mandarin meeting excerpts](BENCHMARKS.md#recognition-through-the-endpoint). No speaker labels |
+| Several speakers, Mandarin or English | `moss-transcribe-diarize` | Lowest speaker-attributed error in the [Mandarin](docs/2026-12-28-moss-dots-mandarin-round4.md) and [English](BENCHMARKS.md#english-meetings) comparisons. It can reject a recording, so the client needs a fallback |
+| Mandarin that MOSS rejected, or when speed matters more than speaker accuracy | `paraformer` | Fast, with speaker labels. Much higher speaker error than MOSS |
+| English that MOSS rejected | `qwen3-asr` | Keeps the text. No speaker labels |
+| A `qwen3-asr` repetition-loop rejection | `cohere-transcribe-2b` | Used only for this retry |
+
+Send the model on every request. `paraformer` is only the startup model when
+none is configured. A request without a model uses the last selected model, even if
+its worker has exited. MOSS and Cohere are exceptions, described below.
+
+Other tested models are in the [model history](docs/model-history.md).
 
 ## Language values
 
@@ -29,16 +48,12 @@ for each. Models that validate the value reject region tags beyond `en-US` and
 
 ## Checkpoint revisions
 
-The [model registry](src/core/model_registry.py) pins these Hugging Face commits:
-
-- Qwen3-ASR uses `a8379a2e2f9e313c9292cdf1af4055ab56d50d55`, which matches
-  the cached snapshot.
-- MOSS uses `704aa4a9c304e8520be88901e0d1960158ef5b15`.
-- Cohere Transcribe 2B uses `48365bd792a8542f8a833ee468c261106a9dc80d`.
+The [registry](src/core/model_registry.py) pins each Hugging Face model to a
+commit, in the `*_MODEL_REVISION` constants.
 
 SEACO Paraformer, FSMN VAD, CT-Punc, and CAM++ still use the
-ModelScope `master` branch. The 2026-11-29 cache audit found no release tag with
-the same complete file manifest for any of these models.
+ModelScope `master` branch, because
+[they cannot be pinned to a commit](docs/agents/model-dependencies.md#models-in-use).
 
 ## Bounded MOSS (Opt-in)
 
@@ -63,7 +78,8 @@ Startup configuration rejects both MOSS identifiers.
   duration probe fails, the request returns HTTP 400. Both checks run before
   worker startup or enqueue. Send the original file. The gateway decodes
   recordings above the one-pass limit to PCM once, then transcribes overlapping
-  parts with a 1 GiB cache limit and joins them by time and text.
+  parts with a 1 GiB cache limit and joins them by time and text. The file must also fit
+  the [upload limit](docs/operations.md#configuration).
 - Inference uses a 32,768-token budget. If the alarm fires, the worker exits
   and the timed-out request returns HTTP 504 without `Retry-After`. Queued
   requests return HTTP 503 with `Retry-After: 5`.
@@ -71,12 +87,14 @@ Startup configuration rejects both MOSS identifiers.
   the token budget is gone. In each of two acceptance rounds one of eleven
   Mandarin recordings failed this way with HTTP 422. A long silence after something
   that sounds like an ending can also stop MOSS in the middle. No partial
-  transcript is returned. Always have a fallback.
+  transcript is returned. Set up automatic resubmission to a fallback before sending
+  Mandarin to MOSS ([ADR-004](docs/ADR-004-MOSS-Mandarin-Multi-Speaker.md)). English
+  needs a fallback too.
 - The longest Mandarin test in one pass, 51 minutes, peaked at 11.84 GiB over HTTP
   and took up to 18 minutes. Do not run such a recording while another large model
   is loaded on a 64 GiB Mac. The one test of it beside a 22 GiB language model was
   stopped when less than 6 GiB was available.
-- Split recordings of 98 minutes to 4 h 39 min peaked at 7.67 to 8.18 GiB on an idle
+- Split recordings of 98 minutes to 4 h 39 min (the longest joined from three programmes) peaked at 7.67 to 8.18 GiB on an idle
   Mac ([results](docs/SPEC-020-MOSS-Long-Recordings.md#7-verification)). They were not
   tested beside another large model.
 - After a 422, 500 or 504, resubmit Mandarin to `paraformer` and English to `qwen3-asr`,
@@ -98,8 +116,9 @@ Startup configuration rejects both MOSS identifiers.
   A valid second end within 2 s returns the original transcript. An invalid
   or different end, or a tail outside those limits, returns HTTP 422.
   The same deadline covers both runs. In split jobs this check applies to each
-  part. A rejected part gets one moved retry. Near a join, part of
-  a turn can appear twice, because the join prefers that to losing words. Short
+  part. A rejected part gets one moved retry. If validation rejects it again,
+  HTTP 422 names the time range and the reason. A model error returns HTTP 500.
+  Near a join, part of a turn can appear twice, because the join prefers that to losing words. Short
   replies and single words there can still be lost. Two people can share one
   label, as in a recording without a split.
   The check can miss speech in the middle, in a short tail, or after a stop
@@ -150,11 +169,9 @@ when selected. Use `qwen3-asr` or `paraformer` for transcription. Re-adding
 SenseVoice with tag passthrough is tracked in
 [#127](https://github.com/austery/local-asr-service/issues/127).
 
-Historical pipeline evidence and independent alignment/diarization/worker code are
-retained. The gateway no longer contains three-stage pipeline orchestration or
-resident-model borrow/restore logic (SPEC-016). The former long-form probe exits
-with a retirement notice; historical source is available at `d4104f0`.
-No model cache or downloaded weights are deleted by this change.
+The pipeline's evidence and its independent alignment and diarization adapters are
+retained. The gateway has no pipeline orchestration
+([SPEC-016](docs/_archive/SPEC-016-runtime-module-deepening.md)).
 
 ---
 
@@ -171,122 +188,6 @@ The project registers models by runtime contract, not by vendor name.
   A full queue, a model switch, an idle worker exit, or a MOSS alarm that
   interrupts queued jobs can return HTTP 503 with `Retry-After: 5` (seconds).
   Other worker crashes, startup failures, and unexpected inference errors return HTTP 500.
-
----
-
-## Performance Benchmarks
-
-Start with [the current HTTP measurements](BENCHMARKS.md#gateway-on-python-312)
-for repeat timings, memory and accuracy on public recordings. The
-[full-length Mandarin study](docs/2026-12-26-dots-scribe-mandarin.md)
-compares offline pipelines. The older probes below use different inputs,
-versions and timing methods.
-
-### Historical SPEC-014 Phase 3 Long Audio Probe (53m Chinese Session, 2026-07-05)
-
-This historical probe compared Apple Speech, Paraformer and Qwen3-ASR
-on a private recording. It measured process-tree RSS and checked SRT cues.
-The Apple Speech HTTP entry has since retired. For a current comparison,
-use the [dedicated test instance](docs/reproduce.md#measure-a-running-instance).
-
-`qwen3-asr` was rerun with `language=zh` because the live service still had the
-pre-fix Qwen3 locale alias bug where `zh-CN` was not normalized to `Chinese`.
-
-| Model | Language | Status | Elapsed | RTF | Realtime | Peak process-tree RSS | Segment/SRT notes |
-|-------|----------|--------|---------|-----|----------|------------------------|-------------------|
-| `apple-speech` | `zh-CN` | ✅ | 20.77s | 0.0065 | 154.4x | 88.9 MB | 213 JSON segments; SRT valid; JSON segment monotonicity flagged false |
-| `paraformer` | `zh-CN` | ✅ | 100.38s | 0.0313 | 31.9x | 6444.6 MB | 1129 JSON segments; SRT valid; monotonic timing |
-| `qwen3-asr` | `zh` | ✅ | 237.92s | 0.0742 | 13.5x | 4500.5 MB | 5 JSON segments; SRT probe produced no valid cues |
-
-Early interpretation:
-
-- `apple-speech` had the shortest elapsed time and lowest peak memory use on
-  this sample. User review of the full transcript found the output better than
-  expected for a familiar long
-  Mandarin therapy conversation; mixed English terms were imperfect but
-  recognizable.
-- `paraformer` remains the structurally safest long-form meeting path when
-  timestamp density, SRT correctness, and diarization matter.
-- `qwen3-asr` can produce usable long-form text when given the runtime's expected
-  language value, but its long-audio segment granularity is too coarse for SRT or
-  downstream speaker/timeline workflows in this probe.
-
-### Short Audio (60s, two-speaker English conversation, 2026-02-25)
-
-| Model | RTF | Realtime | Notes |
-|-------|-----|----------|-------|
-| `paraformer` | 0.13 | 7.6x | Slower on short clips |
-| `sensevoice-small` (retired) | ~0.067 | ~15x | No timestamps |
-| `qwen3-asr` | 0.028 | 36.3x | Good on short clips |
-
-### Long Audio (23min, bilingual conversation, 2026-02-25)
-
-| Model | RTF | Realtime | Notes |
-|-------|-----|----------|-------|
-| `paraformer` | **0.015** | **65.3x** | 🏆 Best — FunASR batch processing scales with length |
-| `qwen3-asr` | 0.107 | 9.3x | Autoregressive degradation on long sequences |
-
-**Key insight**: Short-audio benchmarks are misleading. Always test with ≥10min samples for production decisions.
-
----
-
-## Model Selection Guide
-
-| Use case | Recommended model | Reason |
-|----------|------------------|--------|
-| Mandarin long-form podcast (20-60min) | `paraformer` | Best verified long-audio RTF, CAM++ diarization |
-| Chinese/English quality-first single-speaker audio | `qwen3-asr` | MLX-native Qwen3-ASR with explicit language prompt forwarding |
-| Local dictation | `qwen3-asr` | Best current local path for low-latency single-speaker voice input through an OpenAI-compatible endpoint |
-| English/European-language throughput path | Re-evaluate Parakeet | Candidate after per-engine chunking and runtime validation |
-| Mandarin multi-speaker meeting | `paraformer` | Best-verified long-form diarization path with CAM++. `moss-transcribe-diarize` with `language=zh` was more accurate in [round 4](docs/2026-12-28-moss-dots-mandarin-round4.md) and awaits live acceptance |
-| English multi-speaker continuous speech | `moss-transcribe-diarize` | Lowest speaker-attributed word error rate on the benchmark's three AMI meetings |
-
-The retired Qwen3/forced-alignment/Sortformer experiment preserved stronger
-Qwen3 text on earlier samples but had costly, fragmented, incomplete speaker
-segments on a real meeting. Historical evidence remains in the evaluation
-records; it does not justify advertising that pipeline as a supported model.
-
----
-
-## FunASR Model Details: Paraformer vs Retired SenseVoice
-
-SEACO Paraformer uses the upstream CIF token timestamp fix, in FunASR since 1.4.29.
-That upgrade retired the local patch and changed voice activity detection (VAD)
-and speaker counts on some recordings. See the
-[FunASR 1.4.29 upgrade record](docs/2026-12-06-funasr-1429-upgrade.md).
-FunASR 1.5.0 skips merged segments that contain no speech and no longer adds a speaker for
-leftover chunks of long recordings. See the [1.5.0 upgrade record](docs/2027-01-01-funasr-150-upgrade.md).
-
-| Dimension | SEACO-Paraformer (default) | SenseVoiceSmall (retired) |
-|-----------|--------------------------|-----------------|
-| Architecture | Non-autoregressive encoder-decoder + CIF | Non-autoregressive encoder-only |
-| Mandarin CER | **1.95%** | 2.96% |
-| Mixed CER | 9.65% | **6.71%** |
-| Timestamps | ✅ | ❌ |
-| Speaker diarization | ✅ (with CAM++) | ❌ |
-| Emotion tags | ❌ | ✅ (`<\|HAPPY\|>` etc.) |
-| Audio event detection | ❌ | ✅ (`<\|BGM\|>` etc.) |
-
-> In this historical comparison, the gateway stripped SenseVoice tags such as `<|zh|><|NEUTRAL|><|Speech|>`.
-
----
-
-## Deregistered Models
-
-Models that were evaluated and removed. Kept here as a performance review record.
-
-### qwen3-asr-mini (Qwen3-ASR-1.7B-4bit) — Removed 2026-02-25
-
-- **Short audio**: 36.3x RTF (60s) — looked promising
-- **Long audio**: 9.3x RTF (23min) — 4× degradation due to autoregressive token dependencies
-- **Verdict**: Inferior to `paraformer` for the primary use case. `qwen3-asr` (8-bit) retained for English short clips with lower memory than paraformer.
-
-### parakeet (parakeet-tdt-0.6b-v2) — Removed 2026-02-25
-
-- **Short audio**: 121.7x RTF (60s) — fastest model tested
-- **Long audio**: ❌ Metal OOM crash on >5min audio
-- **Root cause**: MLX Metal memory budget exceeded on full-length sequences; chunking threshold (50min) too high for this model
-- **Verdict**: Cannot be used in production until OOM is fixed. Re-evaluate if chunking is implemented per-engine.
 
 ---
 
