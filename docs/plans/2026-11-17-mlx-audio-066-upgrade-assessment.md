@@ -45,7 +45,7 @@ No new timestamp or diarization capability is claimed.
 
 Existing project audio includes Mandarin 30/60/300/600-second samples, mixed
 60/600/1320-second samples, and English short interviews and meeting recordings.
-Three previously referenced local Mandarin book-club recordings are about two
+Three previously referenced local Mandarin recordings are about two
 hours each. These are private inputs; do not commit audio or full transcripts.
 The 22-minute mixed fixture is a prior test construction, not an independent
 natural long meeting. Use it as a language/chunk control only.

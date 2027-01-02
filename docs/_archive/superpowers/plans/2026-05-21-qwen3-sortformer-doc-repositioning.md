@@ -15,10 +15,10 @@
 - Modify `README.md` for public-facing model selection and reachable-experiment wording.
 - Modify `MODELS.md` for model table, selection guide, and resource/quality tradeoff notes.
 - Modify `docs/ADR-002-Lightweight-Local-Speech-Gateway-Boundary.md` for experimental reachability and deletion posture.
-- Modify `docs/SPEC-013-Production-Decoupled-Diarization-Pipeline.md` for the 2026-05-20 real 1:1 reassessment.
+- Modify `docs/SPEC-013-Production-Decoupled-Diarization-Pipeline.md` for the 2026-05-20 real two-speaker reassessment.
 - Optionally modify `docs/superpowers/2026-05-19-qwen3-sortformer-longform-defects.md` only to point from earlier probe evidence to the newer reassessment.
 - Modify Research Notes MOC `03-project/2026-03_local-asr-service-MOC.md` to remove stale enablement language.
-- Create one Research Notes reassessment note in `01-inbox/` for the real 1:1 probe and the decision to stop deeper local pipeline investment.
+- Create one Research Notes reassessment note in `01-inbox/` for the real two-speaker probe and the decision to stop deeper local pipeline investment.
 
 ### Task 1: Public Repo Positioning
 
@@ -64,9 +64,9 @@
   experimental reachability. Make deletion an acceptable future outcome and
   preserve the no-more-local-diarization-recovery boundary.
 
-- [ ] **Step 2: Add the real 1:1 probe reassessment to SPEC-013**
+- [ ] **Step 2: Add the real two-speaker probe reassessment to SPEC-013**
 
-  Record the 2026-05-20 English manager 1:1 evidence:
+  Record the 2026-05-20 English `private-call-22m` evidence:
 
   ```text
   qwen3-sortformer: stronger top-level English text, but segments coverage and
@@ -106,13 +106,13 @@
 
   Replace stale language that treats `qwen3-sortformer` as the next enablement
   target with the new decision: it is an experimental reachable path and
-  deletion candidate after the real 1:1 probe.
+  deletion candidate after the real two-speaker probe.
 
 - [ ] **Step 2: Create the reassessment research note**
 
   Use the Research Notes architecture-analysis style. Capture:
 
-  - why this 1:1 sample is more representative than a promising probe;
+  - why this two-speaker sample is more representative than a promising probe;
   - `qwen3-sortformer` transcript-quality benefit versus segment-quality and
     resource-cost failure;
   - `paraformer` structural consistency versus English-quality failure;

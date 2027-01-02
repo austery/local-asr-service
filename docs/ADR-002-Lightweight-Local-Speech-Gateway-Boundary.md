@@ -37,7 +37,7 @@ This project started as a local Apple Silicon ASR service with two practical job
 1. Provide a local transcription endpoint for personal data pipelines.
 2. Provide a local voice-input fallback when remote APIs are unavailable, too slow, or unsuitable.
 
-Recent work added dynamic model switching, idle subprocess offload, MLX Qwen3-ASR support, and the `qwen3-sortformer` pipeline profile. A 57-minute English multi-speaker probe initially made the Qwen3 + Sortformer direction look promising for long-form data-pipeline use: runtime was materially slower than Paraformer, but top-level English transcript quality was better for that sample. A later real English manager 1:1 probe changed the product judgment: the pipeline kept the stronger Qwen3 transcript text, but its speaker-labeled segments were unreliable and its memory footprint was too high for the value delivered by this local gateway.
+Recent work added dynamic model switching, idle subprocess offload, MLX Qwen3-ASR support, and the `qwen3-sortformer` pipeline profile. A 57-minute English multi-speaker probe initially made the Qwen3 + Sortformer direction look promising for long-form data-pipeline use: runtime was materially slower than Paraformer, but top-level English transcript quality was better for that sample. A later real English `private-call-22m` probe changed the product judgment: the pipeline kept the stronger Qwen3 transcript text, but its speaker-labeled segments were unreliable and its memory footprint was too high for the value delivered by this local gateway.
 
 The project is at risk of becoming a general speech model platform: adding more model adapters, custom diarization logic, embedding fallbacks, chunk reconciliation, Swift generation, and runtime-specific optimizations. That direction is technically interesting, but it expands maintenance cost beyond the project's original personal utility.
 
@@ -235,7 +235,7 @@ translation failure in [issue #42](https://github.com/austery/local-asr-service/
 |------|----------|------|--------|
 | 2026-05-19 | User (AI-Assisted) | Initial boundary draft after qwen3-sortformer long-form probe and Paraformer comparison | 📝 Draft |
 | 2026-05-19 | User (AI-Assisted) | Added scope audit findings, opt-in production reachability for `qwen3-sortformer`, upstream watch policy, and fitness-function follow-up | ✅ Accepted |
-| 2026-05-21 | User (AI-Assisted) | Real English manager 1:1 probe downgraded `qwen3-sortformer` from production-adjacent batch path to experimental reachable deletion candidate | ✅ Accepted |
+| 2026-05-21 | User (AI-Assisted) | Real English `private-call-22m` probe downgraded `qwen3-sortformer` from production-adjacent batch path to experimental reachable deletion candidate | ✅ Accepted |
 | 2026-12-02 | User (AI-Assisted) | Restore bounded, explicit MOSS selection after the long-form English benchmark; owner approved the text and merged PR #115 | ✅ Accepted |
 
 ## Explicit cloud extension (2026-10-29, issue #62)

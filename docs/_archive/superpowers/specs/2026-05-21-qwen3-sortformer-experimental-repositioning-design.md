@@ -31,8 +31,8 @@ The current documentation is now inconsistent:
 
 ## Evidence
 
-The 2026-05-20 real probe used a roughly 22-minute English 1:1 conversation
-recording between Lei and his manager.
+The 2026-05-20 real probe used the private two-speaker English recording
+`private-call-22m`.
 
 For `qwen3-sortformer`:
 
@@ -88,7 +88,7 @@ trustworthy, removing `qwen3-sortformer` is an acceptable future outcome.
 - Mark `qwen3-sortformer` as an experimental opt-in evaluation path, not a
   recommended local speech workflow.
 - State that the current pipeline is high cost and did not produce trustworthy
-  speaker segments on the latest real English 1:1 probe.
+  speaker segments on the latest real English two-speaker probe.
 
 `MODELS.md` should distinguish **reachable** from **recommended**:
 
@@ -114,7 +114,7 @@ trustworthy, removing `qwen3-sortformer` is an acceptable future outcome.
 `SPEC-013` should be updated as a reality record rather than an active
 production promise:
 
-- Record the 2026-05-20 real 1:1 probe findings.
+- Record the 2026-05-20 real two-speaker probe findings.
 - Clarify that the route is now experimental and not a public production target
   unless upstream capability changes the cost-benefit picture.
 - Preserve the technical history of why forced alignment was attempted and why
@@ -130,7 +130,7 @@ status:
 
 - Update the local ASR MOC so it no longer describes `qwen3-sortformer` as the
   next enablement path.
-- Add a research note for the real 1:1 reassessment. The note should explain
+- Add a research note for the real two-speaker reassessment. The note should explain
   that the route is being downgraded because the local gateway cost-benefit is
   poor, not because a 64 GB Mac mini cannot execute it.
 - Keep the note connected to the earlier boundary and long-form probe notes so

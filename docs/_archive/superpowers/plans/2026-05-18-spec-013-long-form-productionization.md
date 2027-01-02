@@ -1225,7 +1225,7 @@ Then run the 10-minute local sample:
 
 ```bash
 uv run python scripts/probe_qwen3_sortformer_longform.py \
-  --audio tests/fixtures/Blair_FEB_09_last10min.wav \
+  --audio tests/fixtures/private-session-10m.wav \
   --output /tmp/local_asr_qwen3_sortformer_probe_10m
 ```
 
@@ -1401,7 +1401,7 @@ SORTFORMER_MIN_DURATION = 0.2
 SORTFORMER_MERGE_GAP = 0.3
 ```
 
-10-minute Blair probe result:
+10-minute `private-session-10m` probe result:
 
 | Probe | Segments | Max end | Zero-duration segments | `Unknown` duration |
 |-------|----------|---------|------------------------|--------------------|
@@ -1447,7 +1447,7 @@ uv run python -m pytest tests/unit tests/integration -q
 git status --short
 ```
 
-Expected: `tests/fixtures/Blair_FEB_09_last10min.wav` is not staged.
+Expected: `tests/fixtures/private-session-10m.wav` is not staged.
 
 ---
 

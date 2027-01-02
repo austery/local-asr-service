@@ -100,7 +100,7 @@ Purpose:
 
 Primary file:
 
-- `tests/fixtures/Blair_FEB_09_last10min.wav`
+- `tests/fixtures/private-session-10m.wav`
 
 Reference file:
 
@@ -108,12 +108,12 @@ Reference file:
 
 Purpose:
 
-- validate that the runtime behaves plausibly on a more realistic multi-speaker Q&A segment
-- use the Blair clip as the default realistic test artifact because it is closer to the target product scenario than the podcast-style reference sample
+- validate that the runtime behaves plausibly on a more realistic multi-speaker segment
+- use the `private-session-10m` clip as the default realistic test artifact because it is closer to the target product scenario than the podcast-style reference sample
 
 ### Sample Notes
 
-- The Blair sample is a trimmed final segment from a VP presentation that includes audience Q&A and speaker handoff.
+- The `private-session-10m` sample is the last 10 minutes of a longer private recording with several speakers.
 - This keeps the probe focused on diarization viability under realistic multi-speaker conditions rather than turning it into a long-audio systems investigation.
 - The Paul sample remains available only as a secondary conversational reference if probe behavior needs comparison.
 
@@ -150,7 +150,7 @@ The probe must answer these questions explicitly:
 
 ### Phase 3: Layer 2 Realistic Probe
 
-- [x] run the probe on `tests/fixtures/Blair_FEB_09_last10min.wav`
+- [x] run the probe on `tests/fixtures/private-session-10m.wav`
 - [x] record whether inference completes successfully
 - [x] capture approximate latency and memory observations
 - [x] note whether the result is directionally plausible for conversational multi-speaker audio
@@ -256,7 +256,7 @@ Use `no-go` if any of the following occur:
 
 **Layer 2 evidence**:
 
-- audio: `tests/fixtures/Blair_FEB_09_last10min.wav`
+- audio: `tests/fixtures/private-session-10m.wav`
 - outcome: success
 - warm model load time: `1.835s`
 - inference time: `3.543s`
@@ -264,7 +264,7 @@ Use `no-go` if any of the following occur:
 - detected speakers: `4`
 - emitted segments: `569`
 - `speaker_probs.shape`: `[7476, 4]`
-- output looked directionally plausible for a realistic Q&A segment and did not show an Apple Silicon runtime mismatch
+- output looked directionally plausible for a realistic multi-speaker segment and did not show an Apple Silicon runtime mismatch
 
 **Conditions carried forward into `SPEC-013`**:
 
@@ -280,7 +280,7 @@ uv run --with 'mlx-audio>=0.4.3' python -c "from mlx_audio.vad import load; mode
 ```
 
 ```bash
-uv run --with 'mlx-audio>=0.4.3' python -c "from mlx_audio.vad import load; model = load('mlx-community/diar_sortformer_4spk-v1-fp16'); result = model.generate('tests/fixtures/Blair_FEB_09_last10min.wav', threshold=0.5); print(result.text)"
+uv run --with 'mlx-audio>=0.4.3' python -c "from mlx_audio.vad import load; model = load('mlx-community/diar_sortformer_4spk-v1-fp16'); result = model.generate('tests/fixtures/private-session-10m.wav', threshold=0.5); print(result.text)"
 ```
 
 ## 13. Status History
@@ -295,6 +295,6 @@ uv run --with 'mlx-audio>=0.4.3' python -c "from mlx_audio.vad import load; mode
 - **Specs**: [SPEC-011](./SPEC-011-Decoupled-ASR-Diarization.md)
 - **Specs**: [SPEC-013](./SPEC-013-Production-Decoupled-Diarization-Pipeline.md)
 - **Fixtures**: `tests/fixtures/two_speakers_60s.wav`
-- **Fixtures**: `tests/fixtures/Blair_FEB_09_last10min.wav`
+- **Fixtures**: `tests/fixtures/private-session-10m.wav`
 - **Fixtures**: `tests/fixtures/Paul Rosolie and Lex Fridman.normalized.mp3`
 - **Reference**: local `speech-swift` Sortformer docs and commands

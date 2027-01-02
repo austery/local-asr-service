@@ -52,7 +52,7 @@ size: 79 MB
   examples. This should be handled carefully because duplicate-looking phrases
   may be legitimate repeated speech in interviews.
 - Add a reusable benchmark summary script for long-form probe JSON artifacts.
-- This note captured the earlier long-form probe. The later real English manager
-  1:1 reassessment on 2026-05-20 downgraded the path to an experimental
+- This note captured the earlier long-form probe. The later real English
+  `private-call-22m` reassessment on 2026-05-20 downgraded the path to an experimental
   reachable deletion candidate instead of continuing toward a production
   enablement gate in this repo.
