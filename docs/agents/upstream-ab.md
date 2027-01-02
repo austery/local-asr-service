@@ -19,12 +19,15 @@ Follow the decision policy in
    `.gitattributes`. Other changes confined to docs, images, examples or Git
    metadata do not produce a candidate. PyPI ordering includes non-yanked
    prereleases.
-2. Pick a candidate from the printed `ab --candidate` commands. Use
+2. Choose the test for the upgrade in the
+   [benchmark playbook](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights).
+   Continue here only if it asks for a comparison of both versions.
+3. Pick a candidate from the printed `ab --candidate` commands. Use
    `ms:vad@master` for a ModelScope branch or tag, `hf:<repo>@<commit>`
-   for a full Hugging Face commit, or `pkg:funasr==1.4.28` for a package
+   for a full Hugging Face commit, or `pkg:funasr==X.Y.Z` for a package
    version. Repeat `--candidate` to test a combined change. ModelScope refs
    can move between `check` and `ab`. Review the loaded file hashes.
-3. Get explicit approval from the owner for each A/B run that stops the
+4. Get explicit approval from the owner for each A/B run that stops the
    service. Stop the service before starting A/B and keep it stopped until
    both sides finish. Restart it when the run ends, even if it fails. Use an
    empty output directory on the volume that holds the main model caches.
@@ -33,14 +36,14 @@ Follow the decision policy in
 
    ```sh
    uv run --no-sync python scripts/upstream_ab.py ab \
-     --candidate pkg:funasr==1.4.28 \
+     --candidate pkg:funasr==X.Y.Z \
      --clips APPROVED_CLIP_DIR --clips DERIVED_CLIP_DIR \
      --out "$HOME/asr-bench-runs/AB_DIR"
    ```
 
    Keep the output directory outside any Git worktree.
 
-4. Read `report.md` and `report.json`. Read the runner logs and raw JSON
+5. Read `report.md` and `report.json`. Read the runner logs and raw JSON
    under `baseline/<alias>/` and `candidate/<alias>/` for transcript and
    snapshot evidence. Proceed on PASS. Hold the update on FAIL or while a
    REVIEW is unresolved. Listen to changed audio ranges and check the runner
@@ -107,40 +110,31 @@ again by hand.
 
 ## Hub behavior in the installed runtime
 
-Source paths below are relative to the primary venv's `site-packages`.
+Checked on 2027-01-01 against the source of FunASR 1.5.0 and ModelScope 1.32.0. Check it
+again when one of them changes.
 
-- FunASR 1.4.19 resolves ModelScope aliases in
-  `funasr/download/download_model_from_hub.py:50-66` and calls
-  `snapshot_download` at lines 255–272. It passes a revision and user agent.
-  `funasr/auto/auto_model.py:584-631` builds separate VAD, punctuation and
-  speaker models with their own revision fields. The aliases `fsmn-vad`,
-  `ct-punc` and `cam++` resolve to ModelScope repository IDs through
-  `funasr/download/name_maps_from_hub.py`. The project engine sets VAD
-  and punctuation for FunASR models and CAM++ for Paraformer.
-  [FunASR engine](../../src/core/funasr_engine.py)
-- ModelScope 1.32.0 derives the default model directory from
-  `MODELSCOPE_CACHE` plus `models/` in
-  `modelscope/utils/file_utils.py:44-62`. All three auxiliary aliases use
-  this base directory. `modelscope/hub/file_download.py:342-371` uses an
-  explicit `cache_dir` directly, so the runner passes the `models/`
-  directory for the same layout.
-- ModelScope exposes `local_files_only` in
-  `modelscope/hub/snapshot_download.py:36-38,267-280`. The installed
-  path has no equivalent offline environment switch. FunASR's
-  `disable_update` skips its package version check
-  (`funasr/auto/auto_model.py:575`). The runner applies
-  `local_files_only=True` to both ModelScope load paths and uses
-  `HF_HUB_OFFLINE=1` for both Hugging Face load paths. ModelScope can
-  still write cache metadata such as `.mdl` during offline lookup
-  (`modelscope/hub/utils/caching.py:138-170`). The clone contains
-  those writes.
-- ModelScope validates snapshot revisions against its branches and tags
-  (`modelscope/hub/api.py:1071-1121`). The metadata endpoint also
-  accepts a commit SHA, which does not make it a valid snapshot ref.
-  The MLX loader passes its HF revision through
-  `mlx_audio/stt/utils.py:156-183` and `mlx_audio/utils.py:110-154`.
-  The runner retains the production model ID so the engine keeps its
-  alias-specific behavior.
+- FunASR `download_from_ms` (`funasr.download.download_model_from_hub`) maps the aliases
+  `fsmn-vad`, `ct-punc` and `cam++` to ModelScope repository IDs with `name_maps_ms`. Its
+  helper `get_or_download_model_dir` calls ModelScope's `snapshot_download` with a revision
+  and a user agent. `AutoModel.__init__` builds separate VAD, punctuation and speaker models
+  and passes a revision for each only if the caller sets one. Otherwise `download_from_ms`
+  uses `master`. The project engine sets VAD and punctuation for FunASR models and CAM++ for
+  Paraformer. [FunASR engine](../../src/core/funasr_engine.py)
+- ModelScope `get_model_cache_root` returns `MODELSCOPE_CACHE` plus `models/`. All three
+  auxiliary aliases use this directory. `create_temporary_directory_and_cache` uses an
+  explicit `cache_dir` directly, so the runner passes the `models/` directory for the same
+  layout.
+- `FUNASR_MODELSCOPE_LOCAL_ONLY=1` makes `download_from_ms` read only the local cache, and a
+  missing snapshot is an error. FunASR's `disable_update` only skips its package version
+  check. The runner does not use this variable. It passes `local_files_only=True` to the
+  ModelScope and Hugging Face `snapshot_download` calls and a fixed cache directory, so older
+  versions work too. It also sets `HF_HUB_OFFLINE=1`. ModelScope can still write cache
+  metadata such as `.mdl` during offline lookup. The clone contains those writes.
+- ModelScope `get_valid_revision_detail` accepts branches and tags as snapshot revisions. The
+  metadata endpoint also accepts a commit SHA, which does not make it a valid snapshot ref.
+  The MLX loader passes its HF revision through `load_model` in `mlx_audio.stt.utils` to
+  `get_model_path` in `mlx_audio.utils`. The runner retains the production model ID so the
+  engine keeps its alias-specific behavior.
 
 ## Verdict and recorded inputs
 

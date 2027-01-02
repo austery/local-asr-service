@@ -94,7 +94,7 @@ On 2026-12-27 a cloud session with the default network list reached only
 | A Hugging Face commit differs from the pin | Compare the changed files first. The check does not separate a README edit from new weights |
 | Weights, config or tokenizer changed for `paraformer` or `qwen3-asr` | Candidate for an A/B |
 | The same for `moss-transcribe-diarize` or `cohere-transcribe-2b` | Needs a separate evaluation. The A/B tool does not support these two, so the `ab` command printed in the report fails |
-| New `funasr`, `mlx-audio`, `mlx` or `mlx-metal` release | Candidate for an A/B. Say whether the release notes touch a model in use |
+| New `funasr`, `mlx-audio`, `mlx` or `mlx-metal` release | Candidate for an upgrade. Say whether it brings something we need, which code in use it touches, and which row of the [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights) fits |
 | A security fix in a dependency | Say whether this service uses the affected code |
 | A new model that could replace one in use | Major update. Propose an evaluation in the owner's `local-model-eval` repository. Measure it here with the [model A/B process](model-ab-evaluation.md) |
 

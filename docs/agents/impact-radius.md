@@ -166,8 +166,9 @@ Structure = touched means:
   whether PureSubs needs a coordinated change. Request fields, rendered results,
   and the runtime loader's model ID and revision help locate affected consumers.
 - A change to an inference runtime in `uv.lock` (`funasr`, `torch`,
-  `torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`) attaches a real-model A/B on the
-  owner-approved clips. A dev-tool change (`ruff`, `tach`, `pytest`, `mypy`) is
+  `torchaudio`, `mlx`, `mlx-audio`, `mlx-metal`) attaches the test that the
+  [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights) asks for.
+  A real-model A/B uses the owner-approved clips. A dev-tool change (`ruff`, `tach`, `pytest`, `mypy`) is
   also a verifier change (see Always stop).
 - The PR records the recovery method, its evidence and its cost (policy:
   "approved" needs apply and rollback output). For this repository:
@@ -337,7 +338,7 @@ itself is private and stays outside the repository.
 Use the [upstream check and isolated real-audio A/B](upstream-ab.md) to collect candidate evidence.
 
 - Inference runtime upgrades (`funasr`, `mlx`, `mlx-audio`, `mlx-metal`, `torch`,
-  `torchaudio`) touch Structure and are wrong-but-green. Follow the real-model A/B
+  `torchaudio`) touch Structure and are wrong-but-green. Follow the test
   requirement above and
   [SPEC-010 §5a](../SPEC-010-Dependency-Management-And-Dependabot.md#5a-when-a-runtime-upgrade-is-worth-doing).
   Dependabot holds major, minor and patch version updates for `funasr` and the
@@ -375,9 +376,9 @@ transcript is unchanged; that still needs the real-model A/B.
 | --- | --- | --- |
 | Leaf, Two-way, Structure untouched | One implementation; Standards, Spec and cross-vendor Risk review; then merge | None |
 | Controlled Branch, Two-way, Structure untouched | The author records consumers and failure propagation; the reviews verify that evidence | Only when author and reviewer disagree |
-| Structure touched, within the approved design | Independent reviews, plus the PureSubs impact statement or the real-model A/B named above | Design approval before work; at merge, only when the review finds a difference from the design |
-| Wrong-but-green domains (policy L2): engine output, inference runtime dependencies, worker lifetime and crash recovery, paid calls | L2 reviews (cross-vendor Standards and Spec, plus Risk), and real-run evidence: a real-model engine run on the approved clips; an HTTP request against an isolated service instance when the request path changes | Decision before merge |
-| Trunk, One-way, Unknown, Structure outside the design, or an "Always stop" item | Owner design approval before implementation; independent reviews; real-run evidence for runtime changes | Design approval before work, decision before merge |
+| Structure touched, within the approved design | Independent reviews, plus the PureSubs impact statement or the upgrade test named above | Design approval before work; at merge, only when the review finds a difference from the design |
+| Wrong-but-green domains (policy L2): engine output, inference runtime dependencies, worker lifetime and crash recovery, paid calls | L2 reviews (cross-vendor Standards and Spec, plus Risk), and real-run evidence: a real-model engine run on the approved clips, or for a runtime upgrade the test from the [upgrade table](benchmark-playbook.md#upgrades-of-runtime-packages-and-weights); an HTTP request against an isolated service instance when the request path changes | Decision before merge |
+| Trunk, One-way, Unknown, Structure outside the design, or an "Always stop" item | Owner design approval before implementation; independent reviews; for runtime upgrades, the evidence that the upgrade table asks for | Design approval before work, decision before merge |
 
 See Review tiers in the owner's `PERSONAL-REPO-AUTOMATION.md` for L1 and L2.
 Unit and integration tests use fakes for inference (`AGENTS.md`). Real-model
