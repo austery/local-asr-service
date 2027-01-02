@@ -1,7 +1,7 @@
 ---
 specId: SPEC-020
 title: MOSS for long recordings
-status: Implemented for both languages, not merged, accepted on real recordings in both languages (section 7). Simplified on 2026-12-30 after seven review rounds
+status: Implemented for both languages (PR 186, merged 2026-12-30), accepted on real recordings in both languages (section 7). Simplified on 2026-12-30 after seven review rounds
 priority: P1
 creationDate: 2026-12-30
 relatedSpecs:
@@ -306,7 +306,7 @@ Also approved that day: English is built now and enabled only after the acceptan
 no more than before. Repeats are left to the caller, whose language model step can remove them. It must not remove similar
 sentences at another time or by another person, because the second can contradict the first.
 
-Open: merging, deployment, and the `.env` upload limit, each on its own.
+Merging, deployment and a higher `.env` upload limit were approved on 2026-12-30.
 
 ## 9. Why it was simplified
 

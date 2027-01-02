@@ -13,7 +13,9 @@ for the product boundary.
   PureSubs compatibility for changes to its stored aliases or transcript contracts.
 - Use the [test inventory](docs/agents/test-inventory.md) to select test lanes and find guard evidence.
 - Use the [model dependency list](docs/agents/model-dependencies.md) for scheduled upstream
-  checks. Update it when a model is added, replaced or retired.
+  checks. When a model, its weights or a package version changes, follow its table of
+  [what to edit](docs/agents/model-dependencies.md#what-to-edit-when-something-changes).
+  Keep current versions, revisions and model limits out of all other living documents.
 - A Trunk change that is Two-way, leaves Structure untouched, is proven by
   model-free tests with recorded fault injection, passes CI and has converged
   review may merge without an owner decision. See the
@@ -50,8 +52,8 @@ for the product boundary.
   enqueue through `src/services/execution.py`. Capability failures raise
   `TranscriptionInputError`. Build an immutable `ExecutionPlan` and validate
   explicit requests immediately. Resolve passthrough (`None`, `""`, `"whisper-1"`)
-  under `_spawn_lock` without switching a running worker. If MOSS is current
-  but its worker has exited, passthrough starts the startup model. Return
+  under `_spawn_lock` without switching a running worker. If MOSS or Cohere
+  is current but its worker has exited, passthrough starts the startup model. Return
   `ExecutionResult(payload, model)` and render HTTP metadata from that model identity.
 - [TranscriptionService](src/services/transcription.py) owns selection, admission,
   and on-disk upload cleanup in `finally`. Hold `_spawn_lock` across resident model
@@ -74,11 +76,10 @@ for the product boundary.
 - Third-party monkey patches are allowed only at module scope in
   [funasr_engine.py](src/core/funasr_engine.py), with a comment explaining each one.
   Speaker attribution uses upstream `distribute_spk`.
-- FunASR 1.4.29 contains the SEACO Paraformer CIF timestamp fix
-  [FunASR#3935](https://github.com/modelscope/FunASR/pull/3935) (`4da23bc`).
-  The 1.4.29 upgrade retired the local CIF timestamp patch. See the
-  [timestamp regression test](tests/unit/test_funasr_cif_timestamps.py) and
-  [upgrade evidence](docs/2026-12-06-funasr-1429-upgrade.md).
+- Upstream fixes the SEACO Paraformer CIF timestamps
+  ([FunASR#3935](https://github.com/modelscope/FunASR/pull/3935)). Do not restore the
+  retired local patch. The [timestamp regression test](tests/unit/test_funasr_cif_timestamps.py)
+  guards it on every upgrade. See [FunASR behavior by version](docs/model-history.md#funasr-behavior-by-version).
 
 ## Verification
 

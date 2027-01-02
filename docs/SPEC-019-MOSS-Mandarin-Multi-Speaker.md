@@ -1,7 +1,7 @@
 ---
 specId: SPEC-019
 title: MOSS for Mandarin multi-speaker audio
-status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash
+status: Approved 2026-12-28, acceptance rule changed 2026-12-29. Part 1 passed. In part 2 V5 did not finish beside Splash. Merged and in service since 2026-12-29 (PR 153)
 priority: P1
 creationDate: 2026-12-28
 relatedSpecs:
@@ -322,10 +322,10 @@ Approved on 2026-12-29:
 1. Acceptance rule 1 as written in section 6, without repeating the eleven recordings.
 2. The reduced part 2.
 
+Merged and deployed on 2026-12-29. PureSubs routes Mandarin to MOSS with the automatic fallback.
+
 Open:
 
-- Merging and deployment, each on its own. PureSubs must have the automatic fallback in place
-  before it sends Mandarin to MOSS.
 - Lossless input from PureSubs. It waits until this change is in use.
 - What happens to Paraformer after acceptance. It is the fallback here, so it should not be
   retired while option (a) is in use.
